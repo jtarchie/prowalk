@@ -101,8 +101,26 @@ func (w *World) Surface(fx, fy float64) float64 {
 	return math.Max(s.H, s.WaterH)
 }
 
-// Spawn walks outward from the origin until it finds dry, gentle ground.
+// Spawn starts the walk beside the landmark nearest the origin, so trails lead off from the first frame.
 func (w *World) Spawn() (float64, float64) {
+	for r := 0; r < 12; r++ {
+		for cy := -r; cy <= r; cy++ {
+			for cx := -r; cx <= r; cx++ {
+				if max(abs(cx), abs(cy)) != r {
+					continue
+				}
+				l := w.Landmark(cx, cy)
+				if l.Kind == LNone || len(w.Segments(l.X-40, l.Y-40, l.X+40, l.Y+40)) == 0 {
+					continue
+				}
+				for _, o := range [][2]float64{{0, 34}, {24, 30}, {-24, 30}, {30, 0}, {-30, 0}} {
+					if x, y := l.X+o[0], l.Y+o[1]; w.Depth(x, y) < -3 {
+						return x, y
+					}
+				}
+			}
+		}
+	}
 	for r := 0.0; r < 20000; r += 24 {
 		for a := 0.0; a < 2*math.Pi; a += 0.3 {
 			x, y := r*math.Cos(a), r*math.Sin(a)
@@ -112,4 +130,11 @@ func (w *World) Spawn() (float64, float64) {
 		}
 	}
 	return 0, 0
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

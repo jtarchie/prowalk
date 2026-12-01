@@ -18,7 +18,7 @@ const (
 	LMaples
 )
 
-const LmW, LmH = 900, 700
+const LmW, LmH = 640, 500
 
 type Landmark struct {
 	Kind LKind
@@ -42,7 +42,7 @@ func (w *World) Landmark(cx, cy int) Landmark {
 
 func (w *World) placeLandmark(cx, cy int) Landmark {
 	h := art.Hash(w.Seed+30, cx, cy)
-	if h%10 >= 7 {
+	if h%10 >= 8 {
 		return Landmark{}
 	}
 	for i := range 8 {
@@ -202,4 +202,20 @@ func (w *World) PathWidth(x, y float64) float64 {
 // PathDist is the distance from a point to the nearest trail.
 func (w *World) PathDist(x, y float64) float64 {
 	return SegDist(w.Segments(x-30, y-30, x+30, y+30), x, y)
+}
+
+// NearestOnTrail returns the closest trail point within r and the trail's direction there.
+func (w *World) NearestOnTrail(x, y, r float64) (px, py, dx, dy float64, ok bool) {
+	best := r
+	for _, s := range w.Segments(x-r, y-r, x+r, y+r) {
+		sx, sy := s.BX-s.AX, s.BY-s.AY
+		l2 := sx*sx + sy*sy
+		t := math.Max(0, math.Min(1, ((x-s.AX)*sx+(y-s.AY)*sy)/l2))
+		qx, qy := s.AX+t*sx, s.AY+t*sy
+		if d := math.Hypot(x-qx, y-qy); d < best {
+			l := math.Sqrt(l2)
+			best, px, py, dx, dy, ok = d, qx, qy, sx/l, sy/l, true
+		}
+	}
+	return
 }

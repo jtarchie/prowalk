@@ -29,6 +29,16 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 		}
 		wd.checkX, wd.checkY, wd.checkTicks = p.X, p.Y, 0
 	}
+	// trails pull the goal: step onto a nearby one, then follow it the way we were already heading
+	if qx, qy, tx, ty, ok := w.NearestOnTrail(p.X, p.Y, 90); ok {
+		if tx*math.Cos(wd.Heading)+ty*math.Sin(wd.Heading) < 0 {
+			tx, ty = -tx, -ty
+		}
+		if d := math.Hypot(qx-p.X, qy-p.Y); d > 3 {
+			tx, ty = tx+(qx-p.X)/d*0.8, ty+(qy-p.Y)/d*0.8
+		}
+		wd.Desire = math.Atan2(ty, tx)
+	}
 	best, bestCost := wd.Heading, math.Inf(1)
 	here := w.Surface(p.X, p.Y)
 	for i := -8; i <= 8; i++ {
@@ -46,9 +56,6 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 				cost += 0.8 // wading is allowed but a hiker prefers dry feet
 			}
 			cost += math.Abs(w.Surface(x, y)-here) / d * 1.5
-		}
-		if w.PathDist(p.X+ux*20, p.Y+uy*20) < 4 {
-			cost -= 0.9 // a hiker drifts onto trails when one is close
 		}
 		if cost < bestCost {
 			best, bestCost = a, cost

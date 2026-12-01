@@ -57,7 +57,7 @@ func TestWanderNeverStuck(t *testing.T) {
 	for range 60 * 120 {
 		g.Update(Input{})
 	}
-	if d := (g.Player.X-x0)*(g.Player.X-x0) + (g.Player.Y-y0)*(g.Player.Y-y0); d < 1500*1500 {
+	if d := (g.Player.X-x0)*(g.Player.X-x0) + (g.Player.Y-y0)*(g.Player.Y-y0); d < 1000*1000 { // trails meander, so net distance is lower than path length
 		t.Fatalf("wander covered only %.0f px in two minutes", d)
 	}
 }

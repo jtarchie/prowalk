@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"image/color"
 	"log"
+	"os"
+	"runtime/pprof"
+	"slices"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -24,6 +27,8 @@ type app struct {
 	frames    int
 	maxFrames int
 	hud       bool
+	work      []time.Duration
+	upd       time.Duration // per-frame update+draw cost, for the smoke-test report
 }
 
 func pressed(keys ...ebiten.Key) bool {
@@ -37,7 +42,9 @@ func pressed(keys ...ebiten.Key) bool {
 
 func (a *app) Update() error {
 	if a.maxFrames > 0 && a.frames >= a.maxFrames {
-		fmt.Printf("tps %.1f fps %.1f\n", ebiten.ActualTPS(), ebiten.ActualFPS())
+		slices.Sort(a.work)
+		fmt.Printf("tps %.1f fps %.1f  work p50 %v p99 %v max %v\n", ebiten.ActualTPS(), ebiten.ActualFPS(),
+			a.work[len(a.work)/2], a.work[len(a.work)*99/100], a.work[len(a.work)-1])
 		return ebiten.Termination
 	}
 	a.frames++
@@ -64,14 +71,20 @@ func (a *app) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
 		ebiten.SetFullscreen(!ebiten.IsFullscreen())
 	}
+	t0 := time.Now()
 	a.g.Update(in)
+	a.upd = time.Since(t0)
 	return nil
 }
 
 var letterbox = color.RGBA{0x2e, 0x26, 0x32, 0xff}
 
 func (a *app) Draw(screen *ebiten.Image) {
+	t0 := time.Now()
 	a.g.Draw(a.r)
+	if a.maxFrames > 0 {
+		a.work = append(a.work, a.upd+time.Since(t0))
+	}
 	a.img.WritePixels(a.r.Img.Pix)
 	screen.Fill(letterbox)
 	sw, sh := screen.Bounds().Dx(), screen.Bounds().Dy()
@@ -97,7 +110,16 @@ func (a *app) Layout(ow, oh int) (int, int) {
 func main() {
 	seed := flag.Uint64("seed", 0, "world seed (0 picks one at random)")
 	frames := flag.Int("frames", 0, "quit after this many frames (for smoke tests)")
+	prof := flag.String("cpuprofile", "", "write a CPU profile here")
 	flag.Parse()
+	if *prof != "" {
+		f, err := os.Create(*prof)
+		if err != nil {
+			log.Fatal(err)
+		}
+		pprof.StartCPUProfile(f)
+		defer pprof.StopCPUProfile()
+	}
 	if *seed == 0 {
 		*seed = uint64(time.Now().UnixNano()%1_000_000) + 1
 	}
@@ -108,6 +130,6 @@ func main() {
 	ebiten.SetWindowSize(W*3, H*3)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	if err := ebiten.RunGame(a); err != nil {
-		log.Fatal(err)
+		log.Print(err)
 	}
 }
