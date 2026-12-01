@@ -122,14 +122,13 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	for cy := floorDiv(int(float64(oy-60)/art.Squash), CS); cy <= floorDiv(near, CS); cy++ {
 		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
-			for _, th := range g.Chunks.get(cx, cy).things {
+			cch := g.Chunks.get(cx, cy)
+			for ti, th := range cch.things {
 				if isAnimal(th.Kind) {
 					continue // drawn from live actors instead
 				}
-				fr := th.Frames()
-				f := fr[(uint64(g.Tick/50)+th.Var)%uint64(len(fr))]
 				ch, i := g.Chunks.at(th.WX, th.WY)
-				e := drawable{s: g.sprites.get(th, f), x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
+				e := drawable{s: cch.sprites[ti], x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
 					row: th.WY, flip: th.Flip, shadow: th.Shadow, tall: th.Tall()}
 				if a := swayAmp(th.Kind); a > 0 {
 					// gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison

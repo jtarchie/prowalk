@@ -12,12 +12,13 @@ import (
 const CS = 64 // chunk edge in world pixels
 
 type chunk struct {
-	surf   [CS * CS]float32 // walker-visible height: ground, or water surface
-	depth  [CS * CS]float32 // >0 means water this deep
-	col    [CS * CS]color.RGBA
-	kind   [CS * CS]art.Kind
-	things []world.Thing
-	used   int
+	surf    [CS * CS]float32 // walker-visible height: ground, or water surface
+	depth   [CS * CS]float32 // >0 means water this deep
+	col     [CS * CS]color.RGBA
+	kind    [CS * CS]art.Kind
+	things  []world.Thing
+	sprites []*art.Sprite // grown by the baker, nil for animals, which share per-frame art
+	used    int
 }
 
 type baked struct {
@@ -26,12 +27,13 @@ type baked struct {
 }
 
 type Chunks struct {
-	w       *world.World
-	m       map[[2]int]*chunk
-	frame   int
-	pending map[[2]int]bool
-	req     chan [2]int
-	done    chan baked
+	w         *world.World
+	m         map[[2]int]*chunk
+	frame     int
+	pending   map[[2]int]bool
+	SyncBakes int // chunks the main thread had to bake itself; should stay near zero after start-up
+	req       chan [2]int
+	done      chan baked
 }
 
 const bakers = 3
@@ -52,7 +54,11 @@ func NewChunks(w *world.World) *Chunks {
 // Prefetch asks a background baker for a chunk; if the queue is full it simply tries again next frame.
 func (c *Chunks) Prefetch(cx, cy int) {
 	k := [2]int{cx, cy}
-	if c.m[k] != nil || c.pending[k] {
+	if ch := c.m[k]; ch != nil {
+		ch.used = c.frame // the ring counts as in use, or eviction would throw it away and re-bake it forever
+		return
+	}
+	if c.pending[k] {
 		return
 	}
 	select {
@@ -92,6 +98,7 @@ func (c *Chunks) get(cx, cy int) *chunk {
 	if !ok {
 		ch = bake(c.w, cx, cy)
 		c.m[k] = ch
+		c.SyncBakes++
 	}
 	ch.used = c.frame
 	return ch
@@ -103,7 +110,7 @@ func (c *Chunks) peek(cx, cy int) *chunk { return c.m[[2]int{cx, cy}] }
 // Evict drops chunks unseen for a while so an endless walk keeps memory flat.
 func (c *Chunks) Evict() {
 	c.frame++
-	if len(c.m) < 200 {
+	if len(c.m) < 320 {
 		return
 	}
 	for k, ch := range c.m {
@@ -174,6 +181,12 @@ func bake(w *world.World, cx, cy int) *chunk {
 			if t.Kind != world.None && t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
 				ch.things = append(ch.things, t)
 			}
+		}
+	}
+	ch.sprites = make([]*art.Sprite, len(ch.things))
+	for i, t := range ch.things {
+		if !isAnimal(t.Kind) {
+			ch.sprites[i] = t.Sprite("") // growing a tree costs ~2 ms, so do it here, off the main thread
 		}
 	}
 	return ch

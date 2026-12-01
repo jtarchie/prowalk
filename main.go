@@ -43,8 +43,8 @@ func pressed(keys ...ebiten.Key) bool {
 func (a *app) Update() error {
 	if a.maxFrames > 0 && a.frames >= a.maxFrames {
 		slices.Sort(a.work)
-		fmt.Printf("tps %.1f fps %.1f  work p50 %v p99 %v max %v\n", ebiten.ActualTPS(), ebiten.ActualFPS(),
-			a.work[len(a.work)/2], a.work[len(a.work)*99/100], a.work[len(a.work)-1])
+		fmt.Printf("tps %.1f fps %.1f  work p50 %v p99 %v max %v  sync bakes %d\n", ebiten.ActualTPS(), ebiten.ActualFPS(),
+			a.work[len(a.work)/2], a.work[len(a.work)*99/100], a.work[len(a.work)-1], a.g.Chunks.SyncBakes)
 		return ebiten.Termination
 	}
 	a.frames++
@@ -83,7 +83,8 @@ func (a *app) Draw(screen *ebiten.Image) {
 	t0 := time.Now()
 	a.g.Draw(a.r)
 	if a.maxFrames > 0 {
-		a.work = append(a.work, a.upd+time.Since(t0))
+		w := a.upd + time.Since(t0)
+		a.work = append(a.work, w)
 	}
 	a.img.WritePixels(a.r.Img.Pix)
 	screen.Fill(letterbox)
