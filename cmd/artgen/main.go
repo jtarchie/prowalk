@@ -67,6 +67,20 @@ func main() {
 		save(*out, "critters.png", crit, 4)
 	}
 
+	if run("landmarks") {
+		lm := image.NewRGBA(image.Rect(0, 0, 360, 130))
+		art.Terrain(lm, flat, 0, 0, 0, 0)
+		items := []struct {
+			s *art.Sprite
+			x int
+		}{{art.GiantTree(5, art.Leaf), 60}, {art.StandingStone(1), 140}, {art.StandingStone(2), 156}, {art.StandingStone(3), 172},
+			{art.Tower(4), 220}, {art.Bench(5), 262}, {art.Shrine(6), 290}, {art.Signpost(7), 318}, {art.Creature("walker", "sit"), 262}}
+		for _, it := range items {
+			art.CastShadow(lm, it.s, it.x, 122)
+			art.Blit(lm, it.s, it.x, 122, false)
+		}
+		save(*out, "landmarks.png", lm, 4)
+	}
 	if run("walk") {
 		walk(*out)
 	}

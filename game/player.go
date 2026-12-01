@@ -81,9 +81,12 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	p.Climb = (w.Surface(p.X+ux*4, p.Y+uy*4) - here) / 4
 	target := Pace(p.Climb)
 	s, _ := w.AtF(p.X, p.Y)
-	if p.Wading {
+	switch {
+	case p.Wading:
 		target *= 0.5
-	} else {
+	case w.PathDist(p.X, p.Y) < w.PathWidth(p.X, p.Y)+1:
+		target *= 1.1 // trails are a little quicker underfoot
+	default:
 		target *= groundPace(s.Kind)
 	}
 	if run {

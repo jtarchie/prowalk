@@ -1,0 +1,205 @@
+package world
+
+import (
+	"math"
+
+	"prowalk/art"
+)
+
+type LKind uint8
+
+const (
+	LNone LKind = iota
+	LOak
+	LStones
+	LTower
+	LBench
+	LShrine
+	LMaples
+)
+
+const LmW, LmH = 900, 700
+
+type Landmark struct {
+	Kind LKind
+	X, Y float64
+	Var  uint64
+}
+
+// Landmark is at most one per large cell, kept to the cell's inner area so clearings never straddle cells.
+func (w *World) Landmark(cx, cy int) Landmark {
+	k := [2]int32{int32(cx), int32(cy)}
+	if l, ok := w.lms[k]; ok {
+		return l
+	}
+	if len(w.lms) > 1<<14 {
+		clear(w.lms)
+	}
+	l := w.placeLandmark(cx, cy)
+	w.lms[k] = l
+	return l
+}
+
+func (w *World) placeLandmark(cx, cy int) Landmark {
+	h := art.Hash(w.Seed+30, cx, cy)
+	if h%10 >= 7 {
+		return Landmark{}
+	}
+	for i := range 8 {
+		hh := art.Hash(w.Seed+31, cx*8+i, cy)
+		x := float64(cx*LmW) + LmW*(0.2+0.6*float64(hh%1000)/1000)
+		y := float64(cy*LmH) + LmH*(0.2+0.6*float64(hh>>16%1000)/1000)
+		if w.Depth(x, y) > -3 || math.Abs(w.Surface(x+10, y)-w.Surface(x-10, y)) > 6 {
+			continue
+		}
+		_, th := w.AtF(x, y)
+		l := Landmark{X: x, Y: y, Var: hh}
+		switch {
+		case w.Surface(x, y) > 40:
+			l.Kind = LBench
+			if hh>>40%2 == 0 {
+				l.Kind = LTower
+			}
+		case th.Wood > 0.5:
+			l.Kind = LShrine
+		case th.Autumn > 0.5:
+			l.Kind = LMaples
+		case th.Gold > 0.5:
+			l.Kind = LStones
+		default:
+			l.Kind = LOak
+		}
+		return l
+	}
+	return Landmark{}
+}
+
+// clearing is how far plants keep back from a landmark.
+func (l Landmark) clearing() float64 {
+	switch l.Kind {
+	case LStones, LMaples:
+		return 46
+	case LNone:
+		return 0
+	}
+	return 28
+}
+
+// Things expands a landmark into sprites; multi-part landmarks are separate things so each sorts in depth.
+func (l Landmark) Things() []Thing {
+	at := func(k Kind, dx, dy float64, v uint64) Thing {
+		return Thing{Kind: k, Var: v, WX: int(l.X + dx), WY: int(l.Y + dy), Shadow: true}
+	}
+	var out []Thing
+	switch l.Kind {
+	case LOak:
+		out = append(out, at(GiantOak, 0, 0, l.Var))
+	case LTower:
+		out = append(out, at(Tower, 0, 0, l.Var))
+	case LBench:
+		out = append(out, at(Bench, 0, 0, l.Var))
+	case LShrine:
+		out = append(out, at(Shrine, 0, 0, l.Var))
+	case LStones, LMaples:
+		n, rx, ry, k := 7, 26.0, 20.0, StandingStone
+		if l.Kind == LMaples {
+			n, rx, ry, k = 6, 34, 26, Maple
+		}
+		for i := range n {
+			a := float64(i)/float64(n)*2*math.Pi + 0.3
+			out = append(out, at(k, math.Cos(a)*rx, math.Sin(a)*ry, l.Var+uint64(i)))
+		}
+	}
+	if l.Kind != LNone {
+		out = append(out, at(Signpost, 16, 16, l.Var))
+	}
+	return out
+}
+
+type Seg struct{ AX, AY, BX, BY float64 }
+
+// edge returns the flattened trail between two landmark cells, or nil if there is none or it would cross deep water.
+func (w *World) edge(ax, ay, bx, by int) []Seg {
+	k := [4]int32{int32(ax), int32(ay), int32(bx), int32(by)}
+	if s, ok := w.edges[k]; ok {
+		return s
+	}
+	if len(w.edges) > 1<<14 {
+		clear(w.edges)
+	}
+	var segs []Seg
+	a, b := w.Landmark(ax, ay), w.Landmark(bx, by)
+	if a.Kind != LNone && b.Kind != LNone {
+		segs = w.trail(a, b)
+	}
+	w.edges[k] = segs
+	return segs
+}
+
+func (w *World) trail(a, b Landmark) []Seg {
+	const n = 28
+	dx, dy := b.X-a.X, b.Y-a.Y
+	l := math.Hypot(dx, dy)
+	px, py := -dy/l, dx/l
+	bend := (float64(art.Hash(w.Seed+32, int(a.X), int(b.Y))%1000)/1000 - 0.5) * 0.5 * l
+	cx, cy := (a.X+b.X)/2+px*bend, (a.Y+b.Y)/2+py*bend
+	pts := make([][2]float64, n+1)
+	for i := range n + 1 {
+		t := float64(i) / n
+		u := 1 - t
+		x := u*u*a.X + 2*u*t*cx + t*t*b.X
+		y := u*u*a.Y + 2*u*t*cy + t*t*b.Y
+		// a gentle meander so trails wander like they were walked, not drawn
+		m := math.Sin(t*math.Pi*3+float64(a.Var%7)) * 14 * math.Sin(t*math.Pi)
+		x, y = x+px*m, y+py*m
+		if w.Depth(x, y) >= WadeDepth {
+			return nil
+		}
+		pts[i] = [2]float64{x, y}
+	}
+	segs := make([]Seg, n)
+	for i := range n {
+		segs[i] = Seg{pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1]}
+	}
+	return segs
+}
+
+// Segments returns every trail segment that may lie within a box, so callers can test many pixels cheaply.
+func (w *World) Segments(x0, y0, x1, y1 float64) []Seg {
+	var out []Seg
+	c0, r0 := int(math.Floor(x0/LmW))-1, int(math.Floor(y0/LmH))-1
+	c1, r1 := int(math.Floor(x1/LmW))+1, int(math.Floor(y1/LmH))+1
+	for cy := r0; cy <= r1; cy++ {
+		for cx := c0; cx <= c1; cx++ {
+			for _, e := range [][2]int{{1, 0}, {0, 1}, {1, 1}} {
+				for _, s := range w.edge(cx, cy, cx+e[0], cy+e[1]) {
+					if math.Max(s.AX, s.BX) < x0 || math.Min(s.AX, s.BX) > x1 || math.Max(s.AY, s.BY) < y0 || math.Min(s.AY, s.BY) > y1 {
+						continue
+					}
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func SegDist(segs []Seg, x, y float64) float64 {
+	best := math.Inf(1)
+	for _, s := range segs {
+		dx, dy := s.BX-s.AX, s.BY-s.AY
+		t := math.Max(0, math.Min(1, ((x-s.AX)*dx+(y-s.AY)*dy)/(dx*dx+dy*dy)))
+		best = math.Min(best, math.Hypot(x-(s.AX+t*dx), y-(s.AY+t*dy)))
+	}
+	return best
+}
+
+// PathWidth wobbles along the trail so its edges look trodden rather than ruled.
+func (w *World) PathWidth(x, y float64) float64 {
+	return 2.4 + art.Noise(w.Seed+33, x/9, y/9)*1.6
+}
+
+// PathDist is the distance from a point to the nearest trail.
+func (w *World) PathDist(x, y float64) float64 {
+	return SegDist(w.Segments(x-30, y-30, x+30, y+30), x, y)
+}

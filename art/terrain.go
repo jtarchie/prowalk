@@ -85,10 +85,8 @@ func BankColor(k Kind, wx, f, span int) color.RGBA {
 	if k == KRock || k == KSnow {
 		r = Stone
 	}
-	v := 0.55 - float64(f)/float64(span)*0.3
-	if Hash(24, wx, f/2)%5 == 0 {
-		v -= 0.15
-	}
+	// soft layered earth: wandering strata, no per-column hatching
+	v := 0.62 - float64(f)/float64(span)*0.22 + (Noise(24, float64(wx)/6, float64(f)/2.5)-0.5)*0.16
 	return r.Pick(v, wx, f, 0.4)
 }
 
@@ -164,3 +162,31 @@ func floorDiv(a, b int) int {
 }
 
 func posmod(a, b int) int { return ((a % b) + b) % b }
+
+// PathColor shades a trail by theme: soil in meadows, pale gravel in golden country, a needle carpet in woods. edge is 0 at the centre, 1 at the rim.
+func PathColor(gold, wood float64, wx, wy int, dx, dy, edge float64) color.RGBA {
+	lit := math.Max(-0.2, math.Min(0.2, (dx*0.6+dy*0.3)*0.1))
+	speck := Rand01(34, wx, wy)
+	v := 0.6 + lit - edge*edge*0.18
+	switch {
+	case wood > 0.55:
+		if speck < 0.12 {
+			return Pine.Pick(v-0.1, wx, wy, 0)
+		}
+		return Bark.Pick(v, wx, wy, 0)
+	case gold > 0.5:
+		if speck < 0.1 {
+			return Stone.Pick(v+0.1, wx, wy, 0)
+		}
+		return Sand.Pick(v+0.08, wx, wy, 0)
+	}
+	if speck < 0.06 {
+		return Stone.Pick(v, wx, wy, 0)
+	}
+	return Dirt.Pick(v+0.08, wx, wy, 0)
+}
+
+// Darken tints a colour toward the shared plum shadow.
+func Darken(c color.RGBA, k float64) color.RGBA {
+	return color.RGBA{uint8(float64(c.R) * (1 - k*0.5)), uint8(float64(c.G) * (1 - k*0.6)), uint8(float64(c.B) * (1 - k*0.32)), 255}
+}

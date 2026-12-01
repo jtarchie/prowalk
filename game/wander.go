@@ -47,6 +47,9 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 			}
 			cost += math.Abs(w.Surface(x, y)-here) / d * 1.5
 		}
+		if w.PathDist(p.X+ux*20, p.Y+uy*20) < 4 {
+			cost -= 0.9 // a hiker drifts onto trails when one is close
+		}
 		if cost < bestCost {
 			best, bestCost = a, cost
 		}

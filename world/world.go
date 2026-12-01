@@ -13,9 +13,13 @@ type Theme struct{ Gold, Wood, Autumn float64 }
 type World struct {
 	Seed  uint64
 	nodes map[[2]int32][5]float64
+	lms   map[[2]int32]Landmark
+	edges map[[4]int32][]Seg
 }
 
-func New(seed uint64) *World { return &World{Seed: seed, nodes: map[[2]int32][5]float64{}} }
+func New(seed uint64) *World {
+	return &World{Seed: seed, nodes: map[[2]int32][5]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}}
+}
 
 const (
 	grid       = 4

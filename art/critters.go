@@ -259,6 +259,7 @@ var creatures = map[string]creature{
 			"frontA": with(walkerFront, ".....bb.LL....", "........bb...."),
 			"frontB": with(walkerFront, ".....LL.bb....", ".....bb......."),
 			"back":   walkerBack,
+			"sit":    append(append([]string{}, walkerSide[:14]...), "....CLLLLL....", "....bb...bb..."),
 			"backA":  with(walkerBack, ".....bb.LL....", "........bb...."),
 			"backB":  with(walkerBack, ".....LL.bb....", ".....bb......."),
 			"side":   walkerSide,

@@ -72,15 +72,18 @@ func bake(w *world.World, cx, cy int) *chunk {
 	x0, y0 := cx*CS, cy*CS
 	var gh [side * side]float64
 	var smp [CS * CS]art.Sample
+	var thm [CS * CS]world.Theme
 	for y := range side {
 		for x := range side {
-			s := w.Sample(x0+x-m, y0+y-m)
+			s, th := w.At(x0+x-m, y0+y-m)
 			gh[y*side+x] = s.H
 			if x >= m && y >= m && x < CS+m && y < CS+m {
 				smp[(y-m)*CS+(x-m)] = s
+				thm[(y-m)*CS+(x-m)] = th
 			}
 		}
 	}
+	segs := w.Segments(float64(x0-8), float64(y0-8), float64(x0+CS+8), float64(y0+CS+8))
 	ch := &chunk{}
 	for y := range CS {
 		for x := range CS {
@@ -91,7 +94,27 @@ func bake(w *world.World, cx, cy int) *chunk {
 			ch.kind[i] = s.Kind
 			if s.WaterH <= s.H {
 				gi := (y+m)*side + x + m
-				ch.col[i] = art.LandColor(s, x0+x, y0+y, gh[gi+2]-gh[gi-2], gh[gi+2*side]-gh[gi-2*side])
+				dx, dy := gh[gi+2]-gh[gi-2], gh[gi+2*side]-gh[gi-2*side]
+				ch.col[i] = art.LandColor(s, x0+x, y0+y, dx, dy)
+				if len(segs) > 0 {
+					fx, fy := float64(x0+x), float64(y0+y)
+					d, pw := world.SegDist(segs, fx, fy), w.PathWidth(fx, fy)
+					switch {
+					case d < pw:
+						ch.col[i] = art.PathColor(thm[i].Gold, thm[i].Wood, x0+x, y0+y, dx, dy, d/pw)
+					case d < pw+1.3:
+						ch.col[i] = art.Darken(ch.col[i], 0.25) // trodden fringe where grass meets the trail
+					}
+				}
+			}
+		}
+	}
+	for ly := floorDiv(y0, world.LmH) - 1; ly <= floorDiv(y0+CS, world.LmH)+1; ly++ {
+		for lx := floorDiv(x0, world.LmW) - 1; lx <= floorDiv(x0+CS, world.LmW)+1; lx++ {
+			for _, t := range w.Landmark(lx, ly).Things() {
+				if t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
+					ch.things = append(ch.things, t)
+				}
 			}
 		}
 	}

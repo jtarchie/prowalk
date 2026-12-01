@@ -95,10 +95,10 @@ func paintClumps(s *Sprite, cl []clump, r Ramp, seed uint64, top, bottom float64
 	}
 }
 
-func trunk(s *Sprite, cx, base, height int, rng *rand.Rand) {
+func trunkW(s *Sprite, cx, base, height int, k float64, rng *rand.Rand) {
 	for y := base - height; y <= base; y++ {
 		t := float64(base-y) / float64(height)
-		hw := 2.6 - t*1.0
+		hw := (2.6 - t*1.0) * k
 		if base-y < 3 {
 			hw += float64(3-(base-y)) * 0.9 // root flare
 		}
@@ -130,22 +130,29 @@ func trunk(s *Sprite, cx, base, height int, rng *rand.Rand) {
 }
 
 // Broadleaf grows a round deciduous tree whose crown is built from leaf clumps.
-func Broadleaf(seed uint64, leaves Ramp) *Sprite {
+func Broadleaf(seed uint64, leaves Ramp) *Sprite { return broadleaf(seed, leaves, 1) }
+
+// GiantTree is a landmark oak: same recipe at 1.7× so it reads as ancient rather than merely big.
+func GiantTree(seed uint64, leaves Ramp) *Sprite { return broadleaf(seed, leaves, 1.7) }
+
+func broadleaf(seed uint64, leaves Ramp, k float64) *Sprite {
 	rng := rand.New(rand.NewPCG(seed, 1))
-	s := newSprite(64, 72, 32, 69)
-	th := 12 + rng.IntN(6)
-	trunk(s, 32, 69, th, rng)
-	cx, cy := 32.0, float64(69-th)-12
-	rx, ry := 18+rng.Float64()*5, 13+rng.Float64()*3
+	w, h := int(64*k), int(72*k)
+	s := newSprite(w, h, w/2, h-3)
+	base := h - 3
+	th := int(float64(12+rng.IntN(6)) * k)
+	trunkW(s, w/2, base, th, k, rng)
+	cx, cy := float64(w/2), float64(base-th)-12*k
+	rx, ry := (18+rng.Float64()*5)*k, (13+rng.Float64()*3)*k
 	var cl []clump
-	n := 18 + rng.IntN(6)
+	n := int(float64(18+rng.IntN(6)) * k * k)
 	for i := range n {
 		a := rng.Float64() * 2 * math.Pi
 		d := math.Sqrt(rng.Float64()) * 0.8
 		if i < 3 {
 			d = 0.15
 		}
-		c := clump{x: cx + math.Cos(a)*rx*d, y: cy + math.Sin(a)*ry*d, r: 5 + rng.Float64()*3}
+		c := clump{x: cx + math.Cos(a)*rx*d, y: cy + math.Sin(a)*ry*d, r: (5 + rng.Float64()*3) * (1 + (k-1)*0.5)}
 		for j := range c.edge {
 			c.edge[j] = (rng.Float64() - 0.5) * 0.3
 		}
@@ -154,7 +161,7 @@ func Broadleaf(seed uint64, leaves Ramp) *Sprite {
 	// lower clumps draw first so the sunlit top of the crown sits in front
 	sort.Slice(cl, func(i, j int) bool { return cl[i].y > cl[j].y })
 	paintClumps(s, cl, leaves, seed, cy-ry-8, cy+ry+8)
-	s.ShadowRX, s.ShadowRY, s.ShadowOX = int(rx)+1, 5, 5
+	s.ShadowRX, s.ShadowRY, s.ShadowOX = int(rx)+1, int(5*k), int(5*k)
 	return s
 }
 

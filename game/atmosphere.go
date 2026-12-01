@@ -3,6 +3,7 @@ package game
 import (
 	"image"
 	"math"
+	"sync"
 
 	"prowalk/art"
 )
@@ -69,7 +70,15 @@ func addPx(img *image.RGBA, x, y int, k float64) {
 	p[i+2] = clampByte(float64(p[i+2]) + 225*k)
 }
 
-func clampByte(v float64) uint8 { return uint8(math.Max(0, math.Min(255, v))) }
+func clampByte(v float64) uint8 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return uint8(v)
+}
 
 // grade applies time of day, rain gloom, fog and the walker's lantern to the finished frame.
 func (g *Game) grade(img *image.RGBA, lx, ly int) {
@@ -79,8 +88,25 @@ func (g *Game) grade(img *image.RGBA, lx, ly int) {
 	r, gg, b = r*dark, gg*dark, b*dark
 	fr, fg, fb := 200*r, 205*gg, 210*b
 	W, H := img.Rect.Dx(), img.Rect.Dy()
+	if night < 0.05 && rain < 0.01 && fog < 0.01 && math.Abs(r-1) < 0.01 && math.Abs(gg-1) < 0.01 && math.Abs(b-1) < 0.01 {
+		return // plain daylight: nothing to grade
+	}
 	p := img.Pix
-	for y := range H {
+	// rows are independent, so split them across cores
+	const bands = 6
+	var wg sync.WaitGroup
+	for band := range bands {
+		wg.Go(func() {
+			for y := band * H / bands; y < (band+1)*H/bands; y++ {
+				g.gradeRow(p, y, W, lx, ly, r, gg, b, night, rain, fog, fr, fg, fb)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (g *Game) gradeRow(p []uint8, y, W, lx, ly int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
+	{
 		for x := range W {
 			i := (y*W + x) * 4
 			cr, cg, cb := float64(p[i]), float64(p[i+1]), float64(p[i+2])

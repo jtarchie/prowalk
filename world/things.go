@@ -1,6 +1,10 @@
 package world
 
-import "prowalk/art"
+import (
+	"math"
+
+	"prowalk/art"
+)
 
 type Kind uint8
 
@@ -18,6 +22,13 @@ const (
 	Rabbit
 	Fox
 	Duck
+	GiantOak
+	StandingStone
+	Tower
+	Bench
+	Shrine
+	Maple
+	Signpost
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -45,6 +56,10 @@ func (w *World) Cell(cx, cy int) Thing {
 	t := Thing{Var: h, WX: wx, WY: wy, Shadow: true}
 	t.Autumn = th.Autumn+(art.Rand01(s+12, cx, cy)-0.5)*0.6 > 0.5
 	depth := sm.WaterH - sm.H
+	l := w.Landmark(floorDiv(wx, LmW), floorDiv(wy, LmH))
+	if math.Hypot(float64(wx)-l.X, float64(wy)-l.Y) < l.clearing() || w.PathDist(float64(wx), float64(wy)) < 7 {
+		return Thing{} // keep trails and landmark clearings open
+	}
 	switch {
 	case depth > 0 && depth < 2.5 && r < 0.12:
 		t.Kind, t.Shadow = Reeds, false
@@ -124,9 +139,40 @@ func (t Thing) Sprite(frame string) *art.Sprite {
 		return art.Creature("fox", frame)
 	case Duck:
 		return art.Creature("duck", "idle")
+	case GiantOak:
+		return art.GiantTree(t.Var, art.Leaf)
+	case StandingStone:
+		return art.StandingStone(t.Var)
+	case Tower:
+		return art.Tower(t.Var)
+	case Bench:
+		return art.Bench(t.Var)
+	case Shrine:
+		return art.Shrine(t.Var)
+	case Maple:
+		return art.Broadleaf(t.Var, art.Autumn)
+	case Signpost:
+		return art.Signpost(t.Var)
 	}
 	return nil
 }
 
 // Tall reports things the walker can pass behind, which get a see-through cut-out.
-func (t Thing) Tall() bool { return t.Kind == Broadleaf || t.Kind == Conifer }
+func (t Thing) Tall() bool {
+	switch t.Kind {
+	case Broadleaf, Conifer, GiantOak, Tower, Maple:
+		return true
+	}
+	return false
+}
+
+// Seat reports things the walker can sit on.
+func (t Thing) Seat() bool { return t.Kind == Bench || t.Kind == Boulder || t.Kind == StandingStone }
+
+func floorDiv(a, b int) int {
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
+}
