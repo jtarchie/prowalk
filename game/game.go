@@ -30,6 +30,9 @@ type Game struct {
 	camZ       float64
 	sprites    *spriteCache
 	Sky        *Sky
+	actors     map[[2]int]*Actor
+	flock      *Flock
+	still      int // ticks the walker has stood still
 }
 
 func New(seed uint64) *Game {
@@ -70,6 +73,14 @@ func (g *Game) Update(in Input) {
 		run = false
 	}
 	g.Player.Step(g.World, dx, dy, run)
+	if g.Player.Moving {
+		g.still = 0
+	} else {
+		g.still++
+	}
+	g.Chunks.Evict()
+	g.updateActors()
+	g.updateFlock()
 	// soft camera: trails the walker so motion feels unhurried
 	g.camX += (g.Player.X - g.camX) * 0.08
 	g.camY += (g.Player.Y - g.camY) * 0.08

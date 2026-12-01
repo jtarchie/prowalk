@@ -134,6 +134,9 @@ func (g *Game) Draw(r *Renderer) {
 	for cy := floorDiv(int(float64(oy-60)/art.Squash), CS); cy <= floorDiv(near, CS); cy++ {
 		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
 			for _, th := range g.Chunks.get(cx, cy).things {
+				if isAnimal(th.Kind) {
+					continue // drawn from live actors instead
+				}
 				fr := th.Frames()
 				f := fr[(uint64(g.Tick/50)+th.Var)%uint64(len(fr))]
 				ch, i := g.Chunks.at(th.WX, th.WY)
@@ -148,6 +151,11 @@ func (g *Game) Draw(r *Renderer) {
 				ds = append(ds, e)
 			}
 		}
+	}
+	for _, a := range g.actors {
+		th := a.T
+		ds = append(ds, drawable{s: g.sprites.get(th, a.Frame()), x: int(math.Round(a.X)) - ox, y: ground(a.X, a.Y), row: int(math.Floor(a.Y)),
+			flip: a.FacingLeft, shadow: th.Shadow})
 	}
 	p := &g.Player
 	ws := art.Creature("walker", p.Frame())
@@ -171,11 +179,11 @@ func (g *Game) Draw(r *Renderer) {
 			return e.tall && e.row > wk.row && image.Pt(x, y).In(cut) && (x+y)%2 == 0
 		})
 	}
+	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
 	g.rain(img)
 	g.grade(img, wk.x, wk.y-8)
 	g.fireflies(img, ox, oy)
-	g.Chunks.Evict()
 }
 
 func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
@@ -221,5 +229,33 @@ func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
 		if image.Pt(x, y).In(img.Rect) && y >= cutRow {
 			img.SetRGBA(x, y, ring)
 		}
+	}
+}
+
+// drawFlock flies the birds 60 px above the land and drops their shadows straight down onto it.
+func (g *Game) drawFlock(img *image.RGBA, ox, oy int) {
+	f := g.flock
+	if f == nil {
+		return
+	}
+	frame := []string{"up", "down"}[g.Tick/8%2]
+	b := art.Creature("bird", frame)
+	px, py := -f.VY/1.6, f.VX/1.6 // perpendicular: wings of the V
+	for i := range f.N {
+		side := float64(i%2*2 - 1)
+		rank := float64((i + 1) / 2)
+		wx := f.X - f.VX/1.6*rank*10 + px*side*rank*9
+		wy := f.Y - f.VY/1.6*rank*10 + py*side*rank*9
+		gy := wy*art.Squash - g.World.Surface(wx, wy)
+		x, sy, y := int(wx)-ox, int(gy)-oy, int(gy-60)-oy
+		bb := b.Img.Bounds()
+		for yy := range bb.Dy() {
+			for xx := range bb.Dx() {
+				if b.Img.RGBAAt(xx, yy).A != 0 {
+					art.Shade(img, x+xx-b.AX, sy+yy-b.AY, 0.3)
+				}
+			}
+		}
+		art.Blit(img, b, x, y, f.VX < 0)
 	}
 }

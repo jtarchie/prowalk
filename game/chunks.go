@@ -47,6 +47,9 @@ func (c *Chunks) get(cx, cy int) *chunk {
 	return ch
 }
 
+// peek returns a chunk only if it is already baked, so background systems never force extra baking.
+func (c *Chunks) peek(cx, cy int) *chunk { return c.m[[2]int{cx, cy}] }
+
 // Evict drops chunks unseen for a while so an endless walk keeps memory flat.
 func (c *Chunks) Evict() {
 	c.frame++

@@ -2,6 +2,7 @@ package game
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestLongWalkMemoryBounded(t *testing.T) {
 	for i := range 6000 {
 		g.Player.X += 3 // teleport-walk east fast so many chunks stream through
 		g.Update(Input{})
-		if i%3 == 0 {
+		if i%20 == 0 {
 			g.Draw(r)
 		}
 	}
@@ -73,8 +74,11 @@ func TestShot(t *testing.T) {
 	}{{"day", 0.45, 1}, {"golden", 0.735, 0}, {"night", 0.95, 0}, {"rain", 0.5, 4}, {"fog", 0.35, 5}} {
 		g := New(7)
 		r := NewRenderer(480, 270)
-		for range 900 {
+		for i := range 900 {
 			g.Update(Input{})
+			if i%30 == 0 {
+				g.Draw(r)
+			}
 		}
 		g.Sky.Day, g.Sky.Target = m.day, m.weather
 		g.Sky.Now = weathers[m.weather]
@@ -126,5 +130,24 @@ func TestWalkerFacesTravelDirection(t *testing.T) {
 		if f := p.Frame(); art.Creature("walker", f) == nil {
 			t.Errorf("missing frame %q", f)
 		}
+	}
+}
+
+func TestAnimalsShyButWarmToStillness(t *testing.T) {
+	w := world.New(7)
+	x, y := w.Spawn()
+	deer := world.Thing{Kind: world.Deer, Var: 3, WX: int(x) + 60, WY: int(y)}
+	a := newActor(deer)
+	for range 120 {
+		a.Update(w, x, y, 0) // walker approaching: keeps its distance
+	}
+	if d := math.Hypot(a.X-x, a.Y-y); d < 80 {
+		t.Fatalf("deer stayed %.0f px from a moving walker", d)
+	}
+	for range 1200 {
+		a.Update(w, x, y, 900) // walker has been still for a long while
+	}
+	if d := math.Hypot(a.X-x, a.Y-y); d > 60 {
+		t.Fatalf("deer stayed %.0f px away from a still walker", d)
 	}
 }
