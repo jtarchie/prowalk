@@ -1,0 +1,100 @@
+// Command prowalk is an endless, calm walk through procedurally generated land.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"image/color"
+	"log"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+
+	"prowalk/game"
+)
+
+const W, H = 480, 270
+
+type app struct {
+	g         *game.Game
+	r         *game.Renderer
+	img       *ebiten.Image
+	frames    int
+	maxFrames int
+}
+
+func pressed(keys ...ebiten.Key) bool {
+	for _, k := range keys {
+		if ebiten.IsKeyPressed(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) Update() error {
+	if a.maxFrames > 0 && a.frames >= a.maxFrames {
+		fmt.Printf("tps %.1f fps %.1f\n", ebiten.ActualTPS(), ebiten.ActualFPS())
+		return ebiten.Termination
+	}
+	a.frames++
+	var in game.Input
+	if pressed(ebiten.KeyArrowLeft, ebiten.KeyA) {
+		in.DX--
+	}
+	if pressed(ebiten.KeyArrowRight, ebiten.KeyD) {
+		in.DX++
+	}
+	if pressed(ebiten.KeyArrowUp, ebiten.KeyW) {
+		in.DY--
+	}
+	if pressed(ebiten.KeyArrowDown, ebiten.KeyS) {
+		in.DY++
+	}
+	in.Run = pressed(ebiten.KeyShiftLeft, ebiten.KeyShiftRight)
+	in.ToggleWander = inpututil.IsKeyJustPressed(ebiten.KeySpace)
+	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
+		ebiten.SetFullscreen(!ebiten.IsFullscreen())
+	}
+	a.g.Update(in)
+	return nil
+}
+
+var letterbox = color.RGBA{0x2e, 0x26, 0x32, 0xff}
+
+func (a *app) Draw(screen *ebiten.Image) {
+	a.g.Draw(a.r)
+	a.img.WritePixels(a.r.Img.Pix)
+	screen.Fill(letterbox)
+	sw, sh := screen.Bounds().Dx(), screen.Bounds().Dy()
+	// whole-number scale only, so every art pixel stays the same size
+	k := max(1, min(sw/W, sh/H))
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(float64(k), float64(k))
+	op.GeoM.Translate(float64((sw-W*k)/2), float64((sh-H*k)/2))
+	screen.DrawImage(a.img, op)
+}
+
+func (a *app) Layout(ow, oh int) (int, int) {
+	s := ebiten.Monitor().DeviceScaleFactor()
+	return int(float64(ow) * s), int(float64(oh) * s)
+}
+
+func main() {
+	seed := flag.Uint64("seed", 0, "world seed (0 picks one at random)")
+	frames := flag.Int("frames", 0, "quit after this many frames (for smoke tests)")
+	flag.Parse()
+	if *seed == 0 {
+		*seed = uint64(time.Now().UnixNano()%1_000_000) + 1
+	}
+	fmt.Printf("prowalk seed %d\n", *seed)
+
+	a := &app{g: game.New(*seed), r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames}
+	ebiten.SetWindowTitle("prowalk")
+	ebiten.SetWindowSize(W*3, H*3)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	if err := ebiten.RunGame(a); err != nil {
+		log.Fatal(err)
+	}
+}

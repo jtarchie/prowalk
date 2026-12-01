@@ -1,0 +1,111 @@
+// Package world is the deterministic landscape: every query is a pure function of (seed, x, y).
+package world
+
+import (
+	"math"
+
+	"prowalk/art"
+)
+
+// Theme strengths overlap freely, so regions blend instead of having borders.
+type Theme struct{ Gold, Wood, Autumn float64 }
+
+type World struct {
+	Seed  uint64
+	nodes map[[2]int32][5]float64
+}
+
+func New(seed uint64) *World { return &World{Seed: seed, nodes: map[[2]int32][5]float64{}} }
+
+const (
+	grid       = 4
+	maxNodes   = 1 << 19
+	WadeDepth  = 2.5 // shallower water can be waded
+	SeaLevel   = 0.0
+	riverFloor = -1.4 // ponytail: rivers stay wadeable until docks/bridges exist; deepen then
+)
+
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+
+func (w *World) node(gx, gy int) [5]float64 {
+	k := [2]int32{int32(gx), int32(gy)}
+	if v, ok := w.nodes[k]; ok {
+		return v
+	}
+	if len(w.nodes) > maxNodes {
+		clear(w.nodes) // memo of a pure function, so dropping it only costs recompute
+	}
+	s := w.Seed
+	fx, fy := float64(gx*grid), float64(gy*grid)
+	h := (art.FBM(s, fx/380, fy/300, 4) - 0.36) * 150
+	rv := math.Abs(art.FBM(s+2, fx/620, fy/480, 3) - 0.5)
+	if rv < 0.035 {
+		t := 1 - rv/0.035
+		t = t * t * (3 - 2*t)
+		h = h*(1-t) + riverFloor*t
+	}
+	m := art.FBM(s+1, fx/500, fy/400, 3)
+	// themes: huge, slow fields so a region lasts a minute or two of walking and fades into the next
+	gold := clamp01((art.FBM(s+20, fx/1500, fy/1200, 2) - 0.45) / 0.12)
+	wood := clamp01((art.FBM(s+21, fx/1300, fy/1100, 2) - 0.47) / 0.12)
+	autumn := clamp01((art.FBM(s+22, fx/1700, fy/1400, 2) - 0.55) / 0.1)
+	v := [5]float64{h, m, gold, wood, autumn}
+	w.nodes[k] = v
+	return v
+}
+
+// At samples terrain and theme at a world pixel, bilinear between grid nodes so hills stay smooth.
+func (w *World) At(wx, wy int) (art.Sample, Theme) {
+	return w.AtF(float64(wx), float64(wy))
+}
+
+func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
+	gx, gy := int(math.Floor(fx/grid)), int(math.Floor(fy/grid))
+	tx, ty := fx/grid-float64(gx), fy/grid-float64(gy)
+	a, b, c, d := w.node(gx, gy), w.node(gx+1, gy), w.node(gx, gy+1), w.node(gx+1, gy+1)
+	lerp := func(i int) float64 {
+		top := a[i] + (b[i]-a[i])*tx
+		bot := c[i] + (d[i]-c[i])*tx
+		return top + (bot-top)*ty
+	}
+	h, m := lerp(0), lerp(1)
+	th := Theme{lerp(2), lerp(3), lerp(4)}
+	s := art.Sample{H: h, WaterH: SeaLevel, Lush: clamp01((m-0.35)*2.5 + th.Wood*0.15), Gold: th.Gold, Kind: art.KGrass}
+	ix, iy := int(math.Floor(fx)), int(math.Floor(fy))
+	switch {
+	case h < 3.5+art.Noise(w.Seed+3, float64(ix)/9, float64(iy)/7)*2:
+		s.Kind = art.KSand
+	case h > 85:
+		s.Kind = art.KRock
+	case m > 0.56:
+		s.Kind = art.KMeadow
+	}
+	return s, th
+}
+
+func (w *World) Sample(wx, wy int) art.Sample { s, _ := w.At(wx, wy); return s }
+
+// Depth is how deep the water is at a point; ≤0 means dry land.
+func (w *World) Depth(fx, fy float64) float64 {
+	s, _ := w.AtF(fx, fy)
+	return s.WaterH - s.H
+}
+
+// Surface is what the walker stands on: ground, or the water surface when wading.
+func (w *World) Surface(fx, fy float64) float64 {
+	s, _ := w.AtF(fx, fy)
+	return math.Max(s.H, s.WaterH)
+}
+
+// Spawn walks outward from the origin until it finds dry, gentle ground.
+func (w *World) Spawn() (float64, float64) {
+	for r := 0.0; r < 20000; r += 24 {
+		for a := 0.0; a < 2*math.Pi; a += 0.3 {
+			x, y := r*math.Cos(a), r*math.Sin(a)
+			if w.Depth(x, y) < -3 && math.Abs(w.Surface(x+8, y)-w.Surface(x-8, y)) < 4 {
+				return x, y
+			}
+		}
+	}
+	return 0, 0
+}

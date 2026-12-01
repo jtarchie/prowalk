@@ -11,70 +11,20 @@ import (
 	"sort"
 
 	"prowalk/art"
+	wpkg "prowalk/world"
 )
 
 const seed = 7
 
-type world struct {
-	cache map[[2]int][5]float64
-}
+type world struct{ *wpkg.World }
 
-func newWorld() *world { return &world{cache: map[[2]int][5]float64{}} }
+func newWorld() *world { return &world{wpkg.New(seed)} }
 
-const grid = 4
+type theme = wpkg.Theme
 
-func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+func (w *world) at(wx, wy int) (art.Sample, theme) { return w.World.At(wx, wy) }
 
-// node caches terrain and theme weights on a coarse grid; bilinear sampling keeps everything smooth and cheap.
-func (w *world) node(gx, gy int) [5]float64 {
-	k := [2]int{gx, gy}
-	if v, ok := w.cache[k]; ok {
-		return v
-	}
-	fx, fy := float64(gx*grid), float64(gy*grid)
-	h := (art.FBM(seed, fx/380, fy/300, 4) - 0.36) * 150
-	rv := math.Abs(art.FBM(seed+2, fx/620, fy/480, 3) - 0.5)
-	if rv < 0.035 {
-		k := 1 - rv/0.035
-		k = k * k * (3 - 2*k)
-		h = h*(1-k) + (-7)*k // river valley eases down to the waterline
-	}
-	m := art.FBM(seed+1, fx/500, fy/400, 3)
-	// themes: huge, slow fields so a region lasts a minute or two of walking and fades into the next
-	gold := clamp01((art.FBM(seed+20, fx/1500, fy/1200, 2) - 0.45) / 0.12)
-	wood := clamp01((art.FBM(seed+21, fx/1300, fy/1100, 2) - 0.47) / 0.12)
-	autumn := clamp01((art.FBM(seed+22, fx/1700, fy/1400, 2) - 0.55) / 0.1)
-	v := [5]float64{h, m, gold, wood, autumn}
-	w.cache[k] = v
-	return v
-}
-
-type theme struct{ gold, wood, autumn float64 }
-
-func (w *world) at(wx, wy int) (art.Sample, theme) {
-	gx, gy := int(math.Floor(float64(wx)/grid)), int(math.Floor(float64(wy)/grid))
-	tx, ty := float64(wx-gx*grid)/grid, float64(wy-gy*grid)/grid
-	a, b, c, d := w.node(gx, gy), w.node(gx+1, gy), w.node(gx, gy+1), w.node(gx+1, gy+1)
-	lerp := func(i int) float64 {
-		top := a[i] + (b[i]-a[i])*tx
-		bot := c[i] + (d[i]-c[i])*tx
-		return top + (bot-top)*ty
-	}
-	h, m := lerp(0), lerp(1)
-	th := theme{lerp(2), lerp(3), lerp(4)}
-	s := art.Sample{H: h, WaterH: 0, Lush: clamp01((m-0.35)*2.5 + th.wood*0.15), Gold: th.gold, Kind: art.KGrass}
-	switch {
-	case h < 3.5+art.Noise(3, float64(wx)/9, float64(wy)/7)*2:
-		s.Kind = art.KSand
-	case h > 85:
-		s.Kind = art.KRock
-	case m > 0.56:
-		s.Kind = art.KMeadow
-	}
-	return s, th
-}
-
-func (w *world) sample(wx, wy int) art.Sample { s, _ := w.at(wx, wy); return s }
+func (w *world) sample(wx, wy int) art.Sample { return w.World.Sample(wx, wy) }
 
 type thing struct {
 	s      *art.Sprite
@@ -89,65 +39,18 @@ func (w *world) place(s *art.Sprite, wx, wy, ox, oy int, flip, shadow bool) thin
 	return thing{s: s, x: wx - ox, y: int(math.Floor(float64(wy)*art.Squash-math.Max(sm.H, sm.WaterH))) - oy, row: wy, flip: flip, shadow: shadow}
 }
 
-// scatter is a pure function of world cells, so revisiting a place shows exactly the same plants and resting animals.
+// scatter reuses the game's cell rules so previews match what the player will see.
 func (w *world) scatter(ox, oy, wd, ht int, frame int) []thing {
 	var out []thing
-	const cw, ch = 14, 12
-	y0, y1 := int(float64(oy-20)/art.Squash)/ch-1, int(float64(oy+ht+120)/art.Squash)/ch
+	y0, y1 := int(float64(oy-20)/art.Squash)/wpkg.CellH-1, int(float64(oy+ht+120)/art.Squash)/wpkg.CellH
 	for cy := y0; cy <= y1; cy++ {
-		for cx := (ox-30)/cw - 1; cx <= (ox+wd+30)/cw; cx++ {
-			h := art.Hash(seed+6, cx, cy)
-			wx, wy := cx*cw+int(h%cw), cy*ch+int(h>>8%ch)
-			s, th := w.at(wx, wy)
-			r := art.Rand01(seed+5, cx, cy)
-			g := art.FBM(seed+9, float64(wx)/260, float64(wy)/210, 3)
-			f := art.FBM(seed+11, float64(wx)/120, float64(wy)/100, 2)
-			grove := 0.73 - 0.13*th.wood
-			leaves := art.Leaf
-			if th.autumn+(art.Rand01(seed+12, cx, cy)-0.5)*0.6 > 0.5 {
-				leaves = art.Autumn
+		for cx := (ox-30)/wpkg.CellW - 1; cx <= (ox+wd+30)/wpkg.CellW; cx++ {
+			t := w.Cell(cx, cy)
+			if t.Kind == wpkg.None {
+				continue
 			}
-			var sp *art.Sprite
-			flip, shadow := false, true
-			water := s.WaterH > s.H
-			switch {
-			case water && s.WaterH-s.H < 2.5 && r < 0.12:
-				sp, shadow = art.Reeds(h, 1), false
-			case water && s.WaterH-s.H > 3 && r < 0.012:
-				sp, shadow = art.LilyPad(h), false
-			case water && s.WaterH-s.H > 5 && r < 0.016:
-				sp, shadow, flip = art.Creature("duck", "idle"), false, h%2 == 0
-			case water:
-			case s.Kind == art.KSand:
-				if r < 0.01 {
-					sp = art.Boulder(h, 3, false)
-				}
-			case g > grove && r < 0.42:
-				if s.H > 55 || h>>20%4 == 0 {
-					sp = art.Conifer(h, false)
-				} else {
-					sp = art.Broadleaf(h, leaves)
-				}
-			case g > grove-0.05 && r < 0.1:
-				sp = art.Bush(h, leaves)
-			case r < 0.006:
-				sp = art.Broadleaf(h, leaves) // lone tree in the open
-			case f > 0.62 && r < 0.06+0.26*(1-th.gold):
-				sp = art.Flowers(h)
-			case r < 0.02:
-				sp = art.Tuft(h, art.Grass, 1)
-			case r < 0.024:
-				sp = art.Boulder(h, 3+int(h>>30%4), h%2 == 0)
-			case r < 0.0265 && th.wood > 0.4:
-				sp, flip = art.Creature("deer", []string{"idle", "walkA"}[frame%2]), h%2 == 0
-			case r < 0.029 && s.Kind == art.KMeadow:
-				sp, flip = art.Creature("rabbit", []string{"idle", "hop"}[(frame+int(h%2))%2]), h%2 == 0
-			case r < 0.0292 && th.wood > 0.25:
-				sp, flip = art.Creature("fox", []string{"idle", "walkA"}[frame%2]), h%2 == 0
-			}
-			if sp != nil {
-				out = append(out, w.place(sp, wx, wy, ox, oy, flip, shadow))
-			}
+			fr := t.Frames()
+			out = append(out, w.place(t.Sprite(fr[frame%len(fr)]), t.WX, t.WY, ox, oy, t.Flip, t.Shadow))
 		}
 	}
 	return out
@@ -186,7 +89,7 @@ func findPath(length int) (int, int) {
 					if s.H > s.WaterH {
 						land++
 					}
-					for i, v := range [3]float64{th.gold, th.wood, th.autumn} {
+					for i, v := range [3]float64{th.Gold, th.Wood, th.Autumn} {
 						lo[i], hi[i] = math.Min(lo[i], v), math.Max(hi[i], v)
 					}
 				}

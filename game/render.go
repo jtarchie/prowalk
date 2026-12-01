@@ -1,0 +1,193 @@
+package game
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"sort"
+
+	"prowalk/art"
+	"prowalk/world"
+)
+
+const (
+	maxRise    = 100 // tallest ground in screen px; bounds how far below the frame terrain can rise into view
+	waterCycle = 8.0 // seconds per water animation loop
+)
+
+type Renderer struct {
+	Img   *image.RGBA
+	depth *art.Depth
+}
+
+func NewRenderer(w, h int) *Renderer {
+	return &Renderer{Img: image.NewRGBA(image.Rect(0, 0, w, h)), depth: &art.Depth{W: w, Row: make([]int32, w*h)}}
+}
+
+type spriteKey struct {
+	kind   world.Kind
+	v      uint64
+	autumn bool
+	frame  string
+}
+
+type spriteCache struct{ m map[spriteKey]*art.Sprite }
+
+func newSpriteCache() *spriteCache { return &spriteCache{m: map[spriteKey]*art.Sprite{}} }
+
+func (c *spriteCache) get(t world.Thing, frame string) *art.Sprite {
+	k := spriteKey{t.Kind, t.Var, t.Autumn, frame}
+	if t.Kind >= world.Deer {
+		k.v = 0 // creatures share art per frame
+	}
+	if s, ok := c.m[k]; ok {
+		return s
+	}
+	if len(c.m) > 6000 {
+		clear(c.m)
+	}
+	s := t.Sprite(frame)
+	c.m[k] = s
+	return s
+}
+
+type drawable struct {
+	s      *art.Sprite
+	x, y   int
+	row    int
+	flip   bool
+	shadow bool
+	tall   bool
+	walker bool
+}
+
+// Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
+func (g *Game) Draw(r *Renderer) {
+	img, d := r.Img, r.depth
+	W, H := img.Rect.Dx(), img.Rect.Dy()
+	ox := int(math.Round(g.camX)) - W/2
+	oy := int(math.Round(g.camY*art.Squash-g.camZ)) - H/2
+	t := math.Mod(float64(g.Tick)/60/waterCycle, 1)
+	near := int(float64(oy+H+maxRise)/art.Squash) + 2
+
+	for sx := range W {
+		wx := sx + ox
+		cx := floorDiv(wx, CS)
+		lx := wx - cx*CS
+		top := H
+		curCy := math.MinInt
+		var ch *chunk
+		for wy := near; top > 0; wy-- {
+			base := float64(wy)*art.Squash - float64(oy)
+			if base < 0 {
+				break // farther rows project above the frame
+			}
+			if base-maxRise >= float64(top) {
+				continue
+			}
+			if cy := floorDiv(wy, CS); cy != curCy {
+				curCy, ch = cy, g.Chunks.get(cx, cy)
+			}
+			i := (wy-curCy*CS)*CS + lx
+			y := int(math.Floor(base - float64(ch.surf[i])))
+			if y >= top {
+				continue
+			}
+			water := ch.depth[i] > 0
+			c := ch.col[i]
+			if water {
+				c = art.WaterColor(float64(ch.depth[i]), wx, wy, t)
+			}
+			span := top - y
+			for py := max(y, 0); py < top; py++ {
+				cc := c
+				if !water && span > 3 && py > y+1 {
+					cc = art.BankColor(ch.kind[i], wx, py-y, span) // steep near-face: exposed earth
+				}
+				img.SetRGBA(sx, py, cc)
+				d.Row[py*W+sx] = int32(wy)
+			}
+			top = y
+		}
+	}
+
+	var ds []drawable
+	ground := func(wx, wy float64) int {
+		return int(math.Floor(wy*art.Squash-g.World.Surface(wx, wy))) - oy
+	}
+	for cy := floorDiv(int(float64(oy-60)/art.Squash), CS); cy <= floorDiv(near, CS); cy++ {
+		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
+			for _, th := range g.Chunks.get(cx, cy).things {
+				fr := th.Frames()
+				f := fr[(uint64(g.Tick/50)+th.Var)%uint64(len(fr))]
+				ch, i := g.Chunks.at(th.WX, th.WY)
+				ds = append(ds, drawable{s: g.sprites.get(th, f), x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
+					row: th.WY, flip: th.Flip, shadow: th.Shadow, tall: th.Tall()})
+			}
+		}
+	}
+	p := &g.Player
+	ws := art.Creature("walker", p.Frame())
+	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y), row: int(math.Floor(p.Y)), flip: p.Facing < 0, shadow: !p.Wading, walker: true}
+	ds = append(ds, wk)
+	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
+
+	for _, e := range ds {
+		if e.shadow {
+			art.CastShadowAt(img, d, e.s, e.x, e.y, e.row)
+		}
+	}
+	// cut-out window: tall sprites in front of the walker thin to a checker so the player is never lost in a wood
+	cut := image.Rect(wk.x-9, wk.y-20, wk.x+9, wk.y+2)
+	for _, e := range ds {
+		if e.walker {
+			g.drawWalker(img, d, e)
+			continue
+		}
+		blit(img, d, e, func(x, y int) bool {
+			return e.tall && e.row > wk.row && image.Pt(x, y).In(cut) && (x+y)%2 == 0
+		})
+	}
+	g.Chunks.Evict()
+}
+
+func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
+	s := e.s
+	b := s.Img.Bounds()
+	W := dst.Rect.Dx()
+	for sy := 0; sy < b.Dy(); sy++ {
+		for sx := 0; sx < b.Dx(); sx++ {
+			c := s.Img.RGBAAt(sx, sy)
+			if c.A == 0 {
+				continue
+			}
+			dx := sx - s.AX
+			if e.flip {
+				dx = s.AX - sx
+			}
+			x, y := e.x+dx, e.y+sy-s.AY
+			if !image.Pt(x, y).In(dst.Rect) || int(d.Row[y*W+x]) > e.row || (skip != nil && skip(x, y)) {
+				continue
+			}
+			dst.SetRGBA(x, y, c)
+		}
+	}
+}
+
+func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
+	if !g.Player.Wading {
+		blit(img, d, e, nil)
+		return
+	}
+	// knee-deep: hide the legs and ring the waterline with a slow ripple
+	cutRow := e.y - 4
+	blit(img, d, e, func(x, y int) bool { return y >= cutRow })
+	ring := color.RGBA{0xf2, 0xf6, 0xea, 255}
+	r := 5 + float64(g.Tick/8%4)
+	for a := 0.0; a < 2*math.Pi; a += 0.25 {
+		x, y := e.x+int(math.Cos(a)*r), cutRow+int(math.Sin(a)*r*0.4)
+		if image.Pt(x, y).In(img.Rect) && y >= cutRow {
+			img.SetRGBA(x, y, ring)
+		}
+	}
+}

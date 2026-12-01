@@ -58,12 +58,17 @@ func Terrain(dst *image.RGBA, world func(wx, wy int) Sample, ox, oy int, t float
 			if y >= top {
 				continue
 			}
-			c := surfaceColor(world, s, wx, wy, t)
+			var c color.RGBA
+			if s.WaterH > s.H {
+				c = WaterColor(s.WaterH-s.H, wx, wy, t)
+			} else {
+				c = LandColor(s, wx, wy, world(wx+2, wy).H-world(wx-2, wy).H, world(wx, wy+2).H-world(wx, wy-2).H)
+			}
 			span := top - y
 			for py := max(y, 0); py < top && py < h; py++ {
 				cc := c
 				if s.WaterH <= s.H && span > 3 && py > y+1 {
-					cc = bankColor(s, wx, py-y, span) // steep near-face: exposed earth
+					cc = BankColor(s.Kind, wx, py-y, span) // steep near-face: exposed earth
 				}
 				dst.SetRGBA(sx, py, cc)
 				d.Row[py*w+sx] = int32(wy)
@@ -74,9 +79,10 @@ func Terrain(dst *image.RGBA, world func(wx, wy int) Sample, ox, oy int, t float
 	return d
 }
 
-func bankColor(s Sample, wx, f, span int) color.RGBA {
+// BankColor shades the exposed earth of a steep face; f is the row within a face span rows tall.
+func BankColor(k Kind, wx, f, span int) color.RGBA {
 	r := Dirt
-	if s.Kind == KRock || s.Kind == KSnow {
+	if k == KRock || k == KSnow {
 		r = Stone
 	}
 	v := 0.55 - float64(f)/float64(span)*0.3
@@ -86,13 +92,9 @@ func bankColor(s Sample, wx, f, span int) color.RGBA {
 	return r.Pick(v, wx, f, 0.4)
 }
 
-func surfaceColor(world func(wx, wy int) Sample, s Sample, wx, wy int, t float64) color.RGBA {
-	if s.WaterH > s.H {
-		return waterColor(s, wx, wy, t)
-	}
+// LandColor shades ground; dx, dy are height differences across 4 px so the sun can light slopes.
+func LandColor(s Sample, wx, wy int, dx, dy float64) color.RGBA {
 	// slope light from the upper-left sun, banded so hills read as soft painted forms
-	dx := world(wx+2, wy).H - world(wx-2, wy).H
-	dy := world(wx, wy+2).H - world(wx, wy-2).H
 	lit := math.Max(-0.26, math.Min(0.26, (dx*0.6+dy*0.3)*0.11))
 	// band edges wander with low-frequency noise instead of a dither grid, so fields read painted
 	wob := (Noise(27, float64(wx)/5, float64(wy)/4) - 0.5) * 0.06
@@ -128,8 +130,8 @@ func surfaceColor(world func(wx, wy int) Sample, s Sample, wx, wy int, t float64
 	return r.Pick(v, wx, wy, 0)
 }
 
-func waterColor(s Sample, wx, wy int, t float64) color.RGBA {
-	depth := s.WaterH - s.H
+// WaterColor animates a water pixel; t in [0,1) is the loop phase.
+func WaterColor(depth float64, wx, wy int, t float64) color.RGBA {
 	tau := 2 * math.Pi
 	v := 0.42 - math.Min(depth, 14)*0.016
 	if depth < 4 {
@@ -147,7 +149,7 @@ func waterColor(s Sample, wx, wy int, t float64) color.RGBA {
 		}
 	}
 	// lapping foam line that breathes with the loop
-	if depth < 0.9+0.5*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
+	if depth < 0.45+0.3*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
 		return Water[len(Water)-1]
 	}
 	return Water.Pick(v+(Noise(28, float64(wx)/7, float64(wy)/4)-0.5)*0.1, wx, wy, 0)
