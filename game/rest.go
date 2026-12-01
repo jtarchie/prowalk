@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	restBoost   = 8       // time runs this much faster while sitting
-	wanderRest  = 30 * 60 // how long the idle walker sits when it finds a seat
-	wanderAgain = 90 * 60 // and how long before it will sit again, so it walks on
+	restBoost   = 8           // time runs this much faster while sitting
+	wanderRest  = 30 * 60     // how long the idle walker sits when it finds a seat
+	wanderAgain = 5 * 60 * 60 // and how long before it will sit again, so it walks on
 )
 
 // nearestSeat finds a bench or stone within r of the walker among baked chunks.
@@ -52,7 +52,7 @@ func (g *Game) sit() {
 
 func (g *Game) stand() {
 	g.Player.Sitting, g.Player.Lift = false, 0
-	g.rest = 0
+	g.rest, g.chose = 0, false
 }
 
 // updateRest handles sitting: the E key, the idle walker pausing at seats, and time hurrying while at rest.
@@ -66,7 +66,7 @@ func (g *Game) updateRest(in Input, manual bool) {
 		g.stand()
 	case in.Sit:
 		g.sit()
-		g.Wandering = false
+		g.Wandering, g.chose = false, true
 	case g.Wandering && !p.Sitting && g.restCool == 0:
 		if _, ok := g.nearestSeat(16); ok {
 			g.sit()
@@ -79,8 +79,10 @@ func (g *Game) updateRest(in Input, manual bool) {
 		}
 	}
 	boost := 1.0
+	if p.Sitting && g.chose {
+		boost = restBoost // only a rest the player chose hurries time; the idle walker's pauses keep the day steady
+	}
 	if p.Sitting {
-		boost = restBoost
 		g.still++ // sitting calms animals faster than standing
 	}
 	g.Sky.Boost += (boost - g.Sky.Boost) * 0.01

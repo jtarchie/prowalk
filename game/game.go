@@ -37,6 +37,7 @@ type Game struct {
 	still      int // ticks the walker has stood still
 	rest       int // ticks left in an idle-walker rest
 	restCool   int
+	chose      bool // the player sat down themselves
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting

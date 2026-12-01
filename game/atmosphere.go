@@ -110,9 +110,10 @@ func (g *Game) gradeRow(p []uint8, y, W, lx, ly int, r, gg, b, night, rain, fog,
 		for x := range W {
 			i := (y*W + x) * 4
 			cr, cg, cb := float64(p[i]), float64(p[i+1]), float64(p[i+2])
-			if rain > 0.01 {
+			if gray := rain*0.35 + night*0.35; gray > 0.01 {
+				// rain and night both drain colour; at night that keeps water from glowing electric blue
 				l := cr*0.3 + cg*0.59 + cb*0.11
-				k := rain * 0.35
+				k := gray
 				cr, cg, cb = cr+(l-cr)*k, cg+(l-cg)*k, cb+(l-cb)*k
 			}
 			lr, lg, lb := r, gg, b

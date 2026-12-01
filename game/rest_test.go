@@ -74,3 +74,27 @@ func TestWanderRestsThenWalksOn(t *testing.T) {
 		t.Errorf("sat %v, still sitting %v", sat, g.Player.Sitting)
 	}
 }
+
+// TestWanderDayPace: the idle walker's own rests must not hurry the clock, or light lurches in the default mode.
+func TestWanderDayPace(t *testing.T) {
+	g, _ := benchGame(t)
+	g.Wandering = true
+	start := g.Sky.Day
+	const ticks = 10 * 60 * 60
+	for range ticks {
+		g.Update(Input{})
+	}
+	if got, want := g.Sky.Day-start, float64(ticks)/dayTicks; got > want*1.05 {
+		t.Errorf("10 min wander advanced %.2f days, want %.2f", got, want)
+	}
+	night := 0
+	for i := range 1000 {
+		g.Sky.Day = float64(i) / 1000
+		if _, _, _, n := g.Sky.Light(); n > 0.9 { // fully dark; dusk and dawn are short and warm
+			night++
+		}
+	}
+	if night > 250 {
+		t.Errorf("night is %.0f%% of the day", float64(night)/10)
+	}
+}

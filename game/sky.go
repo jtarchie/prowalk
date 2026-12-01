@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	dayTicks  = 6 * 60 * 60 // one day lasts six real minutes at 1×
-	fadeRate  = 1.0 / 1800  // weather cross-fades over roughly thirty seconds
-	minHold   = 90 * 60
-	extraHold = 150 * 60
+	dayTicks  = 25 * 60 * 60 // a day lasts 25 real minutes, so light changes are felt, not watched
+	fadeRate  = 1.0 / 1800   // weather cross-fades over roughly thirty seconds
+	minHold   = 3 * 60 * 60
+	extraHold = 5 * 60 * 60
 )
 
 type weather struct {
@@ -95,18 +95,19 @@ func (s *Sky) TimeOfDay() float64 { return s.Day - math.Floor(s.Day) }
 
 type key struct{ t, r, g, b float64 }
 
-// light keyframes stay bright enough at night that the land is always readable
+// light keyframes: night is ~20% of the day and tinted plum rather than blue so it stays warm; golden hour lingers
 var lightKeys = []key{
-	{0.00, 0.30, 0.34, 0.56},
-	{0.20, 0.30, 0.34, 0.56},
-	{0.26, 0.92, 0.62, 0.58},
-	{0.32, 1.02, 0.93, 0.82},
-	{0.40, 1.00, 1.00, 1.00},
-	{0.66, 1.00, 1.00, 1.00},
-	{0.73, 1.10, 0.86, 0.64},
-	{0.79, 0.74, 0.52, 0.62},
-	{0.85, 0.30, 0.34, 0.56},
-	{1.00, 0.30, 0.34, 0.56},
+	{0.00, 0.40, 0.37, 0.48},
+	{0.10, 0.40, 0.37, 0.48},
+	{0.16, 0.94, 0.68, 0.62},
+	{0.24, 1.02, 0.94, 0.84},
+	{0.32, 1.00, 1.00, 1.00},
+	{0.62, 1.00, 1.00, 1.00},
+	{0.68, 1.10, 0.90, 0.68},
+	{0.78, 1.08, 0.80, 0.60},
+	{0.845, 0.78, 0.56, 0.56},
+	{0.88, 0.40, 0.37, 0.48},
+	{1.00, 0.40, 0.37, 0.48},
 }
 
 // Light returns the ambient colour multiplier and how much of night it is (0–1).
