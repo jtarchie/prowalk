@@ -81,6 +81,8 @@ var fur = map[string]Ramp{
 	"hair":   ramp("3e2a2a", "5e4036", "7e5a46"),
 	"bird":   ramp("2e2a40", "4a4660", "6e6a84"),
 	"breast": ramp("b86a4a", "e09868"),
+	"dog":    ramp("5e3632", "8e5a3e", "ba8450", "daaa6c", "f0cc94"),
+	"ear":    ramp("3e2a2e", "60402e", "805640"),
 }
 
 var foxBody = []string{
@@ -99,6 +101,69 @@ var foxBody = []string{
 	"......ss..ss...ss.ss.......",
 	"......ss..ss...ss.ss.......",
 	"......ss...ss..ss..ss......",
+}
+
+var dogBody = []string{
+	"...............EE.....",
+	"..............EDDDD...",
+	"..............DDDeDD..",
+	"..............DDDDDDn.",
+	"..TT..........DDDCC...",
+	".TT...........DDCC....",
+	".T..DDDDDDDDDDDDCC....",
+	"..DDDDDDDDDDDDDDC.....",
+	"..DDDDDDDDDDDDDD......",
+	"...DDDDDDDDDDDD.......",
+	"...DD.DD....DD.DD.....",
+	"...DD.DD....DD.DD.....",
+	"...DD.DD....DD.DD.....",
+	"...ss.ss....ss.ss.....",
+}
+
+var dogSniff = []string{
+	"......................",
+	"......................",
+	"......................",
+	"......................",
+	"..TT..................",
+	".TT...................",
+	".T..DDDDDDDDDDDE......",
+	"..DDDDDDDDDDDDDEDD....",
+	"..DDDDDDDDDDDDDDDeD...",
+	"...DDDDDDDDDDDDCDDDn..",
+	"...DD.DD....DD.DD.....",
+	"...DD.DD....DD.DD.....",
+	"...DD.DD....DD.DD.....",
+	"...ss.ss....ss.ss.....",
+}
+
+// dog frames share one 22-wide canvas so the anchor never jumps between poses.
+var dogSit = []string{
+	"......................",
+	"............EE........",
+	"...........EDDDD......",
+	"..........DDDDeDD.....",
+	"..........DDDDDDDn....",
+	"..........DDDDCC......",
+	".........DDDDDCC......",
+	"........DDDDDDCC......",
+	"..T....DDDDDDDCC......",
+	"..TT...DDDDDDDCC......",
+	"...TTDDDDDDDDD.CC.....",
+	".....DDDDDDDDs.ss.....",
+	".....ssss.....ss......",
+}
+
+var dogLie = []string{ // curled up asleep, nose on paws, tail wrapped round
+	"......................",
+	"......................",
+	"........DDDDDDD.......",
+	"......DDDDDDDDDDD.....",
+	".....DDDDDDDDDDDDDEE..",
+	"....DDDDDDDDDDDDDDEDD.",
+	"...TDDDDDDDDDDDDDDDDDn",
+	"...TTDDDDDDDDDDDDDCCs.",
+	"....TTTTCCCCCCCCCCss..",
 }
 
 var deerBody = []string{
@@ -250,6 +315,20 @@ var creatures = map[string]creature{
 			"up":   {"BB.......BB", ".BBB...BBB.", "...BBRBB...", "....BBB....", ".....B....."},
 			"down": {"...........", "....BRB....", "..BBBBBBB..", ".BB.....BB.", "BB.......BB"},
 		},
+	},
+	"dog": {
+		ramps: map[byte]Ramp{'D': fur["dog"], 'T': fur["dog"], 'E': fur["ear"], 'C': fur["cream"], 's': fur["dog"]},
+		flat:  map[byte]string{'e': "2a1e26", 'n': "2a1e26"},
+		frames: map[string][]string{
+			"idle":  dogBody,
+			"wag":   append([]string{dogBody[0], dogBody[1], dogBody[2], "TT............DDDDDDn.", ".TT...........DDDCC...", "..TT..........DDCC....", "...TDDDDDDDDDDDDCC...."}, dogBody[7:]...),
+			"walkA": with(dogBody, "...DD..DD...DD..DD....", "..DD....DD.DD....DD...", "..DD.....DDDD.....DD..", "..ss......ssss.....ss."),
+			"walkB": with(dogBody, "....DDDD.....DDDD.....", "....DDDD.....DDDD.....", "....DD.DD....DD.DD....", "....ss.ss....ss.ss...."),
+			"sniff": dogSniff,
+			"sit":   dogSit,
+			"lie":   dogLie,
+		},
+		shadow: 9,
 	},
 	"walker": {
 		ramps: map[byte]Ramp{'H': fur["hat"], 'K': fur["skin"], 'S': fur["scarf"], 'C': fur["cloak"], 'P': fur["pack"], 'L': fur["sock"], 'b': fur["pack"], 'R': fur["hair"]},

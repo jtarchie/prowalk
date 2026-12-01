@@ -44,6 +44,7 @@ type Game struct {
 	blockX     float64
 	blockY     float64
 	blockT     int
+	dog        *Dog // the dog walking with us, if any
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
@@ -108,6 +109,7 @@ func (g *Game) Update(in Input) {
 	g.updateView()
 	g.Chunks.Evict()
 	g.updateActors()
+	g.updateDog()
 	g.updateFlock()
 	// soft camera: trails the walker so motion feels unhurried
 	g.camX += (g.Player.X - g.camX) * 0.08
@@ -144,11 +146,16 @@ func (g *Game) Region() string {
 	return name
 }
 
-// NearSeat is true when the player, walking themselves, could sit on something right here.
-func (g *Game) NearSeat() bool {
+// Prompt is the hint for what E would do right here, or "" when nothing.
+func (g *Game) Prompt() string {
 	if g.Player.Sitting || g.Wandering {
-		return false
+		return ""
 	}
-	_, ok := g.nearestSeat(24)
-	return ok
+	if _, ok := g.homeDog(); ok {
+		return "E  invite the dog along"
+	}
+	if _, ok := g.nearestSeat(24); ok && !g.Player.Wading {
+		return "E  sit and rest"
+	}
+	return ""
 }

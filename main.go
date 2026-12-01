@@ -172,8 +172,8 @@ func (a *app) Draw(screen *ebiten.Image) {
 	case a.frames < hintFrames:
 		card(img, hint, 6, false, min(1, float32(hintFrames-a.frames)/120))
 	}
-	if a.g.NearSeat() {
-		card(img, []string{"E  sit and rest"}, 8, true, 1)
+	if pr := a.g.Prompt(); pr != "" {
+		card(img, []string{pr}, 8, true, 1)
 	}
 	if a.shot != "" && a.frames == a.maxFrames {
 		saveShot(img, a.shot)

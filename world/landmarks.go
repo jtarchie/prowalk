@@ -113,6 +113,9 @@ func (l Landmark) Things() []Thing {
 	if l.Kind != LNone {
 		out = append(out, at(Signpost, 16, 16, l.Var))
 	}
+	if l.Kind != LNone && l.Var>>48%3 == 0 {
+		out = append(out, at(Dog, -20, 12, l.Var)) // about one landmark in three has a dog dozing by it
+	}
 	return out
 }
 

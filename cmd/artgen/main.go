@@ -54,11 +54,12 @@ func main() {
 	}
 
 	if run("critters") {
-		crit := image.NewRGBA(image.Rect(0, 0, 18*32, 40))
+		crit := image.NewRGBA(image.Rect(0, 0, 25*32, 40))
 		art.Terrain(crit, flat, 0, 0, 0, 0)
 		frames := [][2]string{{"walker", "front"}, {"walker", "frontA"}, {"walker", "frontB"}, {"walker", "back"}, {"walker", "backA"}, {"walker", "backB"}, {"walker", "side"}, {"walker", "walkA"}, {"walker", "walkB"},
 			{"rabbit", "idle"}, {"rabbit", "hop"}, {"fox", "idle"}, {"fox", "walkA"},
-			{"deer", "idle"}, {"deer", "walkA"}, {"duck", "idle"}, {"bird", "up"}, {"bird", "down"}}
+			{"deer", "idle"}, {"deer", "walkA"}, {"duck", "idle"}, {"bird", "up"}, {"bird", "down"},
+			{"dog", "idle"}, {"dog", "wag"}, {"dog", "walkA"}, {"dog", "walkB"}, {"dog", "sniff"}, {"dog", "sit"}, {"dog", "lie"}}
 		for i, f := range frames {
 			s := art.Creature(f[0], f[1])
 			art.CastShadow(crit, s, i*32+16, 34)

@@ -123,8 +123,8 @@ func (g *Game) Draw(r *Renderer) {
 		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
 			cch := g.Chunks.get(cx, cy)
 			for ti, th := range cch.things {
-				if isAnimal(th.Kind) {
-					continue // drawn from live actors instead
+				if isAnimal(th.Kind) || (g.dog != nil && th == g.dog.home) {
+					continue // drawn from live actors, or out walking with us
 				}
 				ch, i := g.Chunks.at(th.WX, th.WY)
 				e := drawable{s: cch.sprites[ti], x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
@@ -145,6 +145,10 @@ func (g *Game) Draw(r *Renderer) {
 			flip: a.FacingLeft, shadow: th.Shadow})
 	}
 	p := &g.Player
+	if dg := g.dog; dg != nil {
+		ds = append(ds, drawable{s: art.Creature("dog", dg.Frame(g.Tick, p)), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
+			row: int(math.Floor(dg.Y)), flip: dg.FacingLeft, shadow: true})
+	}
 	ws := art.Creature("walker", p.Frame())
 	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - p.Lift, row: int(math.Floor(p.Y)), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading, walker: true}
 	ds = append(ds, wk)

@@ -1,0 +1,138 @@
+package game
+
+import (
+	"math"
+	"math/rand/v2"
+
+	"prowalk/world"
+)
+
+const (
+	dogStay    = 4 * 60 * 60 // how long a dog walks with you before heading home
+	dogForget  = 500         // farther than this from the walker and a homeward dog is simply home
+	dogCatchUp = 280         // farther than this from the walker and a following dog finds its own way back to you
+)
+
+// Dog walks with the player for a while after being invited, then trots home to its landmark.
+type Dog struct {
+	home       world.Thing
+	X, Y       float64
+	tx, ty     float64
+	t, wait    int
+	stuck      int
+	homeward   bool
+	moving     bool
+	sniffing   bool
+	dist       float64
+	FacingLeft bool
+	rng        *rand.Rand
+}
+
+// homeDog is a dozing dog within reach of the walker, unless one is already with us.
+func (g *Game) homeDog() (world.Thing, bool) {
+	if g.dog != nil {
+		return world.Thing{}, false
+	}
+	return g.nearest(28, func(t world.Thing) bool { return t.Kind == world.Dog })
+}
+
+func (g *Game) invite() bool {
+	t, ok := g.homeDog()
+	if !ok {
+		return false
+	}
+	g.dog = &Dog{home: t, X: float64(t.WX), Y: float64(t.WY), tx: float64(t.WX), ty: float64(t.WY), wait: 40,
+		rng: rand.New(rand.NewPCG(t.Var, uint64(g.Tick)))}
+	return true
+}
+
+func (g *Game) updateDog() {
+	d := g.dog
+	if d == nil {
+		return
+	}
+	p := &g.Player
+	d.t++
+	toP := math.Hypot(p.X-d.X, p.Y-d.Y)
+	if !d.homeward && d.t > dogStay && !p.Sitting {
+		d.homeward = true
+	}
+	speed := 0.0
+	d.sniffing = false
+	switch {
+	case d.homeward:
+		if toP > dogForget {
+			g.dog = nil // out of sight it is already home, curled up where it started
+			return
+		}
+		d.tx, d.ty, speed = float64(d.home.WX), float64(d.home.WY), 1.0
+		if math.Hypot(d.tx-d.X, d.ty-d.Y) < 2 {
+			g.dog = nil
+			return
+		}
+	case toP > dogCatchUp:
+		// lost behind water or a hill: dogs find a way, so it reappears just behind the walker
+		d.X, d.Y = p.X-p.Facing*24, p.Y+6
+		d.tx, d.ty = d.X, d.Y
+	case p.Sitting:
+		d.tx, d.ty, speed = p.X-p.Facing*13, p.Y+3, 0.8
+	case p.Moving:
+		// trail a little behind, faster the further it has fallen back
+		d.tx, d.ty = p.X-p.Facing*20, p.Y+4
+		speed = math.Min(2.4, 0.5+toP/30)
+		d.wait = 60
+	case d.wait > 0:
+		d.wait--
+	default:
+		// the walker has stopped: potter about nearby, nose down at each spot
+		if math.Hypot(d.tx-d.X, d.ty-d.Y) < 2 {
+			a := d.rng.Float64() * 2 * math.Pi
+			d.tx, d.ty = p.X+math.Cos(a)*(14+d.rng.Float64()*20), p.Y+math.Sin(a)*(10+d.rng.Float64()*14)
+			d.wait = 90 + d.rng.IntN(180)
+			d.sniffing = true
+		}
+		speed = 0.5
+	}
+	if d.wait > 0 && !p.Moving && !d.homeward && !p.Sitting {
+		d.sniffing = toP > 20 // beside the walker it wags instead
+	}
+	mx, my := d.tx-d.X, d.ty-d.Y
+	ml := math.Hypot(mx, my)
+	d.moving = false
+	if speed == 0 || ml < 1 {
+		if math.Abs(p.X-d.X) > 2 && !d.homeward {
+			d.FacingLeft = p.X < d.X // at rest it keeps an eye on you
+		}
+		return
+	}
+	v := math.Min(speed, ml)
+	nx, ny := d.X+mx/ml*v, d.Y+my/ml*v
+	switch {
+	case g.World.Depth(nx, ny) < world.WadeDepth:
+	case g.World.Depth(nx, d.Y) < world.WadeDepth:
+		ny = d.Y
+	case g.World.Depth(d.X, ny) < world.WadeDepth:
+		nx = d.X
+	default:
+		return
+	}
+	d.dist += v
+	d.X, d.Y, d.moving = nx, ny, true
+	if math.Abs(mx) > 0.3 {
+		d.FacingLeft = mx < 0
+	}
+}
+
+func (d *Dog) Frame(tick int, p *Player) string {
+	switch {
+	case d.moving:
+		return []string{"walkA", "idle", "walkB", "idle"}[int(d.dist/5)%4]
+	case p.Sitting && !d.homeward:
+		return "lie"
+	case d.sniffing:
+		return "sniff"
+	case math.Hypot(p.X-d.X, p.Y-d.Y) < 30:
+		return []string{"idle", "wag"}[tick/8%2]
+	}
+	return "sit"
+}

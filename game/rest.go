@@ -16,6 +16,11 @@ const (
 
 // nearestSeat finds a bench or stone within r of the walker among baked chunks.
 func (g *Game) nearestSeat(r float64) (world.Thing, bool) {
+	return g.nearest(r, world.Thing.Seat)
+}
+
+// nearest finds the closest baked thing within r of the walker that matches ok.
+func (g *Game) nearest(r float64, ok func(world.Thing) bool) (world.Thing, bool) {
 	p := &g.Player
 	var best world.Thing
 	bd := r
@@ -26,7 +31,7 @@ func (g *Game) nearestSeat(r float64) (world.Thing, bool) {
 				continue
 			}
 			for _, t := range ch.things {
-				if d := math.Hypot(float64(t.WX)-p.X, float64(t.WY)-p.Y); t.Seat() && d < bd {
+				if d := math.Hypot(float64(t.WX)-p.X, float64(t.WY)-p.Y); ok(t) && d < bd {
 					best, bd = t, d
 				}
 			}
@@ -61,9 +66,14 @@ func (g *Game) updateRest(in Input, manual bool) {
 	if g.restCool > 0 {
 		g.restCool--
 	}
+	if in.Sit && !p.Sitting && g.invite() {
+		return // E beside a dozing dog invites it along instead of sitting
+	}
 	switch {
 	case in.Sit && p.Sitting, manual && p.Sitting:
 		g.stand()
+	case in.Sit && p.Wading:
+		// nowhere to sit in the water
 	case in.Sit:
 		g.sit()
 		g.Wandering, g.chose = false, true
