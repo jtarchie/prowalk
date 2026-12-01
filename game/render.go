@@ -178,7 +178,14 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 	s := e.s
 	b := s.Img.Bounds()
 	W := dst.Rect.Dx()
+	bend := e.sway * math.Sin(e.phase)
 	for sy := 0; sy < b.Dy(); sy++ {
+		shear := 0
+		if bend != 0 && sy < s.AY {
+			// shear: the top bends most, the base stays planted
+			k := float64(s.AY-sy) / float64(s.AY)
+			shear = int(math.Round(bend * k * k))
+		}
 		for sx := 0; sx < b.Dx(); sx++ {
 			c := s.Img.RGBAAt(sx, sy)
 			if c.A == 0 {
@@ -188,12 +195,7 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 			if e.flip {
 				dx = s.AX - sx
 			}
-			if e.sway != 0 && sy < s.AY {
-				// shear: the top bends most, the base stays planted
-				k := float64(s.AY-sy) / float64(s.AY)
-				dx += int(math.Round(e.sway * k * k * math.Sin(e.phase)))
-			}
-			x, y := e.x+dx, e.y+sy-s.AY
+			x, y := e.x+dx+shear, e.y+sy-s.AY
 			if !image.Pt(x, y).In(dst.Rect) || int(d.Row[y*W+x]) > e.row || (skip != nil && skip(x, y)) {
 				continue
 			}

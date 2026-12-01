@@ -38,8 +38,8 @@ func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 
 // rain falls in screen space, slanted by the wind, with tiny splashes.
 func (g *Game) rain(img *image.RGBA) {
-	n := int(g.Sky.Now.Rain * 420)
 	W, H := img.Rect.Dx(), img.Rect.Dy()
+	n := int(g.Sky.Now.Rain * 420 * float64(W*H) / (480 * 270))
 	slant := math.Cos(g.Sky.WindDir) * g.Sky.Wind() * 0.8
 	for i := range n {
 		h := art.Hash(91, i, 0)
@@ -144,8 +144,9 @@ func (g *Game) fireflies(img *image.RGBA, ox, oy int) {
 	const cell = 36
 	t := float64(g.Tick) / 60
 	px, py := int(g.Player.X), int(g.Player.Y)
-	for cy := floorDiv(py-260, cell); cy <= floorDiv(py+260, cell); cy++ {
-		for cx := floorDiv(px-260, cell); cx <= floorDiv(px+260, cell); cx++ {
+	rx, ry := img.Rect.Dx()/2+20, int(float64(img.Rect.Dy())/art.Squash/2)+20
+	for cy := floorDiv(py-ry, cell); cy <= floorDiv(py+ry, cell); cy++ {
+		for cx := floorDiv(px-rx, cell); cx <= floorDiv(px+rx, cell); cx++ {
 			h := art.Hash(g.World.Seed+93, cx, cy)
 			if h%100 > uint64(night*30) {
 				continue

@@ -45,8 +45,11 @@ func TestSitOnBench(t *testing.T) {
 	if !g.Player.Sitting {
 		t.Error("stood up on its own")
 	}
+	if !g.Wide {
+		t.Error("resting should widen the view")
+	}
 	if dir := os.Getenv("SHOT"); dir != "" {
-		r := NewRenderer(480, 270)
+		r := NewRenderer(720, 405)
 		g.Sky.Day = 0.45
 		g.Draw(r)
 		f, _ := os.Create(dir + "/sit.png")

@@ -32,7 +32,14 @@ type app struct {
 	work      []time.Duration
 	upd       time.Duration // per-frame update+draw cost, for the smoke-test report
 	synth     *sound.Synth
+	rw        *game.Renderer // the wide view, made at whatever size the window needs
+	imgw      *ebiten.Image
+	cur, prev *ebiten.Image // last composed screens, kept for the zoom dissolve
+	wide      bool
+	fade      int
 }
+
+const fadeFrames = 45
 
 func pressed(keys ...ebiten.Key) bool {
 	for _, k := range keys {
@@ -81,6 +88,11 @@ func (a *app) Update() error {
 	t0 := time.Now()
 	a.g.Update(in)
 	a.upd = time.Since(t0)
+	if a.g.Wide != a.wide && a.cur != nil {
+		a.wide = a.g.Wide
+		a.prev, a.cur = a.cur, a.prev // prev now holds the last frame at the old zoom
+		a.fade = fadeFrames
+	}
 	a.synth.Set(a.g.Audio())
 	for _, st := range a.g.Steps {
 		a.synth.Step(st)
@@ -91,21 +103,41 @@ func (a *app) Update() error {
 var letterbox = color.RGBA{0x2e, 0x26, 0x32, 0xff}
 
 func (a *app) Draw(screen *ebiten.Image) {
-	t0 := time.Now()
-	a.g.Draw(a.r)
-	if a.maxFrames > 0 {
-		w := a.upd + time.Since(t0)
-		a.work = append(a.work, w)
-	}
-	a.img.WritePixels(a.r.Img.Pix)
-	screen.Fill(letterbox)
 	sw, sh := screen.Bounds().Dx(), screen.Bounds().Dy()
 	// whole-number scale only, so every art pixel stays the same size
 	k := max(1, min(sw/W, sh/H))
+	r, img := a.r, a.img
+	if a.wide && k >= 3 {
+		// one step coarser scale shows ~1.5x more land; below 3x that would cost too many pixels
+		kw := k * 2 / 3
+		ww, wh := W*k/kw, H*k/kw
+		if a.rw == nil || a.rw.Img.Rect.Dx() != ww || a.rw.Img.Rect.Dy() != wh {
+			a.rw, a.imgw = game.NewRenderer(ww, wh), ebiten.NewImage(ww, wh)
+		}
+		r, img, k = a.rw, a.imgw, kw
+	}
+	t0 := time.Now()
+	a.g.Draw(r)
+	if a.maxFrames > 0 {
+		a.work = append(a.work, a.upd+time.Since(t0))
+	}
+	img.WritePixels(r.Img.Pix)
+	if a.cur == nil || a.cur.Bounds().Dx() != sw || a.cur.Bounds().Dy() != sh {
+		a.cur, a.prev, a.fade = ebiten.NewImage(sw, sh), ebiten.NewImage(sw, sh), 0
+	}
+	a.cur.Fill(letterbox)
+	iw, ih := img.Bounds().Dx(), img.Bounds().Dy()
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(float64(k), float64(k))
-	op.GeoM.Translate(float64((sw-W*k)/2), float64((sh-H*k)/2))
-	screen.DrawImage(a.img, op)
+	op.GeoM.Translate(float64((sw-iw*k)/2), float64((sh-ih*k)/2))
+	a.cur.DrawImage(img, op)
+	screen.DrawImage(a.cur, nil)
+	if a.fade > 0 {
+		f := &ebiten.DrawImageOptions{}
+		f.ColorScale.ScaleAlpha(float32(a.fade) / fadeFrames)
+		screen.DrawImage(a.prev, f)
+		a.fade--
+	}
 	switch {
 	case a.hud:
 		ebitenutil.DebugPrintAt(screen, a.g.Status(), 12, 10)

@@ -39,6 +39,7 @@ type Game struct {
 	restCool   int
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
+	Wide       bool           // the view should zoom out: a hilltop, or resting
 }
 
 func New(seed uint64) *Game {
@@ -91,6 +92,7 @@ func (g *Game) Update(in Input) {
 	} else {
 		g.still++
 	}
+	g.updateView()
 	g.Chunks.Evict()
 	g.updateActors()
 	g.updateFlock()

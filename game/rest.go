@@ -122,3 +122,28 @@ func (g *Game) Audio() sound.Params {
 	}
 	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain, Night: night, Water: g.water}
 }
+
+// updateView widens the view on hilltops and while resting; the gap between thresholds stops it flickering on a ridge.
+func (g *Game) updateView() {
+	if g.Tick%15 != 0 {
+		return
+	}
+	pr := g.prominence()
+	switch {
+	case g.Player.Sitting || pr > 10:
+		g.Wide = true
+	case pr < 5:
+		g.Wide = false
+	}
+}
+
+// prominence is how far the walker stands above the land around them; high means a view worth widening for.
+func (g *Game) prominence() float64 {
+	p := &g.Player
+	here, sum := g.World.Surface(p.X, p.Y), 0.0
+	for i := range 8 {
+		a := float64(i) * math.Pi / 4
+		sum += g.World.Surface(p.X+math.Cos(a)*140, p.Y+math.Sin(a)*110)
+	}
+	return here - sum/8
+}
