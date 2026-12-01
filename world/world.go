@@ -113,7 +113,8 @@ func (w *World) Spawn() (float64, float64) {
 				if l.Kind == LNone || len(w.Segments(l.X-40, l.Y-40, l.X+40, l.Y+40)) == 0 {
 					continue
 				}
-				for _, o := range [][2]float64{{0, 34}, {24, 30}, {-24, 30}, {30, 0}, {-30, 0}} {
+				// inside the clearing, clear of the signpost, so the first frame is open ground
+				for _, o := range [][2]float64{{0, 22}, {-18, 14}, {18, -14}, {-22, 0}, {22, 0}} {
 					if x, y := l.X+o[0], l.Y+o[1]; w.Depth(x, y) < -3 {
 						return x, y
 					}

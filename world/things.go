@@ -157,15 +157,6 @@ func (t Thing) Sprite(frame string) *art.Sprite {
 	return nil
 }
 
-// Tall reports things the walker can pass behind, which get a see-through cut-out.
-func (t Thing) Tall() bool {
-	switch t.Kind {
-	case Broadleaf, Conifer, GiantOak, Tower, Maple:
-		return true
-	}
-	return false
-}
-
 // Seat reports things the walker can sit on.
 func (t Thing) Seat() bool { return t.Kind == Bench || t.Kind == Boulder || t.Kind == StandingStone }
 

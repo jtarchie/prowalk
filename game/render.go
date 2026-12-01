@@ -58,7 +58,6 @@ type drawable struct {
 	row    int
 	flip   bool
 	shadow bool
-	tall   bool
 	walker bool
 	sway   float64 // tip displacement in px at the sprite's top
 	phase  float64
@@ -129,7 +128,7 @@ func (g *Game) Draw(r *Renderer) {
 				}
 				ch, i := g.Chunks.at(th.WX, th.WY)
 				e := drawable{s: cch.sprites[ti], x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
-					row: th.WY, flip: th.Flip, shadow: th.Shadow, tall: th.Tall()}
+					row: th.WY, flip: th.Flip, shadow: th.Shadow}
 				if a := swayAmp(th.Kind); a > 0 {
 					// gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison
 					gust := 0.6 + 0.8*art.Noise(g.World.Seed+57, (float64(th.WX)-g.Sky.WindX*4)/140, float64(th.WY)/140)
@@ -156,16 +155,15 @@ func (g *Game) Draw(r *Renderer) {
 			art.CastShadowAt(img, d, e.s, e.x, e.y, e.row)
 		}
 	}
-	// cut-out window: tall sprites in front of the walker thin to a checker so the player is never lost in a wood
-	cut := image.Rect(wk.x-9, wk.y-20, wk.x+9, wk.y+2)
 	for _, e := range ds {
 		if e.walker {
 			g.drawWalker(img, d, e)
 			continue
 		}
-		blit(img, d, e, func(x, y int) bool {
-			return e.tall && e.row > wk.row && image.Pt(x, y).In(cut) && (x+y)%2 == 0
-		})
+		blit(img, d, e, nil)
+	}
+	if !g.Player.Wading { // wading hides the legs on purpose
+		silhouette(img, wk)
 	}
 	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
@@ -200,6 +198,30 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 				continue
 			}
 			dst.SetRGBA(x, y, c)
+		}
+	}
+}
+
+// silhouette paints a warm outline of the walker wherever trees or hills cover them, so the player is never lost in a wood.
+func silhouette(img *image.RGBA, e drawable) {
+	s := e.s
+	b := s.Img.Bounds()
+	for sy := 0; sy < b.Dy(); sy++ {
+		for sx := 0; sx < b.Dx(); sx++ {
+			c := s.Img.RGBAAt(sx, sy)
+			if c.A == 0 {
+				continue
+			}
+			dx := sx - s.AX
+			if e.flip {
+				dx = s.AX - sx
+			}
+			x, y := e.x+dx, e.y+sy-s.AY
+			if !image.Pt(x, y).In(img.Rect) || img.RGBAAt(x, y) == c {
+				continue
+			}
+			o := img.RGBAAt(x, y)
+			img.SetRGBA(x, y, color.RGBA{uint8((int(o.R) + 3*0xfa) / 4), uint8((int(o.G) + 3*0xd2) / 4), uint8((int(o.B) + 3*0x84) / 4), 255})
 		}
 	}
 }

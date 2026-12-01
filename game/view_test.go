@@ -15,7 +15,9 @@ func TestViewSettles(t *testing.T) {
 			g.Update(c.in)
 			if g.Wide != wide {
 				wide = g.Wide
-				minGap = min(minGap, k-last)
+				if switches > 0 { // the hold only applies between switches
+					minGap = min(minGap, k-last)
+				}
 				last = k
 				switches++
 			}
