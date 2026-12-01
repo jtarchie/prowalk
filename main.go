@@ -4,17 +4,22 @@ package main
 import (
 	"flag"
 	"fmt"
+	"image"
 	"image/color"
+	"image/png"
 	"log"
 	"os"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"golang.org/x/image/font/basicfont"
 
 	"prowalk/game"
 	"prowalk/sound"
@@ -37,9 +42,47 @@ type app struct {
 	cur, prev *ebiten.Image // last composed screens, kept for the zoom dissolve
 	wide      bool
 	fade      int
+	shot      string
 }
 
 const fadeFrames = 45
+
+const hintFrames = 12 * 60
+
+var hint = []string{
+	"WASD / arrows  walk     shift  hurry",
+	"E  sit and rest         space  wander",
+	"T  time    N  weather   M  sound",
+	"H  info    F  fullscreen",
+}
+
+var (
+	face  = text.NewGoXFace(basicfont.Face7x13)
+	ink   = color.NRGBA{0xfa, 0xec, 0xcc, 0xff}
+	panel = color.NRGBA{0x2e, 0x26, 0x32, 0xc8}
+)
+
+// card is a soft plum panel of cream text; bottom centres it above the lower edge, otherwise it sits top-left.
+func card(dst *ebiten.Image, lines []string, margin int, bottom bool, alpha float32) {
+	w := 0
+	for _, l := range lines {
+		w = max(w, len(l)*7)
+	}
+	w, h := w+12, len(lines)*14+6
+	x, y := margin, margin
+	if bottom {
+		x, y = (dst.Bounds().Dx()-w)/2, dst.Bounds().Dy()-h-margin
+	}
+	bg := panel
+	bg.A = uint8(float32(bg.A) * alpha)
+	vector.FillRect(dst, float32(x), float32(y), float32(w), float32(h), bg, false)
+	op := &text.DrawOptions{}
+	op.GeoM.Translate(float64(x+6), float64(y+3))
+	op.LineSpacing = 14
+	op.ColorScale.ScaleWithColor(ink)
+	op.ColorScale.ScaleAlpha(alpha)
+	text.Draw(dst, strings.Join(lines, "\n"), face, op)
+}
 
 func pressed(keys ...ebiten.Key) bool {
 	for _, k := range keys {
@@ -122,6 +165,19 @@ func (a *app) Draw(screen *ebiten.Image) {
 		a.work = append(a.work, a.upd+time.Since(t0))
 	}
 	img.WritePixels(r.Img.Pix)
+	// cards draw into the game frame before scaling, so their pixels match the art
+	switch {
+	case a.hud:
+		card(img, strings.Split(a.g.Status(), "\n"), 6, false, 1)
+	case a.frames < hintFrames:
+		card(img, hint, 6, false, min(1, float32(hintFrames-a.frames)/120))
+	}
+	if a.g.NearSeat() {
+		card(img, []string{"E  sit and rest"}, 8, true, 1)
+	}
+	if a.shot != "" && a.frames == a.maxFrames {
+		saveShot(img, a.shot)
+	}
 	if a.cur == nil || a.cur.Bounds().Dx() != sw || a.cur.Bounds().Dy() != sh {
 		a.cur, a.prev, a.fade = ebiten.NewImage(sw, sh), ebiten.NewImage(sw, sh), 0
 	}
@@ -138,12 +194,6 @@ func (a *app) Draw(screen *ebiten.Image) {
 		screen.DrawImage(a.prev, f)
 		a.fade--
 	}
-	switch {
-	case a.hud:
-		ebitenutil.DebugPrintAt(screen, a.g.Status(), 12, 10)
-	case a.frames < 8*60:
-		ebitenutil.DebugPrintAt(screen, "WASD/arrows walk · shift faster · space wander · E sit · M mute · T time · N weather · H info · F fullscreen", 12, 10)
-	}
 }
 
 func (a *app) Layout(ow, oh int) (int, int) {
@@ -151,9 +201,23 @@ func (a *app) Layout(ow, oh int) (int, int) {
 	return int(float64(ow) * s), int(float64(oh) * s)
 }
 
+func saveShot(img *ebiten.Image, path string) {
+	b := img.Bounds()
+	rgba := image.NewRGBA(b)
+	img.ReadPixels(rgba.Pix)
+	f, err := os.Create(path)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer f.Close()
+	png.Encode(f, rgba)
+}
+
 func main() {
 	seed := flag.Uint64("seed", 0, "world seed (0 picks one at random)")
 	frames := flag.Int("frames", 0, "quit after this many frames (for smoke tests)")
+	shot := flag.String("shot", "", "with -frames, save the last game frame (with cards) to this PNG")
 	prof := flag.String("cpuprofile", "", "write a CPU profile here")
 	flag.Parse()
 	if *prof != "" {
@@ -169,7 +233,7 @@ func main() {
 	}
 	fmt.Printf("prowalk seed %d\n", *seed)
 
-	a := &app{g: game.New(*seed), r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames}
+	a := &app{g: game.New(*seed), r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot}
 	a.synth = sound.New(*seed)
 	pl, err := audio.NewContext(sound.Rate).NewPlayerF32(a.synth)
 	if err != nil {

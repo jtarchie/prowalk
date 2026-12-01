@@ -115,16 +115,40 @@ func (g *Game) Update(in Input) {
 	g.camZ += (g.World.Surface(g.Player.X, g.Player.Y) - g.camZ) * 0.04
 }
 
-// Status is the one-glance info card text.
+// Status is the one-glance info card text; plain ASCII because the card font has nothing else.
 func (g *Game) Status() string {
 	h, m := g.Sky.Clock()
-	wander := ""
-	if g.Wandering {
-		wander = " · wander"
+	mode := "walking"
+	switch {
+	case g.Player.Sitting:
+		mode = "resting"
+	case g.Wandering:
+		mode = "wandering"
 	}
-	if g.Player.Sitting {
-		wander += " · resting"
+	return fmt.Sprintf("day %d  %02d:%02d  %s\n%s, %s\nwind %.1f  time %.0fx\nseed %d  at %.0f, %.0f",
+		int(g.Sky.Day)+1, h, m, weathers[g.Sky.Target].Name, g.Region(), mode, g.Sky.Wind(), g.Sky.Speed*g.Sky.Boost, g.World.Seed, g.Player.X, g.Player.Y)
+}
+
+// Region names the strongest theme underfoot.
+func (g *Game) Region() string {
+	_, th := g.World.AtF(g.Player.X, g.Player.Y)
+	name, best := "meadow", 0.5
+	for _, c := range []struct {
+		n string
+		v float64
+	}{{"golden hills", th.Gold}, {"woodland", th.Wood}, {"autumn woods", th.Autumn}} {
+		if c.v > best {
+			name, best = c.n, c.v
+		}
 	}
-	return fmt.Sprintf("day %d  %02d:%02d  ·  %s  ·  wind %.1f\nx %.0f  y %.0f%s  ·  time %.0fx\nseed %d",
-		int(g.Sky.Day)+1, h, m, weathers[g.Sky.Target].Name, g.Sky.Wind(), g.Player.X, g.Player.Y, wander, g.Sky.Speed, g.World.Seed)
+	return name
+}
+
+// NearSeat is true when the player, walking themselves, could sit on something right here.
+func (g *Game) NearSeat() bool {
+	if g.Player.Sitting || g.Wandering {
+		return false
+	}
+	_, ok := g.nearestSeat(24)
+	return ok
 }

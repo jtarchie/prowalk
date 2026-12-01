@@ -42,6 +42,8 @@ type voice struct {
 	gap      float64
 	phase    float64
 	lp       float64
+	song     uint8   // bird: 0 chip, 1 trill, 2 whistle
+	vib, vd  float64 // bird vibrato rate (Hz) and depth (fraction of pitch)
 }
 
 // Synth is an io.Reader of float32 stereo samples; Set and Step are safe to call from the game loop.
@@ -70,6 +72,22 @@ func New(seed uint64) *Synth {
 		s.crickets[i].off = s.rand() * 2
 	}
 	return s
+}
+
+// bird picks one of three song shapes so the chorus has a few distinct voices rather than one random beeper.
+func (s *Synth) bird() voice {
+	f := 2600 + s.rand()*2400
+	v := voice{kind: vBird, amp: 0.03 + 0.04*s.rand(), pan: s.rand(), f0: f}
+	switch v.song = uint8(s.rand() * 3); v.song {
+	case 0: // chip-chip-chip: quick falling notes
+		v.dur, v.f1, v.notes, v.gap = 0.025+s.rand()*0.02, f*0.6, 3+int(s.rand()*6), 0.04+s.rand()*0.05
+	case 1: // trill: one long warble
+		v.dur, v.f1, v.notes, v.vib, v.vd = 0.4+s.rand()*0.5, f*(0.85+s.rand()*0.3), 1, 20+s.rand()*15, 0.08+s.rand()*0.07
+	default: // whistle: a few slow sliding notes
+		v.f0 = f * 0.6
+		v.dur, v.f1, v.notes, v.gap, v.vib, v.vd = 0.12+s.rand()*0.15, v.f0*(0.8+s.rand()*0.5), 2+int(s.rand()*2), 0.08+s.rand()*0.1, 6, 0.02
+	}
+	return v
 }
 
 func (s *Synth) Set(p Params) { s.mu.Lock(); s.want = p; s.mu.Unlock() }
@@ -154,9 +172,7 @@ func (s *Synth) sample() (float64, float64) {
 
 	// birds sing by day when it's dry
 	if c.Night < 0.4 && c.Rain < 0.3 && s.rand() < (1-c.Night)/(Rate*2.5) {
-		f := 2400 + s.rand()*2600
-		s.voices = append(s.voices, voice{kind: vBird, dur: 0.05 + s.rand()*0.09, f0: f, f1: f * (0.7 + s.rand()*0.7),
-			amp: 0.03 + 0.04*s.rand(), pan: s.rand(), notes: 1 + int(s.rand()*5), gap: 0.03 + s.rand()*0.06})
+		s.voices = append(s.voices, s.bird())
 	}
 
 	// crickets at night: short trains of pulses on a high carrier
@@ -201,9 +217,14 @@ func (s *Synth) sample() (float64, float64) {
 			case vDrop:
 				x = s.noise() * v.amp * (1 - e)
 			case vBird:
-				f := v.f0 + (v.f1-v.f0)*e
+				f := (v.f0 + (v.f1-v.f0)*e*e) * (1 + v.vd*math.Sin(2*math.Pi*v.vib*v.t))
 				v.phase += 2 * math.Pi * f * dt
-				x = math.Sin(v.phase) * math.Sin(math.Pi*e) * v.amp
+				env := math.Sin(math.Pi * e)
+				if v.song == 0 {
+					env = math.Min(1, e*10) * (1 - e) * (1 - e) // chips snap on and die away
+				}
+				// a touch of second harmonic so it sounds like a throat, not a test tone
+				x = (math.Sin(v.phase) + 0.25*math.Sin(2*v.phase)) * env * v.amp
 			}
 		}
 		v.t += dt
@@ -214,7 +235,9 @@ func (s *Synth) sample() (float64, float64) {
 			}
 			v.notes--
 			v.t = -v.gap // rest before the next note of the phrase
-			v.f0, v.f1 = v.f1*(0.9+0.25*s.rand()), v.f0
+			if v.song == 2 {
+				v.f0, v.f1 = v.f1*(0.9+0.25*s.rand()), v.f0
+			}
 		}
 		l, r = l+x*(1-v.pan), r+x*v.pan
 		live = append(live, v)
