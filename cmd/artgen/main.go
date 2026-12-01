@@ -54,9 +54,9 @@ func main() {
 	}
 
 	if run("critters") {
-		crit := image.NewRGBA(image.Rect(0, 0, 13*32, 40))
+		crit := image.NewRGBA(image.Rect(0, 0, 18*32, 40))
 		art.Terrain(crit, flat, 0, 0, 0, 0)
-		frames := [][2]string{{"walker", "front"}, {"walker", "side"}, {"walker", "walkA"}, {"walker", "walkB"},
+		frames := [][2]string{{"walker", "front"}, {"walker", "frontA"}, {"walker", "frontB"}, {"walker", "back"}, {"walker", "backA"}, {"walker", "backB"}, {"walker", "side"}, {"walker", "walkA"}, {"walker", "walkB"},
 			{"rabbit", "idle"}, {"rabbit", "hop"}, {"fox", "idle"}, {"fox", "walkA"},
 			{"deer", "idle"}, {"deer", "walkA"}, {"duck", "idle"}, {"bird", "up"}, {"bird", "down"}}
 		for i, f := range frames {

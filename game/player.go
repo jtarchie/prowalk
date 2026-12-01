@@ -28,14 +28,42 @@ func groundPace(k art.Kind) float64 {
 }
 
 type Player struct {
-	X, Y    float64
-	pace    float64
-	dist    float64 // distance walked, drives the walk cycle
-	Facing  float64 // -1 left, +1 right
-	Moving  bool
-	Wading  bool
-	Climb   float64 // current grade, for lean/stride
-	lastDir [2]float64
+	X, Y   float64
+	pace   float64
+	dist   float64 // distance walked, drives the walk cycle
+	Facing float64 // -1 left, +1 right
+	Moving bool
+	Wading bool
+	Climb  float64 // current grade, for lean/stride
+	View   View
+}
+
+// View is which way the walker's sprite faces; Side is mirrored by Facing.
+type View uint8
+
+const (
+	Front View = iota
+	Back
+	Side
+)
+
+// face picks the view from the dominant axis; the 1.4 margin stops diagonals flickering between views.
+func (p *Player) face(ux, uy float64) {
+	ax, ay := math.Abs(ux), math.Abs(uy)
+	switch {
+	case ay > ax*1.4:
+		p.View = Front
+		if uy < 0 {
+			p.View = Back
+		}
+	case ax > ay*1.4:
+		p.View = Side
+	case p.View != Side && (uy < 0) != (p.View == Back):
+		p.View = Side // reversed vertically on a diagonal
+	}
+	if ax > 0.05 {
+		p.Facing = math.Copysign(1, ux)
+	}
 }
 
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
@@ -48,6 +76,7 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 		return
 	}
 	ux, uy := dx/l, dy/l
+	p.face(ux, uy) // face the intended way even when the shore blocks the step
 	here := w.Surface(p.X, p.Y)
 	p.Climb = (w.Surface(p.X+ux*4, p.Y+uy*4) - here) / 4
 	target := Pace(p.Climb)
@@ -77,23 +106,23 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	p.dist += math.Hypot(nx-p.X, ny-p.Y)
 	p.X, p.Y = nx, ny
 	p.Moving = true
-	if math.Abs(ux) > 0.2 {
-		p.Facing = math.Copysign(1, ux)
-	}
-	p.lastDir = [2]float64{ux, uy}
 }
 
-// Frame picks the walker sprite frame from the walk cycle.
+// Frame picks the walker sprite frame from the view and walk cycle.
 func (p *Player) Frame() string {
+	still := map[View]string{Front: "front", Back: "back", Side: "side"}[p.View]
 	if !p.Moving {
-		if p.lastDir[1] > 0.5 || p.lastDir == [2]float64{} {
-			return "front"
-		}
-		return "side"
+		return still
 	}
 	stride := 9.0
 	if p.Climb > 0.2 {
 		stride = 7 // shorter steps uphill
 	}
-	return []string{"walkA", "side", "walkB", "side"}[int(p.dist/stride)%4]
+	step := int(p.dist/stride) % 4
+	cycle := map[View][4]string{
+		Front: {"frontA", "front", "frontB", "front"},
+		Back:  {"backA", "back", "backB", "back"},
+		Side:  {"walkA", "side", "walkB", "side"},
+	}[p.View]
+	return cycle[step]
 }

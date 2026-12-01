@@ -78,6 +78,7 @@ var fur = map[string]Ramp{
 	"cloak":  ramp("2e4650", "3e6a6c", "529088", "7cb4a0"),
 	"scarf":  ramp("7a2e3a", "b4443e", "dc6a4e"),
 	"pack":   ramp("5a3e3a", "84604a", "a88462"),
+	"hair":   ramp("3e2a2a", "5e4036", "7e5a46"),
 	"bird":   ramp("2e2a40", "4a4660", "6e6a84"),
 	"breast": ramp("b86a4a", "e09868"),
 }
@@ -188,6 +189,26 @@ var walkerFront = []string{
 	".....bb.bb....",
 }
 
+var walkerBack = []string{
+	".....HHHH.....",
+	"....HHHHHH....",
+	"...HHHHHHHH...",
+	"HHHHHHHHHHHHHH",
+	".....RRRR.....",
+	".....RRRR.....",
+	".....KKKK.....",
+	"....SSSSSS....",
+	"...CPPPPPPC...",
+	"..CCPPPPPPCC..",
+	"..CCPPPPPPCC..",
+	"..KCPPPPPPCK..",
+	"...CCPPPPCC...",
+	"....CCCCCC....",
+	".....LL.LL....",
+	".....LL.LL....",
+	".....bb.bb....",
+}
+
 var creatures = map[string]creature{
 	"fox": {
 		ramps: map[byte]Ramp{'F': fur["fox"], 'T': fur["fox"], 'C': fur["cream"], 's': fur["sock"]},
@@ -231,13 +252,18 @@ var creatures = map[string]creature{
 		},
 	},
 	"walker": {
-		ramps: map[byte]Ramp{'H': fur["hat"], 'K': fur["skin"], 'S': fur["scarf"], 'C': fur["cloak"], 'P': fur["pack"], 'L': fur["sock"], 'b': fur["pack"]},
+		ramps: map[byte]Ramp{'H': fur["hat"], 'K': fur["skin"], 'S': fur["scarf"], 'C': fur["cloak"], 'P': fur["pack"], 'L': fur["sock"], 'b': fur["pack"], 'R': fur["hair"]},
 		flat:  map[byte]string{'e': "3a2a30"},
 		frames: map[string][]string{
-			"front": walkerFront,
-			"side":  walkerSide,
-			"walkA": with(walkerSide, "....LL...LL...", "...LL.....LL..", "...bb.....bb.."),
-			"walkB": with(walkerSide, "......LLL.....", "......LL......", "......bb......"),
+			"front":  walkerFront,
+			"frontA": with(walkerFront, ".....bb.LL....", "........bb...."),
+			"frontB": with(walkerFront, ".....LL.bb....", ".....bb......."),
+			"back":   walkerBack,
+			"backA":  with(walkerBack, ".....bb.LL....", "........bb...."),
+			"backB":  with(walkerBack, ".....LL.bb....", ".....bb......."),
+			"side":   walkerSide,
+			"walkA":  with(walkerSide, "....LL...LL...", "...LL.....LL..", "...bb.....bb.."),
+			"walkB":  with(walkerSide, "......LLL.....", "......LL......", "......bb......"),
 		},
 		shadow: 6,
 	},

@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"prowalk/art"
 	"prowalk/world"
 )
 
@@ -88,5 +89,34 @@ func BenchmarkDraw(b *testing.B) {
 	for b.Loop() {
 		g.Update(Input{})
 		g.Draw(r)
+	}
+}
+
+func TestWalkerFacesTravelDirection(t *testing.T) {
+	w := world.New(7)
+	for _, c := range []struct {
+		dx, dy float64
+		view   View
+		flip   bool
+	}{
+		{0, 1, Front, false},
+		{0, -1, Back, false},
+		{1, 0, Side, false},
+		{-1, 0, Side, true},
+		{-1, 0.2, Side, true},
+		{0.2, -1, Back, false},
+	} {
+		p := Player{}
+		p.X, p.Y = w.Spawn()
+		p.Facing = 1
+		for range 30 {
+			p.Step(w, c.dx, c.dy, false)
+		}
+		if p.View != c.view || (p.View == Side && (p.Facing < 0) != c.flip) {
+			t.Errorf("dir (%v,%v): view %v facing %v, want view %v flip %v", c.dx, c.dy, p.View, p.Facing, c.view, c.flip)
+		}
+		if f := p.Frame(); art.Creature("walker", f) == nil {
+			t.Errorf("missing frame %q", f)
+		}
 	}
 }
