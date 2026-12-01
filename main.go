@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"prowalk/game"
+	"prowalk/sound"
 )
 
 const W, H = 480, 270
@@ -29,6 +31,7 @@ type app struct {
 	hud       bool
 	work      []time.Duration
 	upd       time.Duration // per-frame update+draw cost, for the smoke-test report
+	synth     *sound.Synth
 }
 
 func pressed(keys ...ebiten.Key) bool {
@@ -65,6 +68,10 @@ func (a *app) Update() error {
 	in.ToggleWander = inpututil.IsKeyJustPressed(ebiten.KeySpace)
 	in.CycleTime = inpututil.IsKeyJustPressed(ebiten.KeyT)
 	in.NextWeather = inpututil.IsKeyJustPressed(ebiten.KeyN)
+	in.Sit = inpututil.IsKeyJustPressed(ebiten.KeyE)
+	if inpututil.IsKeyJustPressed(ebiten.KeyM) {
+		a.synth.Muted = !a.synth.Muted // ponytail: unsynchronised bool; a missed toggle frame is harmless
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyH) {
 		a.hud = !a.hud
 	}
@@ -74,6 +81,10 @@ func (a *app) Update() error {
 	t0 := time.Now()
 	a.g.Update(in)
 	a.upd = time.Since(t0)
+	a.synth.Set(a.g.Audio())
+	for _, st := range a.g.Steps {
+		a.synth.Step(st)
+	}
 	return nil
 }
 
@@ -99,7 +110,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 	case a.hud:
 		ebitenutil.DebugPrintAt(screen, a.g.Status(), 12, 10)
 	case a.frames < 8*60:
-		ebitenutil.DebugPrintAt(screen, "WASD/arrows walk · shift faster · space wander · T time · N weather · H info · F fullscreen", 12, 10)
+		ebitenutil.DebugPrintAt(screen, "WASD/arrows walk · shift faster · space wander · E sit · M mute · T time · N weather · H info · F fullscreen", 12, 10)
 	}
 }
 
@@ -127,6 +138,13 @@ func main() {
 	fmt.Printf("prowalk seed %d\n", *seed)
 
 	a := &app{g: game.New(*seed), r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames}
+	a.synth = sound.New(*seed)
+	pl, err := audio.NewContext(sound.Rate).NewPlayerF32(a.synth)
+	if err != nil {
+		log.Fatal(err)
+	}
+	pl.SetBufferSize(100 * time.Millisecond)
+	pl.Play()
 	ebiten.SetWindowTitle("prowalk")
 	ebiten.SetWindowSize(W*3, H*3)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)

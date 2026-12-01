@@ -1,0 +1,124 @@
+package game
+
+import (
+	"math"
+
+	"prowalk/art"
+	"prowalk/sound"
+	"prowalk/world"
+)
+
+const (
+	restBoost   = 8       // time runs this much faster while sitting
+	wanderRest  = 30 * 60 // how long the idle walker sits when it finds a seat
+	wanderAgain = 90 * 60 // and how long before it will sit again, so it walks on
+)
+
+// nearestSeat finds a bench or stone within r of the walker among baked chunks.
+func (g *Game) nearestSeat(r float64) (world.Thing, bool) {
+	p := &g.Player
+	var best world.Thing
+	bd := r
+	for cy := floorDiv(int(p.Y-r), CS); cy <= floorDiv(int(p.Y+r), CS); cy++ {
+		for cx := floorDiv(int(p.X-r), CS); cx <= floorDiv(int(p.X+r), CS); cx++ {
+			ch := g.Chunks.peek(cx, cy)
+			if ch == nil {
+				continue
+			}
+			for _, t := range ch.things {
+				if d := math.Hypot(float64(t.WX)-p.X, float64(t.WY)-p.Y); t.Seat() && d < bd {
+					best, bd = t, d
+				}
+			}
+		}
+	}
+	return best, bd < r
+}
+
+// sit settles onto a nearby seat, or the grass where the walker stands.
+func (g *Game) sit() {
+	p := &g.Player
+	p.Sitting, p.Lift, p.Moving = true, 0, false
+	p.View = Side
+	if t, ok := g.nearestSeat(24); ok {
+		p.X, p.Y = float64(t.WX), float64(t.WY)+1 // one row nearer so the walker sorts in front of the seat
+		if t.Kind == world.Bench {
+			p.Lift = 4
+		} else {
+			p.Y += 4 // lean against stones rather than perch on them
+		}
+	}
+}
+
+func (g *Game) stand() {
+	g.Player.Sitting, g.Player.Lift = false, 0
+	g.rest = 0
+}
+
+// updateRest handles sitting: the E key, the idle walker pausing at seats, and time hurrying while at rest.
+func (g *Game) updateRest(in Input, manual bool) {
+	p := &g.Player
+	if g.restCool > 0 {
+		g.restCool--
+	}
+	switch {
+	case in.Sit && p.Sitting, manual && p.Sitting:
+		g.stand()
+	case in.Sit:
+		g.sit()
+		g.Wandering = false
+	case g.Wandering && !p.Sitting && g.restCool == 0:
+		if _, ok := g.nearestSeat(16); ok {
+			g.sit()
+			g.rest = wanderRest
+		}
+	case g.rest > 0:
+		if g.rest--; g.rest == 0 {
+			g.stand()
+			g.restCool = wanderAgain
+		}
+	}
+	boost := 1.0
+	if p.Sitting {
+		boost = restBoost
+		g.still++ // sitting calms animals faster than standing
+	}
+	g.Sky.Boost += (boost - g.Sky.Boost) * 0.01
+}
+
+// footstep reports the ground under a foot each time a foot lands (every other walk frame), for the sound engine.
+func (g *Game) footstep(before float64) {
+	p := &g.Player
+	if !p.Moving || math.Floor(p.dist/18) == math.Floor(before/18) {
+		return
+	}
+	gr := sound.Grass
+	s, _ := g.World.AtF(p.X, p.Y)
+	switch {
+	case p.Wading:
+		gr = sound.Splash
+	case g.World.PathDist(p.X, p.Y) < g.World.PathWidth(p.X, p.Y)+1:
+		gr = sound.Path
+	case s.Kind == art.KSand:
+		gr = sound.Sand
+	}
+	g.Steps = append(g.Steps, gr)
+}
+
+// Audio is the world as the sound engine hears it.
+func (g *Game) Audio() sound.Params {
+	_, _, _, night := g.Sky.Light()
+	if g.Tick%10 == 0 {
+		// how much of a small ring around the walker is water
+		n := 0
+		for a := 0.0; a < 2*math.Pi; a += math.Pi / 6 {
+			for _, r := range []float64{20, 50} {
+				if g.World.Depth(g.Player.X+math.Cos(a)*r, g.Player.Y+math.Sin(a)*r) > 0 {
+					n++
+				}
+			}
+		}
+		g.water = float64(n) / 24
+	}
+	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain, Night: night, Water: g.water}
+}

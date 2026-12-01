@@ -33,6 +33,7 @@ var weathers = []weather{
 type Sky struct {
 	Day          float64 // days elapsed; fraction is time of day
 	Speed        float64
+	Boost        float64 // extra speed while resting, eased by the game
 	Now          weather // current blended values
 	Target       int
 	hold         int
@@ -43,19 +44,19 @@ type Sky struct {
 }
 
 func NewSky(seed uint64) *Sky {
-	s := &Sky{Day: 0.3, Speed: 1, rng: rand.New(rand.NewPCG(seed, 77)), hold: minHold}
+	s := &Sky{Day: 0.3, Speed: 1, Boost: 1, rng: rand.New(rand.NewPCG(seed, 77)), hold: minHold}
 	s.Now = weathers[0]
 	return s
 }
 
 func (s *Sky) Update() {
 	s.tick++
-	s.Day += s.Speed / dayTicks
+	s.Day += s.Speed * s.Boost / dayTicks
 	if s.hold--; s.hold <= 0 {
 		s.Next()
 	}
 	t := weathers[s.Target]
-	ease := func(a *float64, b float64) { *a += (b - *a) * fadeRate * math.Max(1, s.Speed/4) }
+	ease := func(a *float64, b float64) { *a += (b - *a) * fadeRate * math.Max(1, s.Speed*s.Boost/4) }
 	ease(&s.Now.Cloud, t.Cloud)
 	ease(&s.Now.Rain, t.Rain)
 	ease(&s.Now.Fog, t.Fog)

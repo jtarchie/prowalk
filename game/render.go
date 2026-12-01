@@ -147,7 +147,7 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	p := &g.Player
 	ws := art.Creature("walker", p.Frame())
-	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y), row: int(math.Floor(p.Y)), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading, walker: true}
+	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - p.Lift, row: int(math.Floor(p.Y)), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading, walker: true}
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
 

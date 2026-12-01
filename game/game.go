@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"prowalk/sound"
 	"prowalk/world"
 )
 
@@ -14,6 +15,7 @@ type Input struct {
 	ToggleWander bool
 	CycleTime    bool
 	NextWeather  bool
+	Sit          bool
 }
 
 const idleToWander = 20 * 60
@@ -33,6 +35,10 @@ type Game struct {
 	actors     map[[2]int]*Actor
 	flock      *Flock
 	still      int // ticks the walker has stood still
+	rest       int // ticks left in an idle-walker rest
+	restCool   int
+	water      float64
+	Steps      []sound.Ground // footfalls this tick, drained by the caller
 }
 
 func New(seed uint64) *Game {
@@ -47,6 +53,7 @@ func New(seed uint64) *Game {
 
 func (g *Game) Update(in Input) {
 	g.Tick++
+	g.Steps = g.Steps[:0]
 	if in.CycleTime {
 		g.Sky.Speed = map[float64]float64{1: 20, 20: 100, 100: 1}[g.Sky.Speed]
 	}
@@ -67,12 +74,18 @@ func (g *Game) Update(in Input) {
 			g.Wandering = true
 		}
 	}
+	g.updateRest(in, manual)
 	dx, dy, run := in.DX, in.DY, in.Run
 	if g.Wandering && !manual {
 		dx, dy = g.Wander.Dir(g.World, &g.Player)
 		run = false
 	}
+	if g.Player.Sitting {
+		dx, dy = 0, 0
+	}
+	before := g.Player.dist
 	g.Player.Step(g.World, dx, dy, run)
+	g.footstep(before)
 	if g.Player.Moving {
 		g.still = 0
 	} else {
@@ -93,6 +106,9 @@ func (g *Game) Status() string {
 	wander := ""
 	if g.Wandering {
 		wander = " · wander"
+	}
+	if g.Player.Sitting {
+		wander += " · resting"
 	}
 	return fmt.Sprintf("day %d  %02d:%02d  ·  %s  ·  wind %.1f\nx %.0f  y %.0f%s  ·  time %.0fx\nseed %d",
 		int(g.Sky.Day)+1, h, m, weathers[g.Sky.Target].Name, g.Sky.Wind(), g.Player.X, g.Player.Y, wander, g.Sky.Speed, g.World.Seed)

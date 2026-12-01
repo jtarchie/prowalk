@@ -28,14 +28,16 @@ func groundPace(k art.Kind) float64 {
 }
 
 type Player struct {
-	X, Y   float64
-	pace   float64
-	dist   float64 // distance walked, drives the walk cycle
-	Facing float64 // -1 left, +1 right
-	Moving bool
-	Wading bool
-	Climb  float64 // current grade, for lean/stride
-	View   View
+	X, Y    float64
+	pace    float64
+	dist    float64 // distance walked, drives the walk cycle
+	Facing  float64 // -1 left, +1 right
+	Moving  bool
+	Wading  bool
+	Climb   float64 // current grade, for lean/stride
+	View    View
+	Sitting bool
+	Lift    int // pixels raised while sitting on a bench
 }
 
 // View is which way the walker's sprite faces; Side is mirrored by Facing.
@@ -113,6 +115,9 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 
 // Frame picks the walker sprite frame from the view and walk cycle.
 func (p *Player) Frame() string {
+	if p.Sitting {
+		return "sit"
+	}
 	still := map[View]string{Front: "front", Back: "back", Side: "side"}[p.View]
 	if !p.Moving {
 		return still
