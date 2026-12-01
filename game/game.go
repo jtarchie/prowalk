@@ -37,7 +37,13 @@ type Game struct {
 	still      int // ticks the walker has stood still
 	rest       int // ticks left in an idle-walker rest
 	restCool   int
-	chose      bool // the player sat down themselves
+	chose      bool         // the player sat down themselves
+	route      [][2]float64 // detour waypoints around water the player is pushing against
+	routeAng   float64
+	blockAng   float64
+	blockX     float64
+	blockY     float64
+	blockT     int
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
@@ -84,6 +90,9 @@ func (g *Game) Update(in Input) {
 	if g.Wandering && !manual {
 		dx, dy = g.Wander.Dir(g.World, &g.Player)
 		run = false
+	}
+	if manual && !g.Player.Sitting {
+		dx, dy = g.detour(dx, dy)
 	}
 	if g.Player.Sitting {
 		dx, dy = 0, 0

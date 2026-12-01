@@ -98,12 +98,24 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	p.pace += (target - p.pace) * 0.08
 	v := baseSpeed * p.pace
 	nx, ny := p.X+ux*v, p.Y+uy*v
+	// a step that leaves the water shallower is always allowed, so a shelf right at the wading limit can't trap the walker
+	deep := math.Max(world.WadeDepth, w.Depth(p.X, p.Y))
 	switch {
-	case w.Depth(nx, ny) < world.WadeDepth:
-	case w.Depth(nx, p.Y) < world.WadeDepth: // slide along the shore instead of stopping dead
+	case w.Depth(nx, ny) < deep:
+	case w.Depth(nx, p.Y) < deep: // slide along the shore instead of stopping dead
 		ny = p.Y
-	case w.Depth(p.X, ny) < world.WadeDepth:
+	case w.Depth(p.X, ny) < deep:
 		nx = p.X
+	case p.Wading:
+		// blocked in water: feet find the shallows, so no shelf can hold the walker
+		best := w.Depth(p.X, p.Y)
+		nx, ny = p.X, p.Y
+		for a := 0.0; a < 2*math.Pi; a += math.Pi / 8 {
+			x, y := p.X+math.Cos(a)*v, p.Y+math.Sin(a)*v
+			if d := w.Depth(x, y); d < best {
+				best, nx, ny = d, x, y
+			}
+		}
 	default:
 		p.Moving = false
 		return
