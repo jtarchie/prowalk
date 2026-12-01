@@ -38,6 +38,7 @@ type Player struct {
 	View    View
 	Sitting bool
 	Lift    int // pixels raised while sitting on a bench
+	Rowing  bool
 }
 
 // View is which way the walker's sprite faces; Side is mirrored by Facing.
@@ -127,7 +128,7 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 
 // Frame picks the walker sprite frame from the view and walk cycle.
 func (p *Player) Frame() string {
-	if p.Sitting {
+	if p.Sitting || p.Rowing {
 		return "sit"
 	}
 	still := map[View]string{Front: "front", Back: "back", Side: "side"}[p.View]

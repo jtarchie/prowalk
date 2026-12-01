@@ -22,6 +22,7 @@ const (
 	Path
 	Sand
 	Splash
+	Oar
 )
 
 type voiceKind uint8
@@ -107,7 +108,7 @@ func (s *Synth) Read(buf []byte) (int, error) {
 	s.mu.Lock()
 	want, muted := s.want, s.Muted
 	for _, g := range s.queued {
-		dur := map[Ground]float64{Grass: 0.07, Path: 0.09, Sand: 0.08, Splash: 0.22}[g]
+		dur := map[Ground]float64{Grass: 0.07, Path: 0.09, Sand: 0.08, Splash: 0.22, Oar: 0.45}[g]
 		s.voices = append(s.voices, voice{kind: vStep, ground: g, dur: dur, amp: 0.5 + 0.3*s.rand(), pan: 0.5})
 	}
 	s.queued = s.queued[:0]
@@ -212,6 +213,11 @@ func (s *Synth) sample() (float64, float64) {
 				case Splash:
 					v.lp += (n - v.lp) * (0.4 - 0.35*e)
 					x = v.lp * 0.4
+				case Oar:
+					// a slow dip and pull: soft, low water swelling then fading
+					v.lp += (n - v.lp) * (0.08 + 0.1*math.Sin(math.Pi*e))
+					x = v.lp * 0.35
+					env = math.Sin(math.Pi * e)
 				}
 				x *= env * v.amp * 3.5
 			case vDrop:

@@ -123,7 +123,7 @@ func (g *Game) Draw(r *Renderer) {
 		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
 			cch := g.Chunks.get(cx, cy)
 			for ti, th := range cch.things {
-				if isAnimal(th.Kind) || (g.dog != nil && th == g.dog.home) {
+				if isAnimal(th.Kind) || (g.dog != nil && th == g.dog.home) || (g.boat != nil && th == g.boat.home) {
 					continue // drawn from live actors, or out walking with us
 				}
 				ch, i := g.Chunks.at(th.WX, th.WY)
@@ -149,8 +149,20 @@ func (g *Game) Draw(r *Renderer) {
 		ds = append(ds, drawable{s: art.Creature("dog", dg.Frame(g.Tick, p)), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
 			row: int(math.Floor(dg.Y)), flip: dg.FacingLeft, shadow: true})
 	}
+	lift := p.Lift
+	if b := g.boat; b != nil {
+		oar := 0
+		if p.Rowing && p.Moving {
+			oar = []int{-1, 1}[int(b.strokes*2)%2]
+		}
+		bob := int(math.Round(math.Sin(float64(g.Tick)*0.05+b.X*0.1) * 0.7))
+		ds = append(ds, drawable{s: art.Rowboat(oar), x: int(math.Round(b.X)) - ox, y: ground(b.X, b.Y) + bob, row: int(math.Floor(b.Y)), flip: b.FacingLeft})
+		if p.Rowing {
+			lift = 1 - bob // drawn before the boat so the near gunwale hides the legs; rides the same swell
+		}
+	}
 	ws := art.Creature("walker", p.Frame())
-	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - p.Lift, row: int(math.Floor(p.Y)), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading, walker: true}
+	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - lift, row: int(math.Floor(p.Y)) - boolInt(p.Rowing), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading && !p.Rowing, walker: true}
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
 
@@ -166,7 +178,7 @@ func (g *Game) Draw(r *Renderer) {
 		}
 		blit(img, d, e, nil)
 	}
-	if !g.Player.Wading { // wading hides the legs on purpose
+	if !g.Player.Wading && !g.Player.Rowing { // wading and rowing hide the legs on purpose
 		silhouette(img, wk)
 	}
 	g.drawFlock(img, ox, oy)
@@ -316,4 +328,11 @@ func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int
 		}
 		top = y
 	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

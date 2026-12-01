@@ -51,3 +51,14 @@ func TestLevels(t *testing.T) {
 		}
 	}
 }
+
+func TestOarAudible(t *testing.T) {
+	s := New(3)
+	quiet, _ := rms(s, 0.5)
+	s.Step(Oar)
+	r, pk := rms(s, 0.5)
+	t.Logf("oar rms %.3f peak %.3f (quiet %.3f)", r, pk, quiet)
+	if r < quiet*1.3 || pk > 0.6 {
+		t.Error("oar stroke should be soft but audible")
+	}
+}

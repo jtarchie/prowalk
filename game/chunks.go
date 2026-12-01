@@ -175,6 +175,17 @@ func bake(w *world.World, cx, cy int) *chunk {
 			}
 		}
 	}
+	for dy := floorDiv(y0, world.DockH) - 1; dy <= floorDiv(y0+CS, world.DockH)+1; dy++ {
+		for dx := floorDiv(x0, world.DockW) - 1; dx <= floorDiv(x0+CS, world.DockW)+1; dx++ {
+			if dk, bt, ok := w.Dock(dx, dy); ok {
+				for _, t := range []world.Thing{dk, bt} {
+					if t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
+						ch.things = append(ch.things, t)
+					}
+				}
+			}
+		}
+	}
 	for cy2 := floorDiv(y0, world.CellH) - 1; cy2 <= floorDiv(y0+CS, world.CellH)+1; cy2++ {
 		for cx2 := floorDiv(x0, world.CellW) - 1; cx2 <= floorDiv(x0+CS, world.CellW)+1; cx2++ {
 			t := w.Cell(cx2, cy2)

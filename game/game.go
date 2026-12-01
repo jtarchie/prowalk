@@ -45,6 +45,9 @@ type Game struct {
 	blockY     float64
 	blockT     int
 	dog        *Dog // the dog walking with us, if any
+	boat       *Boat
+	rowDir     float64
+	boatCool   int
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
@@ -86,21 +89,37 @@ func (g *Game) Update(in Input) {
 			g.Wandering = true
 		}
 	}
-	g.updateRest(in, manual)
-	dx, dy, run := in.DX, in.DY, in.Run
-	if g.Wandering && !manual {
-		dx, dy = g.Wander.Dir(g.World, &g.Player)
-		run = false
+	if g.updateBoat(in) {
+		in.Sit = false // E was spent stepping into the boat
 	}
-	if manual && !g.Player.Sitting {
-		dx, dy = g.detour(dx, dy)
+	if g.Player.Rowing {
+		dx, dy := in.DX, in.DY
+		if g.Wandering && !manual {
+			// the idle walker rows a steady course, easing toward its journey, until a shore takes it
+			g.rowDir += math.Remainder(g.Wander.Journey-g.rowDir, 2*math.Pi) * 0.002
+			dx, dy = math.Cos(g.rowDir), math.Sin(g.rowDir)
+		}
+		g.row(dx, dy)
+	} else {
+		g.updateRest(in, manual)
+		dx, dy, run := in.DX, in.DY, in.Run
+		if g.Wandering && !manual {
+			dx, dy = g.Wander.Dir(g.World, &g.Player)
+			if tx, ty, ok := g.wanderToDock(); ok {
+				dx, dy = tx, ty
+			}
+			run = false
+		}
+		if manual && !g.Player.Sitting {
+			dx, dy = g.detour(dx, dy)
+		}
+		if g.Player.Sitting {
+			dx, dy = 0, 0
+		}
+		before := g.Player.dist
+		g.Player.Step(g.World, dx, dy, run)
+		g.footstep(before)
 	}
-	if g.Player.Sitting {
-		dx, dy = 0, 0
-	}
-	before := g.Player.dist
-	g.Player.Step(g.World, dx, dy, run)
-	g.footstep(before)
 	if g.Player.Moving {
 		g.still = 0
 	} else {
@@ -148,8 +167,11 @@ func (g *Game) Region() string {
 
 // Prompt is the hint for what E would do right here, or "" when nothing.
 func (g *Game) Prompt() string {
-	if g.Player.Sitting || g.Wandering {
+	if g.Player.Sitting || g.Player.Rowing || g.Wandering {
 		return ""
+	}
+	if _, ok := g.reachableBoat(); ok {
+		return "E  take the rowboat"
 	}
 	if _, ok := g.homeDog(); ok {
 		return "E  invite the dog along"

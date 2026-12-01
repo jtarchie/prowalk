@@ -15,10 +15,11 @@ type World struct {
 	nodes map[[2]int32][5]float64
 	lms   map[[2]int32]Landmark
 	edges map[[4]int32][]Seg
+	docks map[[2]int32]dockPair
 }
 
 func New(seed uint64) *World {
-	return &World{Seed: seed, nodes: map[[2]int32][5]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}}
+	return &World{Seed: seed, nodes: map[[2]int32][5]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}}
 }
 
 const (

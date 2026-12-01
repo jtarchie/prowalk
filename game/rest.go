@@ -145,8 +145,8 @@ func (g *Game) updateView() {
 	g.prom += (g.prominence() - g.prom) * 0.1
 	want := g.Wide
 	switch {
-	case g.Player.Sitting:
-		want = true
+	case g.Player.Sitting || g.Player.Rowing:
+		want = true // out on the water or at rest, take in the view
 	case g.prom > 12:
 		want = true
 	case g.prom < 4:
