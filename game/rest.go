@@ -123,17 +123,30 @@ func (g *Game) Audio() sound.Params {
 	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain, Night: night, Water: g.water}
 }
 
-// updateView widens the view on hilltops and while resting; the gap between thresholds stops it flickering on a ridge.
+// updateView widens the view on hilltops and while resting. A zoom is a big change on screen, so it needs a
+// smoothed reading, a wish that lasts a few seconds, and a long hold after each switch, or rolling hills make it pump.
 func (g *Game) updateView() {
+	g.viewHold++
 	if g.Tick%15 != 0 {
 		return
 	}
-	pr := g.prominence()
+	g.prom += (g.prominence() - g.prom) * 0.1
+	want := g.Wide
 	switch {
-	case g.Player.Sitting || pr > 10:
-		g.Wide = true
-	case pr < 5:
-		g.Wide = false
+	case g.Player.Sitting:
+		want = true
+	case g.prom > 12:
+		want = true
+	case g.prom < 4:
+		want = false
+	}
+	if want == g.Wide {
+		g.viewWant = 0
+		return
+	}
+	// sitting down zooms promptly; hills must persuade for 3 s, and nothing switches within 10 s of the last switch
+	if g.viewWant += 15; (g.Player.Sitting || g.viewWant >= 180) && g.viewHold >= 600 {
+		g.Wide, g.viewWant, g.viewHold = want, 0, 0
 	}
 }
 

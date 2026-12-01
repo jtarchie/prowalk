@@ -40,11 +40,14 @@ type Game struct {
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
+	prom       float64        // smoothed prominence
+	viewWant   int            // ticks the view has wanted to switch
+	viewHold   int            // ticks since the last switch
 }
 
 func New(seed uint64) *Game {
 	w := world.New(seed)
-	g := &Game{World: w, Chunks: NewChunks(w), Wandering: true, sprites: newSpriteCache(), Sky: NewSky(seed)}
+	g := &Game{viewHold: 600, World: w, Chunks: NewChunks(w), Wandering: true, sprites: newSpriteCache(), Sky: NewSky(seed)}
 	g.Player.X, g.Player.Y = w.Spawn()
 	g.Player.Facing = 1
 	g.camX, g.camY = g.Player.X, g.Player.Y
