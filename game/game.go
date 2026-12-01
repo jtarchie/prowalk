@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"math"
 
 	"prowalk/world"
@@ -11,6 +12,8 @@ type Input struct {
 	DX, DY       float64
 	Run          bool
 	ToggleWander bool
+	CycleTime    bool
+	NextWeather  bool
 }
 
 const idleToWander = 20 * 60
@@ -26,11 +29,12 @@ type Game struct {
 	camX, camY float64
 	camZ       float64
 	sprites    *spriteCache
+	Sky        *Sky
 }
 
 func New(seed uint64) *Game {
 	w := world.New(seed)
-	g := &Game{World: w, Chunks: NewChunks(w), Wandering: true, sprites: newSpriteCache()}
+	g := &Game{World: w, Chunks: NewChunks(w), Wandering: true, sprites: newSpriteCache(), Sky: NewSky(seed)}
 	g.Player.X, g.Player.Y = w.Spawn()
 	g.Player.Facing = 1
 	g.camX, g.camY = g.Player.X, g.Player.Y
@@ -40,6 +44,13 @@ func New(seed uint64) *Game {
 
 func (g *Game) Update(in Input) {
 	g.Tick++
+	if in.CycleTime {
+		g.Sky.Speed = map[float64]float64{1: 20, 20: 100, 100: 1}[g.Sky.Speed]
+	}
+	if in.NextWeather {
+		g.Sky.Next()
+	}
+	g.Sky.Update()
 	manual := math.Hypot(in.DX, in.DY) > 0.01
 	switch {
 	case in.ToggleWander:
@@ -63,4 +74,15 @@ func (g *Game) Update(in Input) {
 	g.camX += (g.Player.X - g.camX) * 0.08
 	g.camY += (g.Player.Y - g.camY) * 0.08
 	g.camZ += (g.World.Surface(g.Player.X, g.Player.Y) - g.camZ) * 0.04
+}
+
+// Status is the one-glance info card text.
+func (g *Game) Status() string {
+	h, m := g.Sky.Clock()
+	wander := ""
+	if g.Wandering {
+		wander = " · wander"
+	}
+	return fmt.Sprintf("day %d  %02d:%02d  ·  %s  ·  wind %.1f\nx %.0f  y %.0f%s  ·  time %.0fx\nseed %d",
+		int(g.Sky.Day)+1, h, m, weathers[g.Sky.Target].Name, g.Sky.Wind(), g.Player.X, g.Player.Y, wander, g.Sky.Speed, g.World.Seed)
 }

@@ -1,0 +1,159 @@
+package game
+
+import (
+	"image"
+	"math"
+
+	"prowalk/art"
+)
+
+// clouds shade the frame where a drifting world-space field crosses the cover threshold; sampled per 4×4 block to stay cheap.
+func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
+	cover := g.Sky.Now.Cloud
+	if cover < 0.05 {
+		return
+	}
+	W, H := img.Rect.Dx(), img.Rect.Dy()
+	th := 1 - cover*0.55
+	for by := 0; by < H; by += 4 {
+		for bx := 0; bx < W; bx += 4 {
+			wy := float64(d.Row[min(by+2, H-1)*W+min(bx+2, W-1)])
+			n := art.FBM(g.World.Seed+40, (float64(bx+ox)-g.Sky.WindX)/240, (wy-g.Sky.WindY)/180, 3)
+			if n < th-0.04 {
+				continue
+			}
+			for y := by; y < min(by+4, H); y++ {
+				for x := bx; x < min(bx+4, W); x++ {
+					// dithered rim so cloud edges stay soft but on-grid
+					if n < th+0.04 && art.Bayer(x, y) > (n-th+0.04)/0.08 {
+						continue
+					}
+					art.Shade(img, x, y, 0.26)
+				}
+			}
+		}
+	}
+}
+
+// rain falls in screen space, slanted by the wind, with tiny splashes.
+func (g *Game) rain(img *image.RGBA) {
+	n := int(g.Sky.Now.Rain * 420)
+	W, H := img.Rect.Dx(), img.Rect.Dy()
+	slant := math.Cos(g.Sky.WindDir) * g.Sky.Wind() * 0.8
+	for i := range n {
+		h := art.Hash(91, i, 0)
+		fall := 5 + int(h>>40%3)
+		y := (int(h>>8%uint64(H+40)) + g.Tick*fall) % (H + 40)
+		x := int(h%uint64(W)) + int(float64(y)*slant)
+		x = ((x % W) + W) % W
+		land := int(h >> 20 % uint64(H))
+		if y >= land && y < land+fall {
+			addPx(img, x-1, land, 0.25)
+			addPx(img, x+1, land, 0.25)
+			continue
+		}
+		for j := range 4 {
+			addPx(img, x+int(float64(j)*slant), y+j, 0.14+float64(j)*0.04)
+		}
+	}
+}
+
+func addPx(img *image.RGBA, x, y int, k float64) {
+	if !image.Pt(x, y).In(img.Rect) {
+		return
+	}
+	i := img.PixOffset(x, y)
+	p := img.Pix
+	p[i] = clampByte(float64(p[i]) + 190*k)
+	p[i+1] = clampByte(float64(p[i+1]) + 205*k)
+	p[i+2] = clampByte(float64(p[i+2]) + 225*k)
+}
+
+func clampByte(v float64) uint8 { return uint8(math.Max(0, math.Min(255, v))) }
+
+// grade applies time of day, rain gloom, fog and the walker's lantern to the finished frame.
+func (g *Game) grade(img *image.RGBA, lx, ly int) {
+	r, gg, b, night := g.Sky.Light()
+	rain, fog := g.Sky.Now.Rain, g.Sky.Now.Fog
+	dark := 1 - 0.2*rain - 0.08*g.Sky.Now.Cloud
+	r, gg, b = r*dark, gg*dark, b*dark
+	fr, fg, fb := 200*r, 205*gg, 210*b
+	W, H := img.Rect.Dx(), img.Rect.Dy()
+	p := img.Pix
+	for y := range H {
+		for x := range W {
+			i := (y*W + x) * 4
+			cr, cg, cb := float64(p[i]), float64(p[i+1]), float64(p[i+2])
+			if rain > 0.01 {
+				l := cr*0.3 + cg*0.59 + cb*0.11
+				k := rain * 0.35
+				cr, cg, cb = cr+(l-cr)*k, cg+(l-cg)*k, cb+(l-cb)*k
+			}
+			lr, lg, lb := r, gg, b
+			if night > 0.05 {
+				dx, dy := float64(x-lx), float64(y-ly)*1.3
+				if d2 := dx*dx + dy*dy; d2 < 56*56 {
+					// lantern falloff in quantised bands so the glow stays pixel-crisp
+					k := 1 - math.Sqrt(d2)/56
+					k = math.Floor(k*4+art.Bayer(x, y)*0.9) / 4 * night
+					lr, lg, lb = lr+(1.05-lr)*k, lg+(0.82-lg)*k, lb+(0.56-lb)*k
+				}
+			}
+			cr, cg, cb = cr*lr, cg*lg, cb*lb
+			if fog > 0.01 {
+				k := fog * 0.5
+				cr, cg, cb = cr+(fr-cr)*k, cg+(fg-cg)*k, cb+(fb-cb)*k
+			}
+			p[i], p[i+1], p[i+2] = clampByte(cr), clampByte(cg), clampByte(cb)
+		}
+	}
+}
+
+// fireflies are world-anchored per cell so they hover over real places, and glow additively after grading.
+func (g *Game) fireflies(img *image.RGBA, ox, oy int) {
+	_, _, _, night := g.Sky.Light()
+	if night < 0.3 || g.Sky.Now.Rain > 0.3 {
+		return
+	}
+	const cell = 36
+	t := float64(g.Tick) / 60
+	px, py := int(g.Player.X), int(g.Player.Y)
+	for cy := floorDiv(py-260, cell); cy <= floorDiv(py+260, cell); cy++ {
+		for cx := floorDiv(px-260, cell); cx <= floorDiv(px+260, cell); cx++ {
+			h := art.Hash(g.World.Seed+93, cx, cy)
+			if h%100 > uint64(night*30) {
+				continue
+			}
+			wx := float64(cx*cell) + float64(h>>8%cell) + math.Sin(t*0.7+float64(h%97))*6
+			wy := float64(cy*cell) + float64(h>>16%cell) + math.Cos(t*0.5+float64(h%89))*5
+			if g.World.Depth(wx, wy) > 0 {
+				continue
+			}
+			blink := math.Sin(t*1.3 + float64(h%61))
+			if blink < -0.2 {
+				continue
+			}
+			k := 0.6 + 0.4*blink
+			x := int(wx) - ox
+			y := int(math.Floor(wy*art.Squash-g.World.Surface(wx, wy)-8-math.Sin(t+float64(h%13))*3)) - oy
+			glow(img, x, y, k)
+		}
+	}
+}
+
+func glow(img *image.RGBA, x, y int, k float64) {
+	add := func(x, y int, a float64) {
+		if !image.Pt(x, y).In(img.Rect) {
+			return
+		}
+		i := img.PixOffset(x, y)
+		p := img.Pix
+		p[i] = clampByte(float64(p[i]) + 215*a)
+		p[i+1] = clampByte(float64(p[i+1]) + 240*a)
+		p[i+2] = clampByte(float64(p[i+2]) + 120*a)
+	}
+	add(x, y, k)
+	for _, o := range [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		add(x+o[0], y+o[1], k*0.3)
+	}
+}

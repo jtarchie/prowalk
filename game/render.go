@@ -59,6 +59,21 @@ type drawable struct {
 	shadow bool
 	tall   bool
 	walker bool
+	sway   float64 // tip displacement in px at the sprite's top
+	phase  float64
+}
+
+// swayAmp is how much each kind bends: grasses whip, trunks barely move.
+func swayAmp(k world.Kind) float64 {
+	switch k {
+	case world.Broadleaf, world.Conifer:
+		return 1.6
+	case world.Bush:
+		return 0.8
+	case world.Tuft, world.Flowers, world.Reeds:
+		return 2.2
+	}
+	return 0
 }
 
 // Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
@@ -111,6 +126,7 @@ func (g *Game) Draw(r *Renderer) {
 		}
 	}
 
+	wind := g.Sky.Wind()
 	var ds []drawable
 	ground := func(wx, wy float64) int {
 		return int(math.Floor(wy*art.Squash-g.World.Surface(wx, wy))) - oy
@@ -121,8 +137,15 @@ func (g *Game) Draw(r *Renderer) {
 				fr := th.Frames()
 				f := fr[(uint64(g.Tick/50)+th.Var)%uint64(len(fr))]
 				ch, i := g.Chunks.at(th.WX, th.WY)
-				ds = append(ds, drawable{s: g.sprites.get(th, f), x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
-					row: th.WY, flip: th.Flip, shadow: th.Shadow, tall: th.Tall()})
+				e := drawable{s: g.sprites.get(th, f), x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
+					row: th.WY, flip: th.Flip, shadow: th.Shadow, tall: th.Tall()}
+				if a := swayAmp(th.Kind); a > 0 {
+					// gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison
+					gust := 0.6 + 0.8*art.Noise(g.World.Seed+57, (float64(th.WX)-g.Sky.WindX*4)/140, float64(th.WY)/140)
+					e.sway = a * wind * gust
+					e.phase = float64(g.Tick)*0.05 + float64(th.WX)*0.045
+				}
+				ds = append(ds, e)
 			}
 		}
 	}
@@ -148,6 +171,10 @@ func (g *Game) Draw(r *Renderer) {
 			return e.tall && e.row > wk.row && image.Pt(x, y).In(cut) && (x+y)%2 == 0
 		})
 	}
+	g.clouds(img, d, ox)
+	g.rain(img)
+	g.grade(img, wk.x, wk.y-8)
+	g.fireflies(img, ox, oy)
 	g.Chunks.Evict()
 }
 
@@ -164,6 +191,11 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 			dx := sx - s.AX
 			if e.flip {
 				dx = s.AX - sx
+			}
+			if e.sway != 0 && sy < s.AY {
+				// shear: the top bends most, the base stays planted
+				k := float64(s.AY-sy) / float64(s.AY)
+				dx += int(math.Round(e.sway * k * k * math.Sin(e.phase)))
 			}
 			x, y := e.x+dx, e.y+sy-s.AY
 			if !image.Pt(x, y).In(dst.Rect) || int(d.Row[y*W+x]) > e.row || (skip != nil && skip(x, y)) {

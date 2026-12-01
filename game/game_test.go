@@ -62,23 +62,31 @@ func TestWanderNeverStuck(t *testing.T) {
 }
 
 func TestShot(t *testing.T) {
-	out := os.Getenv("SHOT")
-	if out == "" {
-		t.Skip("set SHOT=path.png to dump a frame")
+	dir := os.Getenv("SHOT")
+	if dir == "" {
+		t.Skip("set SHOT=dir to dump frames in several moods")
 	}
-	g := New(7)
-	r := NewRenderer(480, 270)
-	for range 240 {
-		g.Update(Input{})
-	}
-	g.Draw(r)
-	f, err := os.Create(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, r.Img); err != nil {
-		t.Fatal(err)
+	for _, m := range []struct {
+		name    string
+		day     float64
+		weather int
+	}{{"day", 0.45, 1}, {"golden", 0.735, 0}, {"night", 0.95, 0}, {"rain", 0.5, 4}, {"fog", 0.35, 5}} {
+		g := New(7)
+		r := NewRenderer(480, 270)
+		for range 900 {
+			g.Update(Input{})
+		}
+		g.Sky.Day, g.Sky.Target = m.day, m.weather
+		g.Sky.Now = weathers[m.weather]
+		g.Draw(r)
+		f, err := os.Create(dir + "/shot-" + m.name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, r.Img); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
 	}
 }
 

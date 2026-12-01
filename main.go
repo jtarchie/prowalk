@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"prowalk/game"
@@ -22,6 +23,7 @@ type app struct {
 	img       *ebiten.Image
 	frames    int
 	maxFrames int
+	hud       bool
 }
 
 func pressed(keys ...ebiten.Key) bool {
@@ -54,6 +56,11 @@ func (a *app) Update() error {
 	}
 	in.Run = pressed(ebiten.KeyShiftLeft, ebiten.KeyShiftRight)
 	in.ToggleWander = inpututil.IsKeyJustPressed(ebiten.KeySpace)
+	in.CycleTime = inpututil.IsKeyJustPressed(ebiten.KeyT)
+	in.NextWeather = inpututil.IsKeyJustPressed(ebiten.KeyN)
+	if inpututil.IsKeyJustPressed(ebiten.KeyH) {
+		a.hud = !a.hud
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
 		ebiten.SetFullscreen(!ebiten.IsFullscreen())
 	}
@@ -74,6 +81,12 @@ func (a *app) Draw(screen *ebiten.Image) {
 	op.GeoM.Scale(float64(k), float64(k))
 	op.GeoM.Translate(float64((sw-W*k)/2), float64((sh-H*k)/2))
 	screen.DrawImage(a.img, op)
+	switch {
+	case a.hud:
+		ebitenutil.DebugPrintAt(screen, a.g.Status(), 12, 10)
+	case a.frames < 8*60:
+		ebitenutil.DebugPrintAt(screen, "WASD/arrows walk · shift faster · space wander · T time · N weather · H info · F fullscreen", 12, 10)
+	}
 }
 
 func (a *app) Layout(ow, oh int) (int, int) {
