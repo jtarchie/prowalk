@@ -1,0 +1,164 @@
+package art
+
+import (
+	"image"
+	"image/color"
+	"math"
+)
+
+type Kind uint8
+
+const (
+	KGrass Kind = iota
+	KMeadow
+	KSand
+	KWater
+	KRock
+	KSnow
+)
+
+// Sample is one world pixel: ground height, surface material, and water surface height (water if WaterH > H).
+type Sample struct {
+	H, WaterH float64
+	Kind      Kind
+	Lush      float64 // 0 dry … 1 lush, shifts grass along its ramp
+	Gold      float64 // 0 green … 1 golden late-summer grass
+}
+
+const Squash = 0.75 // world depth → screen rows (¾ view)
+
+// Depth stores the world row that painted each pixel so sprites hide behind nearer hills.
+type Depth struct {
+	W   int
+	Row []int32
+}
+
+func (d *Depth) visible(x, y, row int) bool {
+	return d == nil || int(d.Row[y*d.W+x]) <= row
+}
+
+// Terrain draws a heightfield front-to-back per column with a y-buffer; t in [0,1) is the loop phase.
+func Terrain(dst *image.RGBA, world func(wx, wy int) Sample, ox, oy int, t float64, maxH int) *Depth {
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	d := &Depth{W: w, Row: make([]int32, w*h)}
+	nearRow := int(float64(oy+h+maxH)/Squash) + 2
+	for sx := range w {
+		wx := sx + ox
+		top := h
+		for wy := nearRow; top > 0; wy-- {
+			base := float64(wy)*Squash - float64(oy)
+			if base < 0 {
+				break // every farther row projects above the frame
+			}
+			if base-float64(maxH) >= float64(top) {
+				continue
+			}
+			s := world(wx, wy)
+			y := int(math.Floor(base - math.Max(s.H, s.WaterH)))
+			if y >= top {
+				continue
+			}
+			c := surfaceColor(world, s, wx, wy, t)
+			span := top - y
+			for py := max(y, 0); py < top && py < h; py++ {
+				cc := c
+				if s.WaterH <= s.H && span > 3 && py > y+1 {
+					cc = bankColor(s, wx, py-y, span) // steep near-face: exposed earth
+				}
+				dst.SetRGBA(sx, py, cc)
+				d.Row[py*w+sx] = int32(wy)
+			}
+			top = y
+		}
+	}
+	return d
+}
+
+func bankColor(s Sample, wx, f, span int) color.RGBA {
+	r := Dirt
+	if s.Kind == KRock || s.Kind == KSnow {
+		r = Stone
+	}
+	v := 0.55 - float64(f)/float64(span)*0.3
+	if Hash(24, wx, f/2)%5 == 0 {
+		v -= 0.15
+	}
+	return r.Pick(v, wx, f, 0.4)
+}
+
+func surfaceColor(world func(wx, wy int) Sample, s Sample, wx, wy int, t float64) color.RGBA {
+	if s.WaterH > s.H {
+		return waterColor(s, wx, wy, t)
+	}
+	// slope light from the upper-left sun, banded so hills read as soft painted forms
+	dx := world(wx+2, wy).H - world(wx-2, wy).H
+	dy := world(wx, wy+2).H - world(wx, wy-2).H
+	lit := math.Max(-0.26, math.Min(0.26, (dx*0.6+dy*0.3)*0.11))
+	// band edges wander with low-frequency noise instead of a dither grid, so fields read painted
+	wob := (Noise(27, float64(wx)/5, float64(wy)/4) - 0.5) * 0.06
+	switch s.Kind {
+	case KSand:
+		v := 0.62 + lit*0.6 + wob
+		if Rand01(13, wx, wy) < 0.04 {
+			v -= 0.2
+		}
+		return Sand.Pick(v, wx, wy, 0)
+	case KRock:
+		return Stone.Pick(0.55+lit*0.7+(Noise(14, float64(wx)/6, float64(wy)/5)-0.5)*0.25, wx, wy, 0.4)
+	case KSnow:
+		return Snow.Pick(0.75+lit*0.5, wx, wy, 0.3)
+	}
+	v := 0.38 + s.Lush*0.22 + lit + wob
+	if s.Kind == KMeadow {
+		v += 0.08
+	}
+	// sparse blade marks only: the hill bands carry the form
+	h := Hash(21, floorDiv(wx, 6), floorDiv(wy, 5))
+	if h%100 < 7 && posmod(wx, 6) == int(h>>8%6) {
+		switch posmod(wy, 5) - int(h>>12%2) {
+		case 0, 1:
+			v += 0.13
+		}
+	}
+	// themes meet in a ragged patchwork rather than a gradient, keeping every pixel on a ramp
+	r := Grass
+	if s.Gold+(Noise(29, float64(wx)/7, float64(wy)/5)-0.5)*0.7 > 0.5 {
+		r = GoldGrass
+	}
+	return r.Pick(v, wx, wy, 0)
+}
+
+func waterColor(s Sample, wx, wy int, t float64) color.RGBA {
+	depth := s.WaterH - s.H
+	tau := 2 * math.Pi
+	v := 0.42 - math.Min(depth, 14)*0.016
+	if depth < 4 {
+		v += 0.12
+	}
+	// slow swell: periodic in t so a GIF loop has no seam
+	v += math.Sin(tau*t+float64(wx)*0.045+float64(wy)*0.09) * 0.04
+	// glints: short dashes that travel exactly one pattern period per loop
+	row := floorDiv(wy, 7)
+	if posmod(wy, 7) == 0 && Hash(19, 0, row)%3 == 0 {
+		per := 53
+		off := int(t*float64(per)) + int(Hash(17, 0, row)%uint64(per))
+		if posmod(wx+off, per) < 2+int(Hash(18, floorDiv(wx+off, per), row)%3) {
+			v += 0.22
+		}
+	}
+	// lapping foam line that breathes with the loop
+	if depth < 0.9+0.5*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
+		return Water[len(Water)-1]
+	}
+	return Water.Pick(v+(Noise(28, float64(wx)/7, float64(wy)/4)-0.5)*0.1, wx, wy, 0)
+}
+
+func floorDiv(a, b int) int {
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
+}
+
+func posmod(a, b int) int { return ((a % b) + b) % b }

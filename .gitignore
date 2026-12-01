@@ -1,0 +1,5 @@
+/prowalk
+/.scratch/
+*.png
+*.gif
+!docs/**
