@@ -39,7 +39,7 @@ func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 // rain falls in screen space, slanted by the wind, with tiny splashes.
 func (g *Game) rain(img *image.RGBA) {
 	W, H := img.Rect.Dx(), img.Rect.Dy()
-	n := int(g.Sky.Now.Rain * 420 * float64(W*H) / (480 * 270))
+	n := int(g.Sky.Now.Rain * 1000 * float64(W*H) / (480 * 270))
 	slant := math.Cos(g.Sky.WindDir) * g.Sky.Wind() * 0.8
 	for i := range n {
 		h := art.Hash(91, i, 0)
@@ -53,8 +53,8 @@ func (g *Game) rain(img *image.RGBA) {
 			addPx(img, x+1, land, 0.25)
 			continue
 		}
-		for j := range 4 {
-			addPx(img, x+int(float64(j)*slant), y+j, 0.14+float64(j)*0.04)
+		for j := range 6 {
+			addPx(img, x+int(float64(j)*slant), y+j, 0.1+float64(j)*0.035)
 		}
 	}
 }
@@ -81,12 +81,12 @@ func clampByte(v float64) uint8 {
 }
 
 // grade applies time of day, rain gloom, fog and the walker's lantern to the finished frame.
-func (g *Game) grade(img *image.RGBA, lx, ly int) {
+func (g *Game) grade(img *image.RGBA, d *art.Depth, lx, ly, wrow int) {
 	r, gg, b, night := g.Sky.Light()
 	rain, fog := g.Sky.Now.Rain, g.Sky.Now.Fog
-	dark := 1 - 0.2*rain - 0.08*g.Sky.Now.Cloud
+	dark := 1 - 0.32*rain - 0.08*g.Sky.Now.Cloud
 	r, gg, b = r*dark, gg*dark, b*dark
-	fr, fg, fb := 200*r, 205*gg, 210*b
+	fr, fg, fb := 240*r, 236*gg, 226*b // warm white, brighter than any ground so fog reads as fog
 	W, H := img.Rect.Dx(), img.Rect.Dy()
 	if night < 0.05 && rain < 0.01 && fog < 0.01 && math.Abs(r-1) < 0.01 && math.Abs(gg-1) < 0.01 && math.Abs(b-1) < 0.01 {
 		return // plain daylight: nothing to grade
@@ -98,14 +98,14 @@ func (g *Game) grade(img *image.RGBA, lx, ly int) {
 	for band := range bands {
 		wg.Go(func() {
 			for y := band * H / bands; y < (band+1)*H/bands; y++ {
-				g.gradeRow(p, y, W, lx, ly, r, gg, b, night, rain, fog, fr, fg, fb)
+				g.gradeRow(p, d.Row[y*W:(y+1)*W], y, W, lx, ly, wrow, r, gg, b, night, rain, fog, fr, fg, fb)
 			}
 		})
 	}
 	wg.Wait()
 }
 
-func (g *Game) gradeRow(p []uint8, y, W, lx, ly int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
+func (g *Game) gradeRow(p []uint8, rows []int32, y, W, lx, ly, wrow int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
 	{
 		for x := range W {
 			i := (y*W + x) * 4
@@ -128,7 +128,9 @@ func (g *Game) gradeRow(p []uint8, y, W, lx, ly int, r, gg, b, night, rain, fog,
 			}
 			cr, cg, cb = cr*lr, cg*lg, cb*lb
 			if fog > 0.01 {
-				k := fog * 0.5
+				// fog thickens with distance from the walker, so the near world stays clear and the far one fades away
+				far := math.Max(0, math.Min(1, float64(wrow-int(rows[x]))/160))
+				k := math.Min(0.9, fog*(0.2+1.2*far))
 				cr, cg, cb = cr+(fr-cr)*k, cg+(fg-cg)*k, cb+(fb-cb)*k
 			}
 			p[i], p[i+1], p[i+2] = clampByte(cr), clampByte(cg), clampByte(cb)

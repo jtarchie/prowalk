@@ -168,7 +168,7 @@ func (g *Game) Draw(r *Renderer) {
 	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
 	g.rain(img)
-	g.grade(img, wk.x, wk.y-8)
+	g.grade(img, d, wk.x, wk.y-8, wk.row)
 	g.fireflies(img, ox, oy)
 }
 
