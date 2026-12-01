@@ -20,13 +20,63 @@ type chunk struct {
 	used   int
 }
 
-type Chunks struct {
-	w     *world.World
-	m     map[[2]int]*chunk
-	frame int
+type baked struct {
+	k  [2]int
+	ch *chunk
 }
 
-func NewChunks(w *world.World) *Chunks { return &Chunks{w: w, m: map[[2]int]*chunk{}} }
+type Chunks struct {
+	w       *world.World
+	m       map[[2]int]*chunk
+	frame   int
+	pending map[[2]int]bool
+	req     chan [2]int
+	done    chan baked
+}
+
+const bakers = 3
+
+// NewChunks starts background bakers; each owns a private World, which is safe because the world is a pure function of the seed.
+func NewChunks(w *world.World) *Chunks {
+	c := &Chunks{w: w, m: map[[2]int]*chunk{}, pending: map[[2]int]bool{}, req: make(chan [2]int, 64), done: make(chan baked, 64)}
+	for range bakers {
+		go func(w *world.World) {
+			for k := range c.req {
+				c.done <- baked{k, bake(w, k[0], k[1])}
+			}
+		}(world.New(w.Seed))
+	}
+	return c
+}
+
+// Prefetch asks a background baker for a chunk; if the queue is full it simply tries again next frame.
+func (c *Chunks) Prefetch(cx, cy int) {
+	k := [2]int{cx, cy}
+	if c.m[k] != nil || c.pending[k] {
+		return
+	}
+	select {
+	case c.req <- k:
+		c.pending[k] = true
+	default:
+	}
+}
+
+// Collect adopts finished background bakes without blocking.
+func (c *Chunks) Collect() {
+	for {
+		select {
+		case b := <-c.done:
+			delete(c.pending, b.k)
+			if c.m[b.k] == nil {
+				b.ch.used = c.frame
+				c.m[b.k] = b.ch
+			}
+		default:
+			return
+		}
+	}
+}
 
 func floorDiv(a, b int) int {
 	q := a / b

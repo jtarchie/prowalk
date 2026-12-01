@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"sort"
+	"sync"
 
 	"prowalk/art"
 	"prowalk/world"
@@ -85,46 +86,34 @@ func (g *Game) Draw(r *Renderer) {
 	t := math.Mod(float64(g.Tick)/60/waterCycle, 1)
 	near := int(float64(oy+H+maxRise)/art.Squash) + 2
 
-	for sx := range W {
-		wx := sx + ox
-		cx := floorDiv(wx, CS)
-		lx := wx - cx*CS
-		top := H
-		curCy := math.MinInt
-		var ch *chunk
-		for wy := near; top > 0; wy-- {
-			base := float64(wy)*art.Squash - float64(oy)
-			if base < 0 {
-				break // farther rows project above the frame
-			}
-			if base-maxRise >= float64(top) {
-				continue
-			}
-			if cy := floorDiv(wy, CS); cy != curCy {
-				curCy, ch = cy, g.Chunks.get(cx, cy)
-			}
-			i := (wy-curCy*CS)*CS + lx
-			y := int(math.Floor(base - float64(ch.surf[i])))
-			if y >= top {
-				continue
-			}
-			water := ch.depth[i] > 0
-			c := ch.col[i]
-			if water {
-				c = art.WaterColor(float64(ch.depth[i]), wx, wy, t)
-			}
-			span := top - y
-			for py := max(y, 0); py < top; py++ {
-				cc := c
-				if !water && span > 3 && py > y+1 {
-					cc = art.BankColor(ch.kind[i], wx, py-y, span) // steep near-face: exposed earth
-				}
-				img.SetRGBA(sx, py, cc)
-				d.Row[py*W+sx] = int32(wy)
-			}
-			top = y
+	g.Chunks.Collect()
+	cx0, cx1 := floorDiv(ox, CS), floorDiv(ox+W-1, CS)
+	cy0, cy1 := floorDiv(int(float64(oy-maxRise)/art.Squash)-2, CS), floorDiv(near, CS)
+	// a two-chunk ring around the view bakes in the background before the walker gets there
+	for cy := cy0 - 2; cy <= cy1+2; cy++ {
+		for cx := cx0 - 2; cx <= cx1+2; cx++ {
+			g.Chunks.Prefetch(cx, cy)
 		}
 	}
+	cols := make([][]*chunk, cx1-cx0+1)
+	for cx := cx0; cx <= cx1; cx++ {
+		col := make([]*chunk, cy1-cy0+1)
+		for cy := cy0; cy <= cy1; cy++ {
+			col[cy-cy0] = g.Chunks.get(cx, cy)
+		}
+		cols[cx-cx0] = col
+	}
+	// columns only read baked chunks, so they can be drawn in parallel
+	const bands = 8
+	var wg sync.WaitGroup
+	for band := range bands {
+		wg.Go(func() {
+			for sx := band * W / bands; sx < (band+1)*W/bands; sx++ {
+				g.terrainColumn(img, d, sx, ox, oy, near, t, cols[floorDiv(sx+ox, CS)-cx0], cy0)
+			}
+		})
+	}
+	wg.Wait()
 
 	wind := g.Sky.Wind()
 	var ds []drawable
@@ -257,5 +246,47 @@ func (g *Game) drawFlock(img *image.RGBA, ox, oy int) {
 			}
 		}
 		art.Blit(img, b, x, y, f.VX < 0)
+	}
+}
+
+func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int, t float64, col []*chunk, cy0 int) {
+	W, H := img.Rect.Dx(), img.Rect.Dy()
+	wx := sx + ox
+	cx := floorDiv(wx, CS)
+	lx := wx - cx*CS
+	top := H
+	for wy := near; top > 0; wy-- {
+		base := float64(wy)*art.Squash - float64(oy)
+		if base < 0 {
+			break // farther rows project above the frame
+		}
+		if base-maxRise >= float64(top) {
+			continue
+		}
+		cy := floorDiv(wy, CS)
+		if cy-cy0 < 0 || cy-cy0 >= len(col) {
+			continue
+		}
+		ch := col[cy-cy0]
+		i := (wy-cy*CS)*CS + lx
+		y := int(math.Floor(base - float64(ch.surf[i])))
+		if y >= top {
+			continue
+		}
+		water := ch.depth[i] > 0
+		c := ch.col[i]
+		if water {
+			c = art.WaterColor(float64(ch.depth[i]), wx, wy, t)
+		}
+		span := top - y
+		for py := max(y, 0); py < top; py++ {
+			cc := c
+			if !water && span > 3 && py > y+1 {
+				cc = art.BankColor(ch.kind[i], wx, py-y, span) // steep near-face: exposed earth
+			}
+			img.SetRGBA(sx, py, cc)
+			d.Row[py*W+sx] = int32(wy)
+		}
+		top = y
 	}
 }
