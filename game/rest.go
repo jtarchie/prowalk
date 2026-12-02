@@ -126,18 +126,20 @@ func (g *Game) Audio() sound.Params {
 	_, _, _, night := g.Sky.Light()
 	if g.Tick%10 == 0 {
 		// how much of a small ring around the walker is water
-		n := 0
+		n, side := 0, 0.0
 		for a := 0.0; a < 2*math.Pi; a += math.Pi / 6 {
 			for _, r := range []float64{20, 50} {
 				if g.World.Depth(g.Player.X+math.Cos(a)*r, g.Player.Y+math.Sin(a)*r) > 0 {
 					n++
+					side += math.Cos(a)
 				}
 			}
 		}
 		g.water = float64(n) / 24
+		g.waterPan = side / math.Max(1, float64(n))
 	}
 	sn := g.snowing()
-	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain - sn, Night: night, Water: g.water, Snow: sn}
+	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain - sn, Night: night, Water: g.water, Snow: sn, WaterPan: g.waterPan}
 }
 
 // updateView widens the view on hilltops and while resting. A zoom is a big change on screen, so it needs a

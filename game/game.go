@@ -55,6 +55,7 @@ type Game struct {
 	prints     []footprint
 	cold       float64 // how cold it is where the walker stands
 	water      float64
+	waterPan   float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
 	prom       float64        // smoothed prominence

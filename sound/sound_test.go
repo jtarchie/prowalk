@@ -41,13 +41,16 @@ func TestLevels(t *testing.T) {
 		}
 	}
 	s := New(3)
-	quiet, _ := rms(s, 0.3)
-	for _, g := range []Ground{Grass, Path, Sand, Splash} {
+	s.Set(Params{Wind: 0.15}) // a calm day, the quietest bed in play
+	s.cur = Params{Wind: 0.15}
+	_, quiet := rms(s, 0.3)
+	for _, g := range []Ground{Grass, Path, Sand, Splash, Crunch} {
 		s.Step(g)
 		r, pk := rms(s, 0.3)
 		t.Logf("step %d rms %.3f peak %.3f", g, r, pk)
-		if r < quiet*1.3 {
-			t.Errorf("footstep %d inaudible", g)
+		// a step should poke just above the bed, not dominate it
+		if pk < quiet*1.05 || pk > quiet*3 {
+			t.Errorf("footstep %d peak %.3f against bed %.3f", g, pk, quiet)
 		}
 	}
 }

@@ -13,6 +13,7 @@ const Rate = 44100
 type Params struct {
 	Wind, Rain, Night, Water float64
 	Snow                     float64 // falling snow: hushes everything a little
+	WaterPan                 float64 // -1 water to the left … +1 to the right
 }
 
 // Ground is what a footstep lands on.
@@ -65,12 +66,13 @@ type Synth struct {
 	waterB   float64
 	voices   []voice
 	crickets [3]struct{ f, period, off float64 }
+	foot     float64
 }
 
 func New(seed uint64) *Synth {
 	s := &Synth{rng: seed | 1}
 	for i := range s.crickets {
-		s.crickets[i].f = 4200 + s.rand()*700
+		s.crickets[i].f = 3200 + s.rand()*600
 		s.crickets[i].period = 0.7 + s.rand()*0.6
 		s.crickets[i].off = s.rand() * 2
 	}
@@ -79,7 +81,7 @@ func New(seed uint64) *Synth {
 
 // bird picks one of three song shapes so the chorus has a few distinct voices rather than one random beeper.
 func (s *Synth) bird() voice {
-	f := 2600 + s.rand()*2400
+	f := 2000 + s.rand()*2200
 	v := voice{kind: vBird, amp: 0.03 + 0.04*s.rand(), pan: s.rand(), f0: f}
 	switch v.song = uint8(s.rand() * 3); v.song {
 	case 0: // chip-chip-chip: quick falling notes
@@ -91,6 +93,13 @@ func (s *Synth) bird() voice {
 		v.dur, v.f1, v.notes, v.gap, v.vib, v.vd = 0.12+s.rand()*0.15, v.f0*(0.8+s.rand()*0.5), 2+int(s.rand()*2), 0.08+s.rand()*0.1, 6, 0.02
 	}
 	return v
+}
+
+func boolF(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (s *Synth) Set(p Params) { s.mu.Lock(); s.want = p; s.mu.Unlock() }
@@ -111,7 +120,9 @@ func (s *Synth) Read(buf []byte) (int, error) {
 	want, muted := s.want, s.Muted
 	for _, g := range s.queued {
 		dur := map[Ground]float64{Grass: 0.07, Path: 0.09, Sand: 0.08, Splash: 0.22, Oar: 0.45, Crunch: 0.13}[g]
-		s.voices = append(s.voices, voice{kind: vStep, ground: g, dur: dur, amp: 0.5 + 0.3*s.rand(), pan: 0.5})
+		// feet alternate left and right, and no two land quite alike, so steps read as walking rather than a metronome
+		s.foot = -s.foot + boolF(s.foot == 0)
+		s.voices = append(s.voices, voice{kind: vStep, ground: g, dur: dur, amp: 0.5 + 0.3*s.rand(), pan: 0.5 + 0.12*s.foot, f0: 0.8 + 0.4*s.rand()})
 	}
 	s.queued = s.queued[:0]
 	s.mu.Unlock()
@@ -126,6 +137,7 @@ func (s *Synth) Read(buf []byte) (int, error) {
 		s.cur.Night += (want.Night - s.cur.Night) * k
 		s.cur.Water += (want.Water - s.cur.Water) * k
 		s.cur.Snow += (want.Snow - s.cur.Snow) * k
+		s.cur.WaterPan += (want.WaterPan - s.cur.WaterPan) * k
 		l, r := s.sample()
 		s.t += dt
 		if muted {
@@ -142,8 +154,8 @@ func (s *Synth) sample() (float64, float64) {
 	c := s.cur
 	var l, r float64
 
-	// wind: low-passed noise whose brightness and loudness breathe with slow gusts
-	gust := 0.55 + 0.45*math.Sin(s.t*0.31)*math.Sin(s.t*0.17+1)
+	// wind: low-passed noise whose brightness and loudness follow the wind in the world
+	gust := 1.0 // the game's Wind already carries the gusts you see in the grass
 	a := 0.004 + 0.02*gust*c.Wind
 	s.wl += (s.noise() - s.wl) * a
 	s.wr += (s.noise() - s.wr) * a
@@ -171,13 +183,23 @@ func (s *Synth) sample() (float64, float64) {
 		bp := s.waterA - s.waterB
 		bub := math.Abs(math.Sin(s.t*5.3) + math.Sin(s.t*7.9+2) + math.Sin(s.t*3.1+4))
 		w := bp * c.Water * (0.25 + 0.25*bub)
-		l, r = l+w, r+w*0.8
+		l, r = l+w*(1-0.6*c.WaterPan), r+w*(1+0.6*c.WaterPan)
 	}
 
 	// birds sing by day when it's dry
 	if c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && s.rand() < (1-c.Night)/(Rate*2.5) {
 		s.voices = append(s.voices, s.bird())
 	}
+
+	// an owl now and then in the dark
+	if c.Night > 0.6 && c.Rain < 0.3 && s.rand() < 1/(Rate*30.0) {
+		s.voices = append(s.voices, voice{kind: vBird, song: 3, dur: 0.38, f0: 390, f1: 340, notes: 2 + int(s.rand()*2), gap: 0.22, vib: 5, vd: 0.01, amp: 0.05, pan: s.rand()})
+	}
+
+	// a very quiet low drone underneath, a fifth that swells slowly, lower at night, for warmth
+	root := 110 - 23*c.Night
+	pad := (math.Sin(2*math.Pi*root*s.t) + 0.6*math.Sin(2*math.Pi*root*1.5*s.t)) * (0.012 + 0.006*math.Sin(s.t*0.13))
+	l, r = l+pad, r+pad
 
 	// crickets at night: short trains of pulses on a high carrier
 	if c.Night > 0.05 {
@@ -202,23 +224,23 @@ func (s *Synth) sample() (float64, float64) {
 				n := s.noise()
 				switch v.ground {
 				case Grass:
-					v.lp += (n - v.lp) * 0.15
+					v.lp += (n - v.lp) * v.f0 * 0.15
 					x = v.lp * 0.7
 				case Path:
-					v.lp += (n - v.lp) * 0.5
+					v.lp += (n - v.lp) * v.f0 * 0.5
 					if s.rand() < 0.05 {
 						v.lp += s.noise() * 2 // grit
 					}
 					x = v.lp * 0.25
 				case Sand:
-					v.lp += (n - v.lp) * 0.35
+					v.lp += (n - v.lp) * v.f0 * 0.35
 					x = (n - v.lp) * 0.3
 				case Splash:
 					v.lp += (n - v.lp) * (0.4 - 0.35*e)
 					x = v.lp * 0.4
 				case Crunch:
 					// packed snow: soft body with a crackle of tiny grains
-					v.lp += (n - v.lp) * 0.25
+					v.lp += (n - v.lp) * v.f0 * 0.25
 					if s.rand() < 0.15 {
 						v.lp += s.noise() * 0.8
 					}
@@ -229,7 +251,7 @@ func (s *Synth) sample() (float64, float64) {
 					x = v.lp * 0.35
 					env = math.Sin(math.Pi * e)
 				}
-				x *= env * v.amp * 3.5
+				x *= env * v.amp * 1.75
 			case vDrop:
 				x = s.noise() * v.amp * (1 - e)
 			case vBird:
