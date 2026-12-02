@@ -31,22 +31,30 @@ const W, H = 480, 270
 var version = "dev"
 
 type app struct {
-	g         *game.Game
-	r         *game.Renderer
-	img       *ebiten.Image
-	frames    int
-	maxFrames int
-	hud       bool
-	work      []time.Duration
-	upd       time.Duration // per-frame update+draw cost, for the smoke-test report
-	synth     *sound.Synth
-	rw        *game.Renderer // the wide view, made at whatever size the window needs
-	imgw      *ebiten.Image
-	cur, prev *ebiten.Image // last composed screens, kept for the zoom dissolve
-	wide      bool
-	fade      int
-	shot      string
-	savePath  string
+	g          *game.Game
+	r          *game.Renderer
+	img        *ebiten.Image
+	frames     int
+	maxFrames  int
+	hud        bool
+	work       []time.Duration
+	upd        time.Duration // per-frame update+draw cost, for the smoke-test report
+	synth      *sound.Synth
+	rw         *game.Renderer // the wide view, made at whatever size the window needs
+	imgw       *ebiten.Image
+	cur, prev  *ebiten.Image // last composed screens, kept for the zoom dissolve
+	wide       bool
+	fade       int
+	shot       string
+	savePath   string
+	mouse      bool   // C turns mouse and touch play on and off
+	toast      string // a brief card after a toggle
+	toastT     int
+	fit        image.Point // where the frame sits in the window, and its scale, from the last Draw
+	fitK       int
+	fitSize    image.Point
+	touch      bool // the last pointer was a finger
+	lastCursor image.Point
 }
 
 // save keeps the walk for next time; a failed save is reported but never stops the game.
@@ -69,6 +77,7 @@ var hint = []string{
 	"space  wander",
 	"T  time    N  weather   M  sound",
 	"H  info    F  fullscreen",
+	"click  walk there   hold  steer   C  mouse",
 }
 
 var (
@@ -149,6 +158,11 @@ func (a *app) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
 		ebiten.SetFullscreen(!ebiten.IsFullscreen())
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyC) {
+		a.mouse = !a.mouse
+		a.toast, a.toastT = map[bool]string{true: "mouse on", false: "mouse off"}[a.mouse], 2*60
+	}
+	a.pointer(&in)
 	t0 := time.Now()
 	a.g.Update(in)
 	a.upd = time.Since(t0)
@@ -162,6 +176,40 @@ func (a *app) Update() error {
 		a.synth.Step(st)
 	}
 	return nil
+}
+
+// pointer reads the mouse, or the first touch, in frame pixels; outside the frame or with mouse play off it is absent.
+func (a *app) pointer(in *game.Input) {
+	if a.toastT > 0 {
+		a.toastT--
+	}
+	mode := ebiten.CursorModeVisible
+	defer func() {
+		if ebiten.CursorMode() != mode {
+			ebiten.SetCursorMode(mode)
+		}
+	}()
+	if !a.mouse || a.fitK == 0 {
+		return
+	}
+	x, y := ebiten.CursorPosition()
+	down := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	moved := image.Pt(x, y) != a.lastCursor
+	a.lastCursor = image.Pt(x, y)
+	if ids := ebiten.AppendTouchIDs(nil); len(ids) > 0 {
+		x, y = ebiten.TouchPosition(ids[0])
+		down, a.touch = true, true
+	} else if a.touch && !moved {
+		return // a finger lifted: no hover, and no cursor left behind where it was
+	} else {
+		a.touch = false
+	}
+	px, py := (x-a.fit.X)/a.fitK, (y-a.fit.Y)/a.fitK
+	if x < a.fit.X || y < a.fit.Y || px >= a.fitSize.X || py >= a.fitSize.Y {
+		return // over the letterbox
+	}
+	mode = ebiten.CursorModeHidden // the game draws its own pixel cursor
+	in.Pointer, in.PX, in.PY, in.Down = true, px, py, down
 }
 
 var letterbox = color.RGBA{0x2e, 0x26, 0x32, 0xff}
@@ -193,7 +241,9 @@ func (a *app) Draw(screen *ebiten.Image) {
 	case a.frames < hintFrames:
 		card(img, hint, 6, false, min(1, float32(hintFrames-a.frames)/120))
 	}
-	if pr := a.g.Prompt(); pr != "" {
+	if a.toastT > 0 {
+		card(img, []string{a.toast}, 8, true, min(1, float32(a.toastT)/30))
+	} else if pr := a.g.Prompt(); pr != "" {
 		alpha := float32(1)
 		if a.g.Wandering {
 			alpha = 0.55 // still says what E would do here, without shouting at someone just watching
@@ -211,6 +261,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(float64(k), float64(k))
 	op.GeoM.Translate(float64((sw-iw*k)/2), float64((sh-ih*k)/2))
+	a.fit, a.fitK, a.fitSize = image.Pt((sw-iw*k)/2, (sh-ih*k)/2), k, image.Pt(iw, ih)
 	a.cur.DrawImage(img, op)
 	screen.DrawImage(a.cur, nil)
 	if a.fade > 0 {
@@ -280,7 +331,7 @@ func main() {
 		fmt.Printf("prowalk seed %d\n", *seed)
 	}
 
-	a := &app{g: g, r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot, savePath: savePath}
+	a := &app{g: g, r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot, savePath: savePath, mouse: true}
 	a.synth = sound.New(*seed)
 	pl, err := audio.NewContext(sound.Rate).NewPlayerF32(a.synth)
 	if err != nil {

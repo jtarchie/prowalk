@@ -17,6 +17,9 @@ type Input struct {
 	CycleTime    bool
 	NextWeather  bool
 	Sit          bool
+	Pointer      bool // the mouse or a touch is over the frame, and mouse play is on
+	PX, PY       int  // where, in frame pixels
+	Down         bool // the button (or a finger) is down
 }
 
 const idleToWander = 45 * 60 // long enough for shy animals to come close before the walker sets off
@@ -74,6 +77,16 @@ type Game struct {
 	prom       float64        // smoothed prominence
 	viewWant   int            // ticks the view has wanted to switch
 	viewHold   int            // ticks since the last switch
+	ptr        pointer
+	view       view // what the last frame drew, for turning a click into a place or a thing
+}
+
+// view is the last frame's ground rows per pixel and its clickable sprites.
+type view struct {
+	rows   []int32
+	w, h   int
+	ox, oy int
+	hits   []hit
 }
 
 func New(seed uint64) *Game {
@@ -89,6 +102,7 @@ func New(seed uint64) *Game {
 func (g *Game) Update(in Input) {
 	g.Tick++
 	g.Steps = g.Steps[:0]
+	g.usePointer(&in)
 	if in.CycleTime {
 		g.Sky.Speed = map[float64]float64{1: 20, 20: 100, 100: 1}[g.Sky.Speed]
 	}
@@ -211,6 +225,9 @@ func (g *Game) Region() string {
 
 // Prompt is the hint for what E would do right here, or "" when nothing.
 func (g *Game) Prompt() string {
+	if pr := g.pointerPrompt(); pr != "" {
+		return pr
+	}
 	if g.Player.Sitting || g.Player.Rowing {
 		return ""
 	}

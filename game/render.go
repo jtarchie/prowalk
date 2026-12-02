@@ -62,6 +62,8 @@ type drawable struct {
 	walker bool
 	sway   float64 // tip displacement in px at the sprite's top
 	phase  float64
+	thing  world.Thing // what a click on it acts on
+	acts   bool
 }
 
 // swayAmp is how much each kind bends: grasses whip, trunks barely move.
@@ -143,6 +145,9 @@ func (g *Game) Draw(r *Renderer) {
 				if lit {
 					e.s = g.light(th, e, &lights)
 				}
+				if _, ok := actionable(th); ok {
+					e.thing, e.acts = th, true
+				}
 				if a := swayAmp(th.Kind); a > 0 {
 					// gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison
 					gust := 0.6 + 0.8*art.Noise(g.World.Seed+57, (float64(th.WX)-g.Sky.WindX*4)/140, float64(th.WY)/140)
@@ -171,7 +176,10 @@ func (g *Game) Draw(r *Renderer) {
 			oar = []int{-1, 1}[int(b.strokes*2)%2]
 		}
 		bob := int(math.Round(math.Sin(float64(g.Tick)*0.05+b.X*0.1) * 0.7))
-		ds = append(ds, drawable{s: art.Rowboat(oar), x: int(math.Round(b.X)) - ox, y: ground(b.X, b.Y) + bob, row: int(math.Floor(b.Y)), flip: b.FacingLeft})
+		bt := b.home
+		bt.WX, bt.WY = int(b.X), int(b.Y) // beached where we left it
+		ds = append(ds, drawable{s: art.Rowboat(oar), x: int(math.Round(b.X)) - ox, y: ground(b.X, b.Y) + bob, row: int(math.Floor(b.Y)), flip: b.FacingLeft,
+			thing: bt, acts: !p.Rowing})
 		if p.Rowing {
 			lift = 1 - bob // drawn before the boat so the near gunwale hides the legs; rides the same swell
 		}
@@ -185,6 +193,12 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
+	g.view = view{rows: d.Row, w: W, h: H, ox: ox, oy: oy, hits: g.view.hits[:0]}
+	for _, e := range ds {
+		if e.acts || e.walker {
+			g.view.hits = append(g.view.hits, hit{e: e, thing: e.thing, walker: e.walker})
+		}
+	}
 
 	for _, e := range ds {
 		if e.shadow {
@@ -219,6 +233,7 @@ func (g *Game) Draw(r *Renderer) {
 		g.windows(img, lights[1:])
 	}
 	g.fireflies(img, ox, oy)
+	g.drawPointer(img, ox, oy)
 }
 
 func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
