@@ -83,7 +83,7 @@ func clampByte(v float64) uint8 {
 // grade applies time of day, rain gloom, fog and the walker's lantern to the finished frame.
 func (g *Game) grade(img *image.RGBA, d *art.Depth, lx, ly, wrow int) {
 	r, gg, b, night := g.Sky.Light()
-	rain, fog := g.Sky.Now.Rain, g.Sky.Now.Fog
+	rain, fog := g.Sky.Now.Rain-g.snowing()*0.6, g.Sky.Now.Fog // snow dims the day less than rain
 	dark := 1 - 0.32*rain - 0.08*g.Sky.Now.Cloud
 	r, gg, b = r*dark, gg*dark, b*dark
 	fr, fg, fb := 240*r, 236*gg, 226*b // warm white, brighter than any ground so fog reads as fog
@@ -141,8 +141,8 @@ func (g *Game) gradeRow(p []uint8, rows []int32, y, W, lx, ly, wrow int, r, gg, 
 // fireflies are world-anchored per cell so they hover over real places, and glow additively after grading.
 func (g *Game) fireflies(img *image.RGBA, ox, oy int) {
 	_, _, _, night := g.Sky.Light()
-	if night < 0.3 || g.Sky.Now.Rain > 0.3 {
-		return
+	if night < 0.3 || g.Sky.Now.Rain > 0.3 || g.cold > 0.5 {
+		return // no fireflies in the snow
 	}
 	const cell = 36
 	t := float64(g.Tick) / 60

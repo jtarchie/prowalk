@@ -8,18 +8,18 @@ import (
 )
 
 // Theme strengths overlap freely, so regions blend instead of having borders.
-type Theme struct{ Gold, Wood, Autumn float64 }
+type Theme struct{ Gold, Wood, Autumn, Cold float64 }
 
 type World struct {
 	Seed  uint64
-	nodes map[[2]int32][5]float64
+	nodes map[[2]int32][6]float64
 	lms   map[[2]int32]Landmark
 	edges map[[4]int32][]Seg
 	docks map[[2]int32]dockPair
 }
 
 func New(seed uint64) *World {
-	return &World{Seed: seed, nodes: map[[2]int32][5]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}}
+	return &World{Seed: seed, nodes: map[[2]int32][6]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}}
 }
 
 const (
@@ -32,7 +32,7 @@ const (
 
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
-func (w *World) node(gx, gy int) [5]float64 {
+func (w *World) node(gx, gy int) [6]float64 {
 	k := [2]int32{int32(gx), int32(gy)}
 	if v, ok := w.nodes[k]; ok {
 		return v
@@ -54,7 +54,8 @@ func (w *World) node(gx, gy int) [5]float64 {
 	gold := clamp01((art.FBM(s+20, fx/1500, fy/1200, 2) - 0.45) / 0.12)
 	wood := clamp01((art.FBM(s+21, fx/1300, fy/1100, 2) - 0.47) / 0.12)
 	autumn := clamp01((art.FBM(s+22, fx/1700, fy/1400, 2) - 0.55) / 0.1)
-	v := [5]float64{h, m, gold, wood, autumn}
+	cold := clamp01((art.FBM(s+23, fx/1600, fy/1300, 2) - 0.65) / 0.08)
+	v := [6]float64{h, m, gold, wood, autumn, cold}
 	w.nodes[k] = v
 	return v
 }
@@ -74,7 +75,7 @@ func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
 		return top + (bot-top)*ty
 	}
 	h, m := lerp(0), lerp(1)
-	th := Theme{lerp(2), lerp(3), lerp(4)}
+	th := Theme{lerp(2), lerp(3), lerp(4), lerp(5)}
 	s := art.Sample{H: h, WaterH: SeaLevel, Lush: clamp01((m-0.35)*2.5 + th.Wood*0.15), Gold: th.Gold, Kind: art.KGrass}
 	ix, iy := int(math.Floor(fx)), int(math.Floor(fy))
 	switch {
@@ -84,6 +85,19 @@ func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
 		s.Kind = art.KRock
 	case m > 0.56:
 		s.Kind = art.KMeadow
+	}
+	if h < SeaLevel {
+		// the heart of a cold region freezes its still water; a ragged threshold gives an uneven ice edge
+		if th.Cold+(art.Noise(w.Seed+25, fx/30, fy/30)-0.5)*0.2 > 0.7 {
+			s.H, s.Kind = SeaLevel, art.KIce
+		}
+		return s, th
+	}
+	// the snowline drops from the highest peaks to ordinary hilltops as the cold deepens
+	line := 95 - 75*th.Cold + (art.Noise(w.Seed+24, fx/50, fy/50)-0.5)*14
+	s.Snow = clamp01((h-line)/6 + 0.5)
+	if s.Snow > art.Bayer(ix, iy) && s.Kind != art.KSand {
+		s.Kind = art.KSnow
 	}
 	return s, th
 }

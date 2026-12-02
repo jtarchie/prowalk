@@ -114,7 +114,19 @@ func (g *Game) updateDog() {
 	case g.World.Depth(d.X, ny) < world.WadeDepth:
 		nx = d.X
 	default:
+		// water in the way: after a couple of seconds a dog simply finds its own way round
+		if d.stuck++; d.stuck > 120 {
+			if d.homeward {
+				g.dog = nil
+				return
+			}
+			d.X, d.Y, d.stuck = p.X-p.Facing*20, p.Y+4, 0
+		}
 		return
+	}
+	d.stuck = 0
+	if math.Floor((d.dist+v)/5) != math.Floor(d.dist/5) {
+		g.stamp(nx, ny+float64(int(d.dist/5)%2), 1) // paw prints, a little line beside your boots
 	}
 	d.dist += v
 	d.X, d.Y, d.moving = nx, ny, true

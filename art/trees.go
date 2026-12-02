@@ -1,6 +1,7 @@
 package art
 
 import (
+	"image"
 	"math"
 	"math/rand/v2"
 	"sort"
@@ -248,4 +249,25 @@ func Conifer(seed uint64, snowy bool) *Sprite {
 	}
 	s.ShadowRX, s.ShadowRY, s.ShadowOX = 10, 4, 4
 	return s
+}
+
+// SnowCap lays snow on every upward-facing edge of a sprite, a pixel or three deep, so any tree or stone can stand in a drift.
+func SnowCap(s *Sprite) *Sprite {
+	b := s.Img.Bounds()
+	out := &Sprite{Img: image.NewRGBA(b), AX: s.AX, AY: s.AY, ShadowRX: s.ShadowRX, ShadowRY: s.ShadowRY, ShadowOX: s.ShadowOX}
+	copy(out.Img.Pix, s.Img.Pix)
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			if s.Img.RGBAAt(x, y).A == 0 {
+				continue
+			}
+			for d := 1; d <= 3; d++ {
+				if (y-d < 0 || s.Img.RGBAAt(x, y-d).A == 0) && (d == 1 || Bayer(x, y) > 0.4) {
+					out.Img.SetRGBA(x, y, Snow.Pick(0.95-float64(d)*0.15, x, y, 0.08))
+					break
+				}
+			}
+		}
+	}
+	return out
 }

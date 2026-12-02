@@ -42,6 +42,7 @@ type Thing struct {
 	Flip   bool
 	Shadow bool
 	Autumn bool
+	Snowy  bool // stands in snow, so it wears a cap
 }
 
 const CellW, CellH = 14, 12
@@ -71,6 +72,20 @@ func (w *World) Cell(cx, cy int) Thing {
 	case depth > 5 && r < 0.016:
 		t.Kind, t.Shadow, t.Flip = Duck, false, h%2 == 0
 	case depth > 0:
+	case sm.Kind == art.KSnow:
+		// under snow only evergreens, the odd stone and hardy animals show
+		t.Snowy = true
+		switch {
+		case g > grove && r < 0.42:
+			t.Kind = Conifer
+		case r < 0.012:
+			t.Kind = Boulder
+		case r < 0.0135:
+			t.Kind, t.Flip = Fox, h%2 == 0
+		case r < 0.015:
+			t.Kind, t.Flip = Deer, h%2 == 0
+		}
+	case sm.Kind == art.KIce:
 	case sm.Kind == art.KSand:
 		if r < 0.01 {
 			t.Kind = Boulder
@@ -113,6 +128,14 @@ func (t Thing) Frames() []string {
 
 // Sprite builds the art for one frame; callers cache it because growing a tree is not free.
 func (t Thing) Sprite(frame string) *art.Sprite {
+	s := t.sprite(frame)
+	if t.Snowy && s != nil && t.Kind != Deer && t.Kind != Fox && t.Kind != Rabbit && t.Kind != Duck && t.Kind != Dog {
+		return art.SnowCap(s)
+	}
+	return s
+}
+
+func (t Thing) sprite(frame string) *art.Sprite {
 	leaves := art.Leaf
 	if t.Autumn {
 		leaves = art.Autumn

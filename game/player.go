@@ -17,8 +17,13 @@ func Pace(grade float64) float64 {
 	return 1 - 0.65*math.Min(1, grade/0.9)
 }
 
-func groundPace(k art.Kind) float64 {
-	switch k {
+func groundPace(s art.Sample) float64 {
+	switch s.Kind {
+	case art.KSnow:
+		if s.H > 60 {
+			return 0.7 // deep snow up high
+		}
+		return 0.8
 	case art.KSand:
 		return 0.85
 	case art.KMeadow:
@@ -39,6 +44,7 @@ type Player struct {
 	Sitting bool
 	Lift    int // pixels raised while sitting on a bench
 	Rowing  bool
+	ux, uy  float64 // last walking direction, for gliding on ice
 }
 
 // View is which way the walker's sprite faces; Side is mirrored by Facing.
@@ -73,30 +79,43 @@ func (p *Player) face(ux, uy float64) {
 func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	l := math.Hypot(dx, dy)
 	p.Wading = w.Depth(p.X, p.Y) > 0
+	s, _ := w.AtF(p.X, p.Y)
+	ice := s.Kind == art.KIce
+	ease := 0.08
+	if ice {
+		ease = 0.015 // ice: slow to get going, slower to stop
+	}
+	gliding := false
 	if l < 0.01 {
 		p.Moving = false
-		p.pace += (0 - p.pace) * 0.2
-		return
+		if !ice || p.pace < 0.08 || (p.ux == 0 && p.uy == 0) {
+			p.pace += (0 - p.pace) * 0.2
+			return
+		}
+		dx, dy, l, gliding = p.ux, p.uy, 1, true // glide on in the last direction
+		p.pace += (0 - p.pace) * ease
 	}
 	ux, uy := dx/l, dy/l
 	p.face(ux, uy) // face the intended way even when the shore blocks the step
 	here := w.Surface(p.X, p.Y)
 	p.Climb = (w.Surface(p.X+ux*4, p.Y+uy*4) - here) / 4
 	target := Pace(p.Climb)
-	s, _ := w.AtF(p.X, p.Y)
 	switch {
 	case p.Wading:
 		target *= 0.5
 	case w.PathDist(p.X, p.Y) < w.PathWidth(p.X, p.Y)+1:
 		target *= 1.1 // trails are a little quicker underfoot
 	default:
-		target *= groundPace(s.Kind)
+		target *= groundPace(s)
 	}
 	if run {
 		target *= 2
 	}
 	// ease toward the target so pace changes feel like breathing, not gear shifts
-	p.pace += (target - p.pace) * 0.08
+	if !gliding {
+		p.pace += (target - p.pace) * ease
+	}
+	p.ux, p.uy = ux, uy
 	v := baseSpeed * p.pace
 	nx, ny := p.X+ux*v, p.Y+uy*v
 	// a step that leaves the water shallower is always allowed, so a shelf right at the wading limit can't trap the walker
@@ -121,9 +140,11 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 		p.Moving = false
 		return
 	}
-	p.dist += math.Hypot(nx-p.X, ny-p.Y)
+	if !gliding { // gliding: feet still, no steps
+		p.dist += math.Hypot(nx-p.X, ny-p.Y)
+	}
 	p.X, p.Y = nx, ny
-	p.Moving = true
+	p.Moving = !gliding
 }
 
 // Frame picks the walker sprite frame from the view and walk cycle.

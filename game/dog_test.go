@@ -89,6 +89,7 @@ func TestDogVisit(t *testing.T) {
 		g.Update(Input{DX: 1, DY: 0.3})
 	}
 	if g.dog != nil {
-		t.Error("dog never went home")
+		s, _ := g.World.AtF(g.Player.X, g.Player.Y)
+		t.Errorf("dog never went home: walker %.0f,%.0f kind %d moving %v wading %v rowing %v sitting %v, dog %.0f,%.0f homeward %v t %d", g.Player.X, g.Player.Y, s.Kind, g.Player.Moving, g.Player.Wading, g.Player.Rowing, g.Player.Sitting, g.dog.X, g.dog.Y, g.dog.homeward, g.dog.t)
 	}
 }

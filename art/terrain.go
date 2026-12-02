@@ -15,6 +15,7 @@ const (
 	KWater
 	KRock
 	KSnow
+	KIce // frozen pond: walkable, flat at the water line
 )
 
 // Sample is one world pixel: ground height, surface material, and water surface height (water if WaterH > H).
@@ -23,6 +24,7 @@ type Sample struct {
 	Kind      Kind
 	Lush      float64 // 0 dry … 1 lush, shifts grass along its ramp
 	Gold      float64 // 0 green … 1 golden late-summer grass
+	Snow      float64 // 0 bare … 1 deep snow
 }
 
 const Squash = 0.75 // world depth → screen rows (¾ view)
@@ -82,8 +84,14 @@ func Terrain(dst *image.RGBA, world func(wx, wy int) Sample, ox, oy int, t float
 // BankColor shades the exposed earth of a steep face; f is the row within a face span rows tall.
 func BankColor(k Kind, wx, f, span int) color.RGBA {
 	r := Dirt
-	if k == KRock || k == KSnow {
+	switch k {
+	case KRock:
 		r = Stone
+	case KSnow:
+		r = Snow // drifted banks, not bare rock
+	}
+	if k == KSnow {
+		return r.Pick(0.72-float64(f)/float64(span)*0.3, wx, f, 0.15) // drifts are smooth, no strata
 	}
 	// soft layered earth: wandering strata, no per-column hatching
 	v := 0.62 - float64(f)/float64(span)*0.22 + (Noise(24, float64(wx)/6, float64(f)/2.5)-0.5)*0.16
@@ -106,7 +114,14 @@ func LandColor(s Sample, wx, wy int, dx, dy float64) color.RGBA {
 	case KRock:
 		return Stone.Pick(0.55+lit*0.7+(Noise(14, float64(wx)/6, float64(wy)/5)-0.5)*0.25, wx, wy, 0.4)
 	case KSnow:
-		return Snow.Pick(0.75+lit*0.5, wx, wy, 0.3)
+		// broad slope light plus slow drifts; plum in shade, cream where the sun lands
+		return Snow.Pick(0.66+lit*1.6+(Noise(31, float64(wx)/7, float64(wy)/7)-0.5)*0.12, wx, wy, 0.18)
+	case KIce:
+		v := 0.6 + (Noise(32, float64(wx)/14, float64(wy)/3)-0.5)*0.3
+		if Hash(33, floorDiv(wx, 9), wy)%41 == 0 {
+			v += 0.25 // a pale crack line in the ice
+		}
+		return Ice.Pick(v, wx, wy, 0.1)
 	}
 	v := 0.38 + s.Lush*0.22 + lit + wob
 	if s.Kind == KMeadow {

@@ -48,6 +48,8 @@ type Game struct {
 	boat       *Boat
 	rowDir     float64
 	boatCool   int
+	prints     []footprint
+	cold       float64 // how cold it is where the walker stands
 	water      float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
@@ -119,11 +121,17 @@ func (g *Game) Update(in Input) {
 		before := g.Player.dist
 		g.Player.Step(g.World, dx, dy, run)
 		g.footstep(before)
+		g.walkerPrints(before)
 	}
 	if g.Player.Moving {
 		g.still = 0
 	} else {
 		g.still++
+	}
+	if g.Tick%15 == 0 {
+		_, th := g.World.AtF(g.Player.X, g.Player.Y)
+		g.cold = th.Cold
+		g.prunePrints(0)
 	}
 	g.updateView()
 	g.Chunks.Evict()
@@ -157,7 +165,7 @@ func (g *Game) Region() string {
 	for _, c := range []struct {
 		n string
 		v float64
-	}{{"golden hills", th.Gold}, {"woodland", th.Wood}, {"autumn woods", th.Autumn}} {
+	}{{"golden hills", th.Gold}, {"woodland", th.Wood}, {"autumn woods", th.Autumn}, {"snowy uplands", th.Cold}} {
 		if c.v > best {
 			name, best = c.n, c.v
 		}

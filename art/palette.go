@@ -12,6 +12,7 @@ var (
 	Stone     = ramp("4a4458", "63607a", "84828e", "a8a6ac", "ccc8c2", "e8e2d4")
 	Sand      = ramp("8e7068", "b4947c", "d4b68e", "ead4a8", "f8ecca")
 	Water     = ramp("3e4a78", "48628e", "5a80a8", "70a0c0", "92c0d0", "c2e0de", "f2f6ea")
-	Snow      = ramp("7a7896", "a2a6c0", "c8d0e0", "e6ecf2", "fafbfc")
+	Snow      = ramp("7a6a8e", "a89cb8", "ccc4d4", "e6e0e2", "f6f0ea", "fffaf0")
+	Ice       = ramp("6e7894", "8e9cb4", "b2bed0", "d2dce2", "eef2ee")
 	Petals    = [][2]string{{"c8566a", "f49a94"}, {"d8a03a", "f8de7a"}, {"a49ab8", "f4f0f4"}, {"8a5ab0", "c4a0e6"}, {"c86a94", "f6b8cc"}}
 )

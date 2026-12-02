@@ -12,6 +12,7 @@ const Rate = 44100
 // Params is the state of the world as the ear cares about it; all values 0..1.
 type Params struct {
 	Wind, Rain, Night, Water float64
+	Snow                     float64 // falling snow: hushes everything a little
 }
 
 // Ground is what a footstep lands on.
@@ -23,6 +24,7 @@ const (
 	Sand
 	Splash
 	Oar
+	Crunch // a boot in snow
 )
 
 type voiceKind uint8
@@ -108,7 +110,7 @@ func (s *Synth) Read(buf []byte) (int, error) {
 	s.mu.Lock()
 	want, muted := s.want, s.Muted
 	for _, g := range s.queued {
-		dur := map[Ground]float64{Grass: 0.07, Path: 0.09, Sand: 0.08, Splash: 0.22, Oar: 0.45}[g]
+		dur := map[Ground]float64{Grass: 0.07, Path: 0.09, Sand: 0.08, Splash: 0.22, Oar: 0.45, Crunch: 0.13}[g]
 		s.voices = append(s.voices, voice{kind: vStep, ground: g, dur: dur, amp: 0.5 + 0.3*s.rand(), pan: 0.5})
 	}
 	s.queued = s.queued[:0]
@@ -123,6 +125,7 @@ func (s *Synth) Read(buf []byte) (int, error) {
 		s.cur.Rain += (want.Rain - s.cur.Rain) * k
 		s.cur.Night += (want.Night - s.cur.Night) * k
 		s.cur.Water += (want.Water - s.cur.Water) * k
+		s.cur.Snow += (want.Snow - s.cur.Snow) * k
 		l, r := s.sample()
 		s.t += dt
 		if muted {
@@ -172,7 +175,7 @@ func (s *Synth) sample() (float64, float64) {
 	}
 
 	// birds sing by day when it's dry
-	if c.Night < 0.4 && c.Rain < 0.3 && s.rand() < (1-c.Night)/(Rate*2.5) {
+	if c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && s.rand() < (1-c.Night)/(Rate*2.5) {
 		s.voices = append(s.voices, s.bird())
 	}
 
@@ -213,6 +216,13 @@ func (s *Synth) sample() (float64, float64) {
 				case Splash:
 					v.lp += (n - v.lp) * (0.4 - 0.35*e)
 					x = v.lp * 0.4
+				case Crunch:
+					// packed snow: soft body with a crackle of tiny grains
+					v.lp += (n - v.lp) * 0.25
+					if s.rand() < 0.15 {
+						v.lp += s.noise() * 0.8
+					}
+					x = v.lp * 0.4
 				case Oar:
 					// a slow dip and pull: soft, low water swelling then fading
 					v.lp += (n - v.lp) * (0.08 + 0.1*math.Sin(math.Pi*e))
@@ -249,5 +259,6 @@ func (s *Synth) sample() (float64, float64) {
 		live = append(live, v)
 	}
 	s.voices = live
-	return l * 0.8, r * 0.8
+	hush := 0.8 * (1 - 0.3*c.Snow)
+	return l * hush, r * hush
 }

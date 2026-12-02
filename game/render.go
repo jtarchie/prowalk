@@ -113,6 +113,7 @@ func (g *Game) Draw(r *Renderer) {
 		})
 	}
 	wg.Wait()
+	g.drawPrints(img, d, ox, oy)
 
 	wind := g.Sky.Wind()
 	var ds []drawable
@@ -183,7 +184,11 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
-	g.rain(img)
+	if sn := g.snowing(); sn > 0.01 {
+		g.snowfall(img, sn)
+	} else {
+		g.rain(img)
+	}
 	g.grade(img, d, wk.x, wk.y-8, wk.row)
 	g.fireflies(img, ox, oy)
 }

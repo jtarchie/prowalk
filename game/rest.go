@@ -113,6 +113,10 @@ func (g *Game) footstep(before float64) {
 		gr = sound.Path
 	case s.Kind == art.KSand:
 		gr = sound.Sand
+	case s.Kind == art.KSnow:
+		gr = sound.Crunch
+	case s.Kind == art.KIce:
+		gr = sound.Path
 	}
 	g.Steps = append(g.Steps, gr)
 }
@@ -132,7 +136,8 @@ func (g *Game) Audio() sound.Params {
 		}
 		g.water = float64(n) / 24
 	}
-	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain, Night: night, Water: g.water}
+	sn := g.snowing()
+	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain - sn, Night: night, Water: g.water, Snow: sn}
 }
 
 // updateView widens the view on hilltops and while resting. A zoom is a big change on screen, so it needs a

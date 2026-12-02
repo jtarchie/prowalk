@@ -157,6 +157,8 @@ func bake(w *world.World, cx, cy int) *chunk {
 					fx, fy := float64(x0+x), float64(y0+y)
 					d, pw := world.SegDist(segs, fx, fy), w.PathWidth(fx, fy)
 					switch {
+					case d < pw && s.Kind == art.KSnow:
+						ch.col[i] = art.Snow.Pick(0.42+d/pw*0.15, x0+x, y0+y, 0.2) // trampled snow, not bare earth
 					case d < pw:
 						ch.col[i] = art.PathColor(thm[i].Gold, thm[i].Wood, x0+x, y0+y, dx, dy, d/pw)
 					case d < pw+1.3:
@@ -192,6 +194,11 @@ func bake(w *world.World, cx, cy int) *chunk {
 			if t.Kind != world.None && t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
 				ch.things = append(ch.things, t)
 			}
+		}
+	}
+	for i, t := range ch.things {
+		if t.Kind != world.Dock && t.Kind != world.Boat && w.Sample(t.WX, t.WY).Kind == art.KSnow {
+			ch.things[i].Snowy = true // landmarks in the snow get capped too
 		}
 	}
 	ch.sprites = make([]*art.Sprite, len(ch.things))
