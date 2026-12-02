@@ -94,45 +94,73 @@ func TestDogVisit(t *testing.T) {
 	}
 }
 
-// TestDogNoFlicker: walking in each of 8 directions, the dog turns only where the path does, never back and forth.
-func TestDogNoFlicker(t *testing.T) {
-	type look struct {
-		f    string
-		left bool
+// dryRun finds a start where a straight 20 s walk along (dx,dy) stays on dry, gentle ground.
+func dryRun(g *Game, dx, dy float64) (float64, float64, bool) {
+	for y := -6000.0; y < 6000; y += 97 {
+		for x := -6000.0; x < 6000; x += 89 {
+			ok := true
+			for d := -40.0; d < 20*60*baseSpeed*1.2 && ok; d += 6 {
+				px, py := x+dx*d, y+dy*d
+				ok = g.World.Depth(px, py) < -0.5 && math.Abs(g.World.Surface(px+dx*6, py+dy*6)-g.World.Surface(px, py)) < 3.5
+			}
+			if ok {
+				return x, y, true
+			}
+		}
 	}
+	return 0, 0, false
+}
+
+// TestDogNoFlicker: on open ground the dog settles behind the walker and holds one view for the whole walk.
+func TestDogNoFlicker(t *testing.T) {
 	for s := range 8 {
 		a := float64(s) * math.Pi / 4
 		dx, dy := math.Sin(a), math.Cos(a)
-		g := dogGame(t)
-		g.Update(Input{Sit: true})
-		for range 3 * 60 {
+		g := New(7)
+		g.Wandering = false
+		x, y, ok := dryRun(g, dx, dy)
+		if !ok {
+			t.Fatalf("heading %d: no dry run found", s)
+		}
+		g.Player.X, g.Player.Y = x, y
+		g.adopt(world.Thing{Kind: world.Dog, WX: int(x - dx*20), WY: int(y - dy*20), Var: 5})
+		for range 60 {
 			g.Update(Input{DX: dx, DY: dy})
 		}
-		view := func() look {
-			if g.dog.Swimming {
-				return look{"swim", g.dog.left}
-			}
-			if g.dog.moving {
-				return look{sectorViews[g.dog.sector].v.String(), g.dog.left}
-			}
-			_, l := g.dog.Frame(g.Tick, &g.Player)
-			return look{"rest", l}
-		}
-		cur, prev, since, turns, backs := view(), look{}, 0, 0, 0
-		for range 30 * 60 {
+		turns, sec, left := 0, g.dog.sector, g.dog.left
+		for range 20 * 60 {
 			g.Update(Input{DX: dx, DY: dy})
-			since++
-			if v := view(); v != cur {
+			if g.dog.sector != sec || g.dog.left != left {
 				turns++
-				if v == prev && since < 30 {
-					backs++
-				}
-				prev, cur, since = cur, v, 0
+				sec, left = g.dog.sector, g.dog.left
 			}
 		}
-		if backs > 1 || turns > 20 { // before the fix: ~250 turns, nearly all straight back
-			t.Errorf("heading %d: dog turned %d times, %d straight back", s, turns, backs)
+		if turns > 0 || g.dog.sector != s {
+			t.Errorf("heading %d: dog turned %d times, ended facing sector %d", s, turns, g.dog.sector) // before the fix: ~250
 		}
+	}
+}
+
+// TestLostDogRunsIn: a dog left far behind reappears out of view and runs in, never jumping once it is back.
+func TestLostDogRunsIn(t *testing.T) {
+	g := New(7)
+	g.Wandering = false
+	x, y, _ := dryRun(g, 1, 0)
+	g.Player.X, g.Player.Y = x, y
+	g.adopt(world.Thing{Kind: world.Dog, WX: int(x - 600), WY: int(y), Var: 5})
+	g.Update(Input{DX: 1})
+	if gap := math.Hypot(g.dog.X-g.Player.X, g.dog.Y-g.Player.Y); gap < 380 {
+		t.Fatalf("lost dog reappeared %.0f px away, inside the wide view", gap)
+	}
+	for range 10 * 60 {
+		px, py := g.dog.X, g.dog.Y
+		g.Update(Input{DX: 1})
+		if j := math.Hypot(g.dog.X-px, g.dog.Y-py); j > 2.6*1.25+0.1 { // top trot, downhill
+			t.Fatalf("dog jumped %.0f px", j)
+		}
+	}
+	if gap := math.Hypot(g.dog.X-g.Player.X, g.dog.Y-g.Player.Y); gap > 40 {
+		t.Errorf("dog still %.0f px behind after 10 s", gap)
 	}
 }
 

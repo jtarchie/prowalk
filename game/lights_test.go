@@ -8,36 +8,52 @@ import (
 	"prowalk/world"
 )
 
-// TestLitLandmarks: at night a shrine's torches, bench lanterns and dock lanterns add pools of light.
+// TestLitLandmarks: at night, with the walker's own lantern well away, each lit landmark is brighter than open ground beside it.
 func TestLitLandmarks(t *testing.T) {
 	g := New(7)
 	g.Wandering = false
 	g.Sky.Day = 0.95 // late night
 	r := NewRenderer(480, 270)
-	for _, k := range []world.LKind{world.LShrine, world.LBench} {
-		var l world.Landmark
-		for cy := -12; cy <= 12 && l.Kind != k; cy++ {
-			for cx := -12; cx <= 12; cx++ {
-				if l = g.World.Landmark(cx, cy); l.Kind == k {
-					break
+	type spot struct {
+		name string
+		x, y float64 // the light's world position
+	}
+	var spots []spot
+	for _, k := range []world.LKind{world.LShrine, world.LBench, world.LTower} {
+		found := false
+		for cy := -12; cy <= 12 && !found; cy++ {
+			for cx := -12; cx <= 12 && !found; cx++ {
+				if l := g.World.Landmark(cx, cy); l.Kind == k {
+					spots = append(spots, spot{[]string{"", "", "", "tower", "bench", "shrine"}[k], l.X, l.Y})
+					found = true
 				}
 			}
 		}
-		if l.Kind != k {
-			t.Fatalf("no landmark %d near the origin", k)
+	}
+	for cy := -6; cy <= 6 && len(spots) < 4; cy++ {
+		for cx := -6; cx <= 6; cx++ {
+			if dk, _, ok := g.World.Dock(cx, cy); ok {
+				x, y, _, _ := dockShore(dk)
+				spots = append(spots, spot{"dock", x, y})
+				break
+			}
 		}
-		g.Player.X, g.Player.Y = l.X-30, l.Y+40
-		g.camX, g.camY, g.camZ = g.Player.X, g.Player.Y, g.World.Surface(g.Player.X, g.Player.Y)
-		g.Update(Input{})
+	}
+	for _, s := range spots {
+		g.Player.X, g.Player.Y = s.x+170, s.y+90 // the walker's lantern reaches 80 px: keep well clear
+		g.camX, g.camY, g.camZ = s.x, s.y, g.World.Surface(s.x, s.y)
 		g.Draw(r)
-		// the landmark itself sits outside the walker's lantern, so light there comes from its own lamps
-		x, y := 240+int(l.X-g.camX), 135+int(l.Y-g.camY)*3/4
-		c := r.Img.RGBAAt(x-14, y-8)
-		if c.R < 60 {
-			t.Errorf("landmark %d is dark beside its lights: %v", k, c)
+		g.Draw(r)
+		lx, ly := 240, 135-6
+		if s.name == "tower" {
+			lx, ly = 240-3, 135-towerWin+2 // its light is a high window, not a pool at its foot
+		}
+		lum := func(x, y int) int { c := r.Img.RGBAAt(x, y); return int(c.R) + int(c.G) }
+		if near, far := lum(lx, ly), lum(lx-60, ly+40); near <= far+20 {
+			t.Errorf("%s: no pool of light (%d at the landmark vs %d nearby)", s.name, near, far)
 		}
 		if dir := os.Getenv("SHOT"); dir != "" {
-			f, _ := os.Create(dir + "/lit-" + []string{"", "", "", "", "bench", "shrine"}[k] + ".png")
+			f, _ := os.Create(dir + "/lit-" + s.name + ".png")
 			png.Encode(f, r.Img)
 			f.Close()
 		}

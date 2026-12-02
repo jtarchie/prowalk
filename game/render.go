@@ -29,6 +29,7 @@ type spriteKey struct {
 	kind   world.Kind
 	v      uint64
 	autumn bool
+	snowy  bool
 	frame  string
 }
 
@@ -37,7 +38,7 @@ type spriteCache struct{ m map[spriteKey]*art.Sprite }
 func newSpriteCache() *spriteCache { return &spriteCache{m: map[spriteKey]*art.Sprite{}} }
 
 func (c *spriteCache) get(t world.Thing, frame string) *art.Sprite {
-	k := spriteKey{t.Kind, t.Var, t.Autumn, frame}
+	k := spriteKey{t.Kind, t.Var, t.Autumn, t.Snowy, frame}
 	if t.Kind >= world.Deer {
 		k.v = 0 // creatures share art per frame
 	}

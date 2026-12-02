@@ -10,10 +10,11 @@ import (
 const (
 	dogStay   = 4 * 60 * 60 // how long a dog walks with you before heading home
 	dogForget = 500         // farther than this from the walker and a homeward dog is simply home
-	dogLost   = 280         // farther than this and the dog has lost you: it comes running in from out of sight
+	dogLost   = 480         // farther than this and the dog has lost you: it comes running in from out of sight
 	dogBack   = 22.0        // how far back along the walker's trail the dog keeps
-	dogOffscr = 300.0       // where a lost dog reappears: behind the walker and well out of view
-	swimDepth = 1.2         // deeper than this a dog swims
+	dogOffscr = 400.0       // where a lost dog reappears: past the edge of even the wide view, inside dogLost
+	swimIn    = 1.4         // deeper than this a dog starts to swim…
+	swimOut   = 0.8         // …and shallower than this it stands again, so a ford's edge can't toggle it
 	dogSwim   = 1.1         // top swimming speed: a little quicker than rowing, so it keeps up with the boat
 	dogHold   = 12          // ticks a dog keeps a view before it may turn again
 )
@@ -29,6 +30,7 @@ type Dog struct {
 	sniffing bool
 	Swimming bool
 	shake    int // ticks left shaking off water
+	swum     int // ticks since it started swimming
 	dist     float64
 	sector   int // 8-way view, as for the walker
 	hold     int // ticks since the view last changed
@@ -182,8 +184,7 @@ func (g *Game) updateDog() {
 		}
 		return
 	}
-	depth := g.World.Depth(d.X, d.Y)
-	if depth > swimDepth {
+	if d.Swimming {
 		speed = math.Min(speed, dogSwim)
 	} else {
 		here := g.World.Surface(d.X, d.Y)
@@ -191,11 +192,16 @@ func (g *Game) updateDog() {
 	}
 	v := math.Min(speed, ml)
 	nx, ny := d.X+mx/ml*v, d.Y+my/ml*v
-	was := d.Swimming
-	d.Swimming = g.World.Depth(nx, ny) > swimDepth
-	if was && !d.Swimming {
-		d.shake = 40
+	switch dep := g.World.Depth(nx, ny); {
+	case !d.Swimming && dep > swimIn:
+		d.Swimming, d.swum = true, 0
+	case d.Swimming && dep < swimOut:
+		d.Swimming = false
+		if d.swum > 60 {
+			d.shake = 40 // only a real swim earns a shake
+		}
 	}
+	d.swum++
 	if !d.Swimming && math.Floor((d.dist+v)/5) != math.Floor(d.dist/5) {
 		g.stamp(nx, ny+float64(int(d.dist/5)%2), 1) // paw prints, a little line beside your boots
 	}
