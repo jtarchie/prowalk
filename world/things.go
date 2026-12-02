@@ -33,6 +33,7 @@ const (
 	Dock
 	Boat
 	Cairn
+	HollowLog
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -91,6 +92,8 @@ func (w *World) Cell(cx, cy int) Thing {
 		if r < 0.01 {
 			t.Kind = Boulder
 		}
+	case th.Wood > 0.6 && g > grove-0.08 && r > 0.997:
+		t.Kind, t.Flip = HollowLog, h%2 == 0 // the odd fallen trunk in deep woods
 	case g > grove && r < 0.42:
 		t.Kind = Broadleaf
 		if sm.H > 55 || h>>20%4 == 0 {
@@ -184,6 +187,8 @@ func (t Thing) sprite(frame string) *art.Sprite {
 		return art.Creature("dog", "lie")
 	case Cairn:
 		return art.Cairn(t.Var)
+	case HollowLog:
+		return art.HollowLog(t.Var)
 	case Dock:
 		return art.Dock(t.Var, int(t.Var%4))
 	case Boat:
@@ -193,7 +198,9 @@ func (t Thing) sprite(frame string) *art.Sprite {
 }
 
 // Seat reports things the walker can sit on.
-func (t Thing) Seat() bool { return t.Kind == Bench || t.Kind == Boulder || t.Kind == StandingStone }
+func (t Thing) Seat() bool {
+	return t.Kind == Bench || t.Kind == Boulder || t.Kind == StandingStone || t.Kind == HollowLog
+}
 
 func floorDiv(a, b int) int {
 	q := a / b

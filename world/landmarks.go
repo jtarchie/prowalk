@@ -17,6 +17,7 @@ const (
 	LShrine
 	LMaples
 	LCairn // a plain trail junction; real landmarks are rarer, so finding one means something
+	LLog
 )
 
 const LmW, LmH = 640, 500
@@ -65,6 +66,9 @@ func (w *World) placeLandmark(cx, cy int) Landmark {
 			}
 		case th.Wood > 0.5:
 			l.Kind = LShrine
+			if hh>>36%2 == 0 {
+				l.Kind = LLog
+			}
 		case th.Autumn > 0.5:
 			l.Kind = LMaples
 		case th.Gold > 0.5:
@@ -107,6 +111,23 @@ func (l Landmark) Things() []Thing {
 		out = append(out, at(Shrine, 0, 0, l.Var))
 	case LCairn:
 		return []Thing{at(Cairn, 0, 0, l.Var)}
+	case LLog:
+		lg := at(HollowLog, 0, 0, l.Var)
+		lg.Flip = l.Var>>30%2 == 0
+		out = append(out, lg)
+		if l.Var>>50%3 == 0 {
+			// curled up in the hollow, a rabbit or a fox
+			k, dx := Rabbit, 10.0
+			if l.Var>>52%2 == 0 {
+				k = Fox
+			}
+			if lg.Flip {
+				dx = -dx
+			}
+			a := at(k, dx, 1, l.Var)
+			a.Flip = lg.Flip
+			out = append(out, a)
+		}
 	case LStones, LMaples:
 		n, rx, ry, k := 7, 26.0, 20.0, StandingStone
 		if l.Kind == LMaples {

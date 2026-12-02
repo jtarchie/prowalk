@@ -47,9 +47,15 @@ func (g *Game) sit() {
 	p.View = Side
 	if t, ok := g.nearestSeat(24); ok {
 		p.X, p.Y = float64(t.WX), float64(t.WY)+1 // one row nearer so the walker sorts in front of the seat
-		if t.Kind == world.Bench {
+		switch t.Kind {
+		case world.Bench:
 			p.Lift = 4
-		} else {
+		case world.HollowLog:
+			p.Lift, p.X = 4, p.X-4 // astride the trunk, clear of the hollow end
+			if t.Flip {
+				p.X += 8
+			}
+		default:
 			p.Y += 4 // lean against stones rather than perch on them
 		}
 	}

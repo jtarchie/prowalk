@@ -1,6 +1,7 @@
 package art
 
 import (
+	"image/color"
 	"math"
 	"math/rand/v2"
 )
@@ -197,5 +198,42 @@ func Cairn(seed uint64) *Sprite {
 		y -= h
 	}
 	s.ShadowRX, s.ShadowRY, s.ShadowOX = 5, 2, 1
+	return s
+}
+
+// HollowLog is a fallen trunk: moss along its back, rings on the cut end, a dark hollow an animal might curl up in.
+func HollowLog(seed uint64) *Sprite {
+	w, h := 30+int(seed%3)*2, 13
+	s := newSprite(w, h, w/2, h-1)
+	for x := 2; x < w-6; x++ {
+		for y := 2; y < h-1; y++ {
+			v := 0.85 - float64(y-2)/float64(h-3)*0.75
+			c := Bark.Pick(v, x, y, 0.3)
+			if (x*5+y*3)%11 == 0 {
+				c = Bark[1] // furrows in the bark
+			}
+			if y <= 4 && Noise(seed, float64(x)/4, float64(y)) > 0.45 {
+				c = Grass.Pick(0.55+float64(4-y)*0.1, x, y, 0.3) // moss along the top
+			}
+			if y == h-2 {
+				c = Bark[0]
+			}
+			s.set(x, y, c)
+		}
+	}
+	cx, cy := w-7, h/2+1
+	for y := 1; y < h; y++ {
+		for x := w - 12; x < w; x++ {
+			switch d := math.Hypot(float64(x-cx)/5.5, float64(y-cy)/5.5); {
+			case d < 0.55:
+				s.set(x, y, color.RGBA{0x2a, 0x1e, 0x2a, 255})
+			case d < 0.8:
+				s.set(x, y, Bark[1])
+			case d < 1:
+				s.set(x, y, Bark[4])
+			}
+		}
+	}
+	s.ShadowRX, s.ShadowRY, s.ShadowOX = w/2-2, 3, 2
 	return s
 }
