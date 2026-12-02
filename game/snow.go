@@ -79,6 +79,10 @@ func (g *Game) drawPrints(img *image.RGBA, d *art.Depth, ox, oy int) {
 
 func lerp8(a, b uint8, k float64) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*k) }
 
+func lerpC(a, b color.RGBA, k float64) color.RGBA {
+	return color.RGBA{lerp8(a.R, b.R, k), lerp8(a.G, b.G, k), lerp8(a.B, b.B, k), 255}
+}
+
 // snowing is how much of the current rain falls as snow: all of it inside a cold region.
 func (g *Game) snowing() float64 {
 	return g.Sky.Now.Rain * math.Min(1, g.cold*1.5)

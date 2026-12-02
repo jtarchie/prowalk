@@ -229,3 +229,27 @@ func (w *World) NearestOnTrail(x, y, r float64) (px, py, dx, dy float64, ok bool
 	}
 	return
 }
+
+// Puddle is a low spot on a trail where rain collects; where they lie is fixed by the seed, only how full they are changes.
+type Puddle struct{ X, Y, RX, RY float64 }
+
+// Puddles lists the puddle spots along trails within a box.
+func (w *World) Puddles(x0, y0, x1, y1 float64) []Puddle {
+	var out []Puddle
+	for _, s := range w.Segments(x0, y0, x1, y1) {
+		h := art.Hash(w.Seed+34, int(s.AX*7+s.BX), int(s.AY*7+s.BY))
+		if h%100 >= 30 {
+			continue
+		}
+		f := 0.2 + float64(h>>8%60)/100
+		p := Puddle{X: s.AX + (s.BX-s.AX)*f, Y: s.AY + (s.BY-s.AY)*f, RX: 3 + float64(h>>16%4), RY: 2 + float64(h>>24%2)}
+		if p.X < x0 || p.X > x1 || p.Y < y0 || p.Y > y1 {
+			continue
+		}
+		if smp, _ := w.AtF(p.X, p.Y); smp.Kind == art.KSnow || smp.Kind == art.KIce || smp.WaterH > smp.H {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}

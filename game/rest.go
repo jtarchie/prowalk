@@ -109,6 +109,9 @@ func (g *Game) footstep(before float64) {
 	switch {
 	case p.Wading:
 		gr = sound.Splash
+	case g.inPuddle(p.X, p.Y):
+		gr = sound.Splash
+		g.splashes = append(g.splashes, splash{p.X, p.Y, g.Tick})
 	case g.World.PathDist(p.X, p.Y) < g.World.PathWidth(p.X, p.Y)+1:
 		gr = sound.Path
 	case s.Kind == art.KSand:

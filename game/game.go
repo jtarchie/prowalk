@@ -58,6 +58,8 @@ type Game struct {
 	prints     []footprint
 	cold       float64 // how cold it is where the walker stands
 	dawn       float64 // dawn frost strength this frame
+	wet        float64 // how full the puddles are
+	splashes   []splash
 	water      float64
 	waterPan   float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
@@ -142,6 +144,7 @@ func (g *Game) Update(in Input) {
 		g.cold = th.Cold
 		g.prunePrints(0)
 	}
+	g.updateWet()
 	g.updateView()
 	g.Chunks.Evict()
 	g.updateActors()

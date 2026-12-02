@@ -115,6 +115,7 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	wg.Wait()
 	g.drawPrints(img, d, ox, oy)
+	g.drawPuddles(img, d, ox, oy)
 
 	wind := g.Sky.Wind()
 	var ds []drawable
