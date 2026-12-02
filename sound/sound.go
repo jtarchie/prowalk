@@ -14,6 +14,7 @@ type Params struct {
 	Wind, Rain, Night, Water float64
 	Snow                     float64 // falling snow: hushes everything a little
 	WaterPan                 float64 // -1 water to the left … +1 to the right
+	Falls, FallsPan          float64 // a waterfall's nearness and side
 }
 
 // Ground is what a footstep lands on.
@@ -67,6 +68,7 @@ type Synth struct {
 	voices   []voice
 	crickets [3]struct{ f, period, off float64 }
 	foot     float64
+	fallsLP  float64
 }
 
 func New(seed uint64) *Synth {
@@ -138,6 +140,8 @@ func (s *Synth) Read(buf []byte) (int, error) {
 		s.cur.Water += (want.Water - s.cur.Water) * k
 		s.cur.Snow += (want.Snow - s.cur.Snow) * k
 		s.cur.WaterPan += (want.WaterPan - s.cur.WaterPan) * k
+		s.cur.Falls += (want.Falls - s.cur.Falls) * k
+		s.cur.FallsPan += (want.FallsPan - s.cur.FallsPan) * k
 		l, r := s.sample()
 		s.t += dt
 		if muted {
@@ -189,6 +193,14 @@ func (s *Synth) sample() (float64, float64) {
 	// birds sing by day when it's dry
 	if c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && s.rand() < (1-c.Night)/(Rate*2.5) {
 		s.voices = append(s.voices, s.bird())
+	}
+
+	// a waterfall: a steady bright rush, louder as you near, from its side
+	if c.Falls > 0.01 {
+		n := s.noise()
+		s.fallsLP += (n - s.fallsLP) * 0.35
+		f := (s.fallsLP*0.7 + (n-s.fallsLP)*0.3) * 0.35 * c.Falls
+		l, r = l+f*(1-0.7*c.FallsPan), r+f*(1+0.7*c.FallsPan)
 	}
 
 	// an owl now and then in the dark

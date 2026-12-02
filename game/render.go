@@ -126,6 +126,10 @@ func (g *Game) Draw(r *Renderer) {
 		for cx := floorDiv(ox-40, CS); cx <= floorDiv(ox+W+40, CS); cx++ {
 			cch := g.Chunks.get(cx, cy)
 			for ti, th := range cch.things {
+				if th.Kind == world.Waterfall {
+					g.drawFalls(img, d, th, ox, oy) // drawn onto the terrain, before any sprite can stand in front
+					continue
+				}
 				if isAnimal(th.Kind) || (g.dog != nil && th == g.dog.home) || (g.boat != nil && th == g.boat.home) {
 					continue // drawn from live actors, or out walking with us
 				}

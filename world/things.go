@@ -34,6 +34,7 @@ const (
 	Boat
 	Cairn
 	HollowLog
+	Waterfall // drawn by the renderer, not a sprite
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.

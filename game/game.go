@@ -62,6 +62,8 @@ type Game struct {
 	splashes   []splash
 	water      float64
 	waterPan   float64
+	falls      float64
+	fallsPan   float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller
 	Wide       bool           // the view should zoom out: a hilltop, or resting
 	prom       float64        // smoothed prominence

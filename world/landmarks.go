@@ -18,14 +18,16 @@ const (
 	LMaples
 	LCairn // a plain trail junction; real landmarks are rarer, so finding one means something
 	LLog
+	LFalls
 )
 
 const LmW, LmH = 640, 500
 
 type Landmark struct {
-	Kind LKind
-	X, Y float64
-	Var  uint64
+	Kind   LKind
+	X, Y   float64
+	FX, FY float64 // a waterfall's foot, in the pool below its bank
+	Var    uint64
 }
 
 // Landmark is at most one per large cell, kept to the cell's inner area so clearings never straddle cells.
@@ -59,6 +61,8 @@ func (w *World) placeLandmark(cx, cy int) Landmark {
 		switch {
 		case hh>>44%6 != 0:
 			l.Kind = LCairn
+		case w.fallsNear(&l):
+			l.Kind = LFalls
 		case w.Surface(x, y) > 40:
 			l.Kind = LBench
 			if hh>>40%2 == 0 {
@@ -111,6 +115,8 @@ func (l Landmark) Things() []Thing {
 		out = append(out, at(Shrine, 0, 0, l.Var))
 	case LCairn:
 		return []Thing{at(Cairn, 0, 0, l.Var)}
+	case LFalls:
+		out = append(out, Thing{Kind: Waterfall, Var: l.Var, WX: int(l.FX), WY: int(l.FY)}, at(Boulder, 0, 0, l.Var))
 	case LLog:
 		lg := at(HollowLog, 0, 0, l.Var)
 		lg.Flip = l.Var>>30%2 == 0
@@ -273,4 +279,23 @@ func (w *World) Puddles(x0, y0, x1, y1 float64) []Puddle {
 		out = append(out, p)
 	}
 	return out
+}
+
+// fallsNear looks around a landmark spot for water at the foot of a tall bank facing the viewer, where a waterfall can spill.
+func (w *World) fallsNear(l *Landmark) bool {
+	for dy := -60.0; dy <= 60; dy += 6 {
+		for dx := -60.0; dx <= 60; dx += 6 {
+			x, y := l.X+dx, l.Y+dy
+			if w.Depth(x, y) < 0.8 || w.Depth(x-8, y) < 0.3 || w.Depth(x+8, y) < 0.3 || w.Depth(x, y+8) < 0.3 {
+				continue
+			}
+			for d := 2.0; d <= 10; d++ {
+				if w.Depth(x, y-d) <= 0 && w.Surface(x, y-d) > 11 {
+					l.FX, l.FY = x, y
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

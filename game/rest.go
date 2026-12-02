@@ -146,9 +146,13 @@ func (g *Game) Audio() sound.Params {
 		}
 		g.water = float64(n) / 24
 		g.waterPan = side / math.Max(1, float64(n))
+		g.falls, g.fallsPan = 0, 0
+		if d, dx, ok := g.nearFalls(); ok {
+			g.falls, g.fallsPan = math.Pow(1-d/300, 2), math.Max(-1, math.Min(1, dx/150))
+		}
 	}
 	sn := g.snowing()
-	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain - sn, Night: night, Water: g.water, Snow: sn, WaterPan: g.waterPan}
+	return sound.Params{Wind: math.Min(1, g.Sky.Wind()/2), Rain: g.Sky.Now.Rain - sn, Night: night, Water: g.water, Snow: sn, WaterPan: g.waterPan, Falls: g.falls, FallsPan: g.fallsPan}
 }
 
 // updateView widens the view on hilltops and while resting. A zoom is a big change on screen, so it needs a
