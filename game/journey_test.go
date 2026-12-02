@@ -38,3 +38,25 @@ func TestDetourAroundWater(t *testing.T) {
 		t.Errorf("held east for 3 min but only gained %.0f px", g.Player.X-x0)
 	}
 }
+
+// TestHeldDirectionsKeepGoing: holding a key across lakes and ponds should keep making ground, mostly on dry feet.
+func TestHeldDirectionsKeepGoing(t *testing.T) {
+	for _, c := range []struct {
+		seed   uint64
+		dx, dy float64
+	}{{42, 1, 0}, {42, 0, -1}, {7, -1, 0}, {1234, 0, 1}} {
+		g := New(c.seed)
+		x0, y0 := g.Player.X, g.Player.Y
+		wade := 0
+		for range 5 * 3600 {
+			g.Update(Input{DX: c.dx, DY: c.dy})
+			if g.Player.Wading {
+				wade++
+			}
+		}
+		got, wet := (g.Player.X-x0)*c.dx+(g.Player.Y-y0)*c.dy, float64(wade)/(5*3600)
+		if got < 6000 || wet > 0.4 {
+			t.Errorf("seed %d dir %v,%v: %.0f px in 5 min, wading %.0f%%", c.seed, c.dx, c.dy, got, wet*100)
+		}
+	}
+}

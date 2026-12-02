@@ -119,7 +119,7 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	v := baseSpeed * p.pace
 	nx, ny := p.X+ux*v, p.Y+uy*v
 	// a step that leaves the water shallower is always allowed, so a shelf right at the wading limit can't trap the walker
-	deep := math.Max(world.WadeDepth, w.Depth(p.X, p.Y))
+	deep := math.Max(world.WadeDepth-0.3, w.Depth(p.X, p.Y)) // stop short of the wading limit, so the walker never parks on its edge
 	switch {
 	case w.Depth(nx, ny) < deep:
 	case w.Depth(nx, p.Y) < deep: // slide along the shore instead of stopping dead

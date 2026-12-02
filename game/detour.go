@@ -18,32 +18,87 @@ func (g *Game) detour(dx, dy float64) (float64, float64) {
 	ang := math.Atan2(dy, dx)
 	if len(g.route) > 0 && angDiff(ang, g.routeAng) < 0.8 {
 		wp := g.route[0]
-		if math.Hypot(wp[0]-p.X, wp[1]-p.Y) < 6 {
-			g.route = g.route[1:]
+		d := math.Hypot(wp[0]-p.X, wp[1]-p.Y)
+		if d < 6 {
+			g.route, g.routeBest, g.routeStall = g.route[1:], math.Inf(1), 0
 			if len(g.route) == 0 {
 				return dx, dy
 			}
 			wp = g.route[0]
 		}
+		// a waypoint we can't get closer to (deep water between cells) abandons the route for the shore walk
+		if d < g.routeBest-0.5 {
+			g.routeBest, g.routeStall = d, 0
+		} else if g.routeStall++; g.routeStall > 60 {
+			g.route, g.hug = nil, 1
+			return dx, dy
+		}
 		return wp[0] - p.X, wp[1] - p.Y
 	}
 	g.route = nil
 	if angDiff(ang, g.blockAng) > 0.3 {
-		g.blockAng, g.blockX, g.blockY, g.blockT = ang, p.X, p.Y, 0
+		g.blockAng, g.blockX, g.blockY, g.blockT, g.hug = ang, p.X, p.Y, 0, 0
+	}
+	if g.hug != 0 {
+		// following the shore: the held way if it is clear, else the smallest turn toward our chosen side that is;
+		// dry ground first, then merely wadeable, and nearly all the way round so a bay can be turned out of
+		for _, lim := range []float64{0, world.WadeDepth - 0.3} {
+			for a := 0.0; a < 2*math.Pi-0.3; a += 0.15 {
+				h := ang + g.hug*a
+				if g.clear(p.X, p.Y, h, lim) {
+					return math.Cos(h), math.Sin(h)
+				}
+			}
+		}
+	}
+	// long wades are slow and the board says go around; after a few seconds in the water look for dry ground ahead
+	if p.Wading {
+		if g.wadeT++; g.wadeT == 180 {
+			if r := planDetour(g.World, p.X, p.Y, math.Cos(ang), math.Sin(ang), 0); r != nil && len(r) < 60 {
+				g.route, g.routeAng, g.routeBest, g.routeStall = r, ang, math.Inf(1), 0
+			}
+		}
+	} else {
+		g.wadeT = 0
 	}
 	if g.blockT++; g.blockT < 90 {
 		return dx, dy
 	}
 	ux, uy := math.Cos(ang), math.Sin(ang)
 	if (p.X-g.blockX)*ux+(p.Y-g.blockY)*uy < 10 {
-		g.route, g.routeAng = planDetour(g.World, p.X, p.Y, ux, uy), ang
+		g.route, g.routeAng, g.routeBest, g.routeStall = planDetour(g.World, p.X, p.Y, ux, uy, world.WadeDepth-0.5), ang, math.Inf(1), 0
+		if g.route == nil && g.hug == 0 {
+			// too wide to see round: walk the shore, on whichever side opens up sooner
+			g.hug = 1
+			for a := 0.0; a <= math.Pi; a += 0.15 {
+				if g.dry(p.X, p.Y, ang-a) && !g.dry(p.X, p.Y, ang+a) {
+					g.hug = -1
+					break
+				}
+				if g.dry(p.X, p.Y, ang+a) {
+					break
+				}
+			}
+		}
 	}
 	g.blockX, g.blockY, g.blockT = p.X, p.Y, 0
 	return dx, dy
 }
 
-// planDetour breadth-first searches a coarse grid for the nearest wadeable spot well ahead in the held direction.
-func planDetour(w *world.World, x0, y0, ux, uy float64) [][2]float64 {
+func (g *Game) dry(x, y, a float64) bool { return g.clear(x, y, a, 0) }
+
+// clear reports whether a few steps along heading a stay in water no deeper than lim.
+func (g *Game) clear(x, y, a, lim float64) bool {
+	for _, d := range []float64{6, 14, 24} {
+		if g.World.Depth(x+math.Cos(a)*d, y+math.Sin(a)*d) > lim {
+			return false
+		}
+	}
+	return true
+}
+
+// planDetour breadth-first searches a coarse grid, through water no deeper than maxDepth, for the nearest spot well ahead in the held direction.
+func planDetour(w *world.World, x0, y0, ux, uy, maxDepth float64) [][2]float64 {
 	const n = 2*detourR + 1
 	from := make([]int32, n*n)
 	for i := range from {
@@ -78,10 +133,10 @@ func planDetour(w *world.World, x0, y0, ux, uy float64) [][2]float64 {
 				continue
 			}
 			from[ni] = int32(c)
-			if x, y := pos(ni); w.Depth(x, y) < world.WadeDepth-0.5 {
+			if x, y := pos(ni); w.Depth(x, y) <= maxDepth {
 				queue = append(queue, ni)
 			}
 		}
 	}
-	return nil // ponytail: a lake wider than the search just keeps the shore slide; boats will cover that
+	return nil // too wide: the caller follows the shore instead
 }

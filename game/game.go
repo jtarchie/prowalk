@@ -44,7 +44,11 @@ type Game struct {
 	blockX     float64
 	blockY     float64
 	blockT     int
-	dog        *Dog // the dog walking with us, if any
+	wadeT      int
+	routeBest  float64
+	routeStall int
+	hug        float64 // -1/+1 while following a shore round a lake too wide to plan around
+	dog        *Dog    // the dog walking with us, if any
 	boat       *Boat
 	rowDir     float64
 	boatCool   int
