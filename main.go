@@ -51,7 +51,8 @@ const hintFrames = 12 * 60
 
 var hint = []string{
 	"WASD / arrows  walk     shift  hurry",
-	"E  sit and rest         space  wander",
+	"E  sit, row a boat, or invite a dog",
+	"space  wander",
 	"T  time    N  weather   M  sound",
 	"H  info    F  fullscreen",
 }
@@ -173,7 +174,11 @@ func (a *app) Draw(screen *ebiten.Image) {
 		card(img, hint, 6, false, min(1, float32(hintFrames-a.frames)/120))
 	}
 	if pr := a.g.Prompt(); pr != "" {
-		card(img, []string{pr}, 8, true, 1)
+		alpha := float32(1)
+		if a.g.Wandering {
+			alpha = 0.55 // still says what E would do here, without shouting at someone just watching
+		}
+		card(img, []string{pr}, 8, true, alpha)
 	}
 	if a.shot != "" && a.frames == a.maxFrames {
 		saveShot(img, a.shot)

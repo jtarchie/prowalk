@@ -18,7 +18,7 @@ type Input struct {
 	Sit          bool
 }
 
-const idleToWander = 20 * 60
+const idleToWander = 45 * 60 // long enough for shy animals to come close before the walker sets off
 
 type Game struct {
 	World      *world.World
@@ -87,7 +87,7 @@ func (g *Game) Update(in Input) {
 		g.Wandering, g.idle = false, 0
 	default:
 		g.idle++
-		if g.idle > idleToWander {
+		if g.idle > idleToWander && !g.animalComing() {
 			g.Wandering = true
 		}
 	}
@@ -175,7 +175,7 @@ func (g *Game) Region() string {
 
 // Prompt is the hint for what E would do right here, or "" when nothing.
 func (g *Game) Prompt() string {
-	if g.Player.Sitting || g.Player.Rowing || g.Wandering {
+	if g.Player.Sitting || g.Player.Rowing {
 		return ""
 	}
 	if _, ok := g.reachableBoat(); ok {

@@ -41,14 +41,24 @@ func (g *Game) invite() bool {
 	if !ok {
 		return false
 	}
+	g.adopt(t)
+	return true
+}
+
+func (g *Game) adopt(t world.Thing) {
 	g.dog = &Dog{home: t, X: float64(t.WX), Y: float64(t.WY), tx: float64(t.WX), ty: float64(t.WY), wait: 40,
 		rng: rand.New(rand.NewPCG(t.Var, uint64(g.Tick)))}
-	return true
 }
 
 func (g *Game) updateDog() {
 	d := g.dog
 	if d == nil {
+		// the idle walker befriends about half the dogs it passes
+		if g.Wandering && g.Tick%30 == 0 && !g.Player.Rowing {
+			if t, ok := g.nearest(60, func(t world.Thing) bool { return t.Kind == world.Dog }); ok && t.Var>>20%2 == 0 {
+				g.adopt(t)
+			}
+		}
 		return
 	}
 	p := &g.Player

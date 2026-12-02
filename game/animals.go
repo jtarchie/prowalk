@@ -173,3 +173,13 @@ func (g *Game) updateFlock() {
 		g.flock = nil
 	}
 }
+
+// animalComing is true while a friendly animal is walking up to the still walker, so the idle walk waits for it.
+func (g *Game) animalComing() bool {
+	for _, a := range g.actors {
+		if kinds[a.T.Kind].friendly && a.moving && math.Hypot(a.X-g.Player.X, a.Y-g.Player.Y) < 160 && g.still > 300 {
+			return true
+		}
+	}
+	return false
+}
