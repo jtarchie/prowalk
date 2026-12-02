@@ -175,3 +175,27 @@ func Signpost(seed uint64) *Sprite {
 	s.ShadowRX, s.ShadowRY, s.ShadowOX = 4, 1, 2
 	return s
 }
+
+// Cairn is a small stack of stones marking where trails meet, so junctions are found without each being a destination.
+func Cairn(seed uint64) *Sprite {
+	s := newSprite(12, 14, 6, 13)
+	y := 13
+	for i, w := range []int{9, 7, 6, 4, 3} {
+		h := 3 - i/3
+		off := int(Hash(seed, i, 0)%3) - 1
+		x0 := (12-w)/2 + off*min(1, i)
+		for yy := y - h + 1; yy <= y; yy++ {
+			for x := x0; x < x0+w; x++ {
+				u := float64(x-x0) / float64(max(1, w-1))
+				c := Stone.Pick(0.75-u*0.35-float64(yy-(y-h+1))*0.1, x, yy, 0.3)
+				if yy == y || x == x0+w-1 {
+					c = Stone[1]
+				}
+				s.set(x, yy, c)
+			}
+		}
+		y -= h
+	}
+	s.ShadowRX, s.ShadowRY, s.ShadowOX = 5, 2, 1
+	return s
+}

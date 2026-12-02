@@ -20,7 +20,7 @@ func TestWanderJourneys(t *testing.T) {
 			}
 		}
 		t.Logf("seed %d net px at 10/20/30 min: %.0f %.0f %.0f", seed, net[0], net[1], net[2])
-		if net[2] < 5000 { // moving on, not circling; exact distance shifts whenever the terrain changes
+		if net[2] < 6000 {
 			t.Errorf("seed %d: only %.0f px from start after 30 min", seed, net[2])
 		}
 	}

@@ -125,7 +125,7 @@ func (w *World) Spawn() (float64, float64) {
 					continue
 				}
 				l := w.Landmark(cx, cy)
-				if l.Kind == LNone || len(w.Segments(l.X-40, l.Y-40, l.X+40, l.Y+40)) == 0 {
+				if l.Kind == LNone || l.Kind == LCairn || len(w.Segments(l.X-40, l.Y-40, l.X+40, l.Y+40)) == 0 {
 					continue
 				}
 				// inside the clearing, clear of the signpost, so the first frame is open ground

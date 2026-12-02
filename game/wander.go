@@ -12,6 +12,7 @@ type Wander struct {
 	Journey    float64 // the long-range bearing: trails are taken only when they go roughly this way
 	jx, jy     float64
 	jTicks     int
+	side       float64 // -1, 0 or +1: which quarter-turn off the base bearing a stalled journey has taken
 	Heading    float64
 	Desire     float64
 	t          float64
@@ -24,14 +25,20 @@ func angDiff(a, b float64) float64 { return math.Abs(math.Remainder(a-b, 2*math.
 
 func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 	wd.t++
-	wd.Journey += (art.Noise(98, wd.t/20000, 0) - 0.5) * 0.0006
-	// each minute, check the journey is actually going somewhere; if water or trails keep turning us back, pick a new bearing
+	// the journey hangs off a base bearing that turns once an hour; stalls step a quarter turn to one side, then the other, never back
 	if wd.jTicks++; wd.jTicks >= 3600 {
-		if (p.X-wd.jx)*math.Cos(wd.Journey)+(p.Y-wd.jy)*math.Sin(wd.Journey) < 500 {
-			wd.Journey += math.Copysign(math.Pi/2, art.Noise(97, wd.t/3600, 0)-0.5) // a quarter turn, never a reversal
+		switch {
+		case (p.X-wd.jx)*math.Cos(wd.Journey)+(p.Y-wd.jy)*math.Sin(wd.Journey) >= 500:
+			wd.side = 0
+		case wd.side == 0:
+			wd.side = math.Copysign(1, art.Noise(97, wd.t/3600, 0)-0.5)
+		default:
+			wd.side = -wd.side
 		}
 		wd.jx, wd.jy, wd.jTicks = p.X, p.Y, 0
 	}
+	target := wd.t/(60*3600)*2*math.Pi + wd.side*math.Pi/2
+	wd.Journey += math.Remainder(target-wd.Journey, 2*math.Pi) * 0.01
 	wd.Desire += (art.Noise(99, wd.t/900, 0) - 0.5) * 0.004
 	wd.Desire += math.Remainder(wd.Journey-wd.Desire, 2*math.Pi) * 0.002
 	// stalled in a bay or a dead end: swing the goal a quarter turn and follow the shore out

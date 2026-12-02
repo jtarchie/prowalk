@@ -16,6 +16,7 @@ const (
 	LBench
 	LShrine
 	LMaples
+	LCairn // a plain trail junction; real landmarks are rarer, so finding one means something
 )
 
 const LmW, LmH = 640, 500
@@ -55,6 +56,8 @@ func (w *World) placeLandmark(cx, cy int) Landmark {
 		_, th := w.AtF(x, y)
 		l := Landmark{X: x, Y: y, Var: hh}
 		switch {
+		case hh>>44%6 != 0:
+			l.Kind = LCairn
 		case w.Surface(x, y) > 40:
 			l.Kind = LBench
 			if hh>>40%2 == 0 {
@@ -79,6 +82,8 @@ func (l Landmark) clearing() float64 {
 	switch l.Kind {
 	case LStones, LMaples:
 		return 46
+	case LCairn:
+		return 12
 	case LNone:
 		return 0
 	}
@@ -100,6 +105,8 @@ func (l Landmark) Things() []Thing {
 		out = append(out, at(Bench, 0, 0, l.Var))
 	case LShrine:
 		out = append(out, at(Shrine, 0, 0, l.Var))
+	case LCairn:
+		return []Thing{at(Cairn, 0, 0, l.Var)}
 	case LStones, LMaples:
 		n, rx, ry, k := 7, 26.0, 20.0, StandingStone
 		if l.Kind == LMaples {

@@ -32,6 +32,7 @@ const (
 	Dog // sleeps at some landmarks until invited along
 	Dock
 	Boat
+	Cairn
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -181,6 +182,8 @@ func (t Thing) sprite(frame string) *art.Sprite {
 		return art.Signpost(t.Var)
 	case Dog:
 		return art.Creature("dog", "lie")
+	case Cairn:
+		return art.Cairn(t.Var)
 	case Dock:
 		return art.Dock(t.Var, int(t.Var%4))
 	case Boat:
