@@ -205,30 +205,40 @@ func (g *Game) Draw(r *Renderer) {
 
 func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 	s := e.s
-	b := s.Img.Bounds()
-	W := dst.Rect.Dx()
+	sw, sh := s.Img.Rect.Dx(), s.Img.Rect.Dy()
+	W, H := dst.Rect.Dx(), dst.Rect.Dy()
+	src, out := s.Img.Pix, dst.Pix
 	bend := e.sway * math.Sin(e.phase)
-	for sy := 0; sy < b.Dy(); sy++ {
+	// straight into the pixel slices: this loop is most of the frame, and RGBAAt/SetRGBA per pixel doubled its cost
+	for sy := range sh {
+		y := e.y + sy - s.AY
+		if y < 0 || y >= H {
+			continue
+		}
 		shear := 0
 		if bend != 0 && sy < s.AY {
 			// shear: the top bends most, the base stays planted
 			k := float64(s.AY-sy) / float64(s.AY)
 			shear = int(math.Round(bend * k * k))
 		}
-		for sx := 0; sx < b.Dx(); sx++ {
-			c := s.Img.RGBAAt(sx, sy)
-			if c.A == 0 {
+		srow := sy * s.Img.Stride
+		drow := y * dst.Stride
+		rows := d.Row[y*W : (y+1)*W]
+		for sx := range sw {
+			si := srow + sx*4
+			if src[si+3] == 0 {
 				continue
 			}
 			dx := sx - s.AX
 			if e.flip {
 				dx = s.AX - sx
 			}
-			x, y := e.x+dx+shear, e.y+sy-s.AY
-			if !image.Pt(x, y).In(dst.Rect) || int(d.Row[y*W+x]) > e.row || (skip != nil && skip(x, y)) {
+			x := e.x + dx + shear
+			if x < 0 || x >= W || int(rows[x]) > e.row || (skip != nil && skip(x, y)) {
 				continue
 			}
-			dst.SetRGBA(x, y, c)
+			di := drow + x*4
+			out[di], out[di+1], out[di+2], out[di+3] = src[si], src[si+1], src[si+2], src[si+3]
 		}
 	}
 }

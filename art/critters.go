@@ -1,5 +1,7 @@
 package art
 
+import "sync"
+
 // Creatures are hand-drawn region maps; each region is lit automatically along its own ramp from the shared sun.
 type creature struct {
 	ramps  map[byte]Ramp
@@ -351,6 +353,19 @@ var creatures = map[string]creature{
 
 // Creature returns one frame of a named creature, facing right.
 func Creature(name, frame string) *Sprite {
+	k := name + "/" + frame
+	if v, ok := creatureCache.Load(k); ok {
+		return v.(*Sprite)
+	}
+	sp := creature1(name, frame)
+	creatureCache.Store(k, sp)
+	return sp
+}
+
+// creatureCache holds built frames; the walker's art was rebuilt every frame, and bakers ask for it from other goroutines.
+var creatureCache sync.Map
+
+func creature1(name, frame string) *Sprite {
 	c := creatures[name]
 	rows, ok := c.frames[frame]
 	if !ok {
