@@ -44,8 +44,9 @@ func (w *World) node(gx, gy int) [6]float64 {
 	fx, fy := float64(gx*grid), float64(gy*grid)
 	h := (art.FBM(s, fx/380, fy/300, 4) - 0.36) * 150
 	rv := math.Abs(art.FBM(s+2, fx/620, fy/480, 3) - 0.5)
-	if rv < 0.035 {
-		t := 1 - rv/0.035
+	if rv < 0.045 {
+		// a flat bed in the middle, so even a river in a tight ravine shows a ribbon of water, not a 1 px line
+		t := math.Min(1, (0.045-rv)/0.03)
 		t = t * t * (3 - 2*t)
 		h = h*(1-t) + riverFloor*t
 	}

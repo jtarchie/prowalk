@@ -26,6 +26,7 @@ type Dog struct {
 	dist       float64
 	FacingLeft bool
 	rng        *rand.Rand
+	crumbs     [][2]float64 // where the walker has been, for the dog to trace
 }
 
 // homeDog is a dozing dog within reach of the walker, unless one is already with us.
@@ -63,6 +64,15 @@ func (g *Game) updateDog() {
 	}
 	p := &g.Player
 	d.t++
+	if n := len(d.crumbs); p.Moving && (n == 0 || math.Hypot(p.X-d.crumbs[n-1][0], p.Y-d.crumbs[n-1][1]) > 8) {
+		d.crumbs = append(d.crumbs, [2]float64{p.X, p.Y})
+		if len(d.crumbs) > 60 {
+			d.crumbs = d.crumbs[1:] // far behind: let it cut the corner
+		}
+	}
+	if !p.Moving {
+		d.crumbs = d.crumbs[:0]
+	}
 	toP := math.Hypot(p.X-d.X, p.Y-d.Y)
 	if !d.homeward && d.t > dogStay && !p.Sitting {
 		d.homeward = true
@@ -87,8 +97,14 @@ func (g *Game) updateDog() {
 	case p.Sitting:
 		d.tx, d.ty, speed = p.X-p.Facing*13, p.Y+3, 0.8
 	case p.Moving:
-		// trail a little behind, faster the further it has fallen back
+		// follow the walker's own footsteps, so it goes the same way round water; faster the further it has fallen back
 		d.tx, d.ty = p.X-p.Facing*20, p.Y+4
+		for len(d.crumbs) > 0 && math.Hypot(d.crumbs[0][0]-d.X, d.crumbs[0][1]-d.Y) < 5 {
+			d.crumbs = d.crumbs[1:]
+		}
+		if len(d.crumbs) > 2 {
+			d.tx, d.ty = d.crumbs[0][0], d.crumbs[0][1]
+		}
 		speed = math.Min(2.4, 0.5+toP/30)
 		d.wait = 60
 	case d.wait > 0:

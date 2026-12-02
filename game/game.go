@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"prowalk/art"
 	"prowalk/sound"
 	"prowalk/world"
 )
@@ -47,6 +48,8 @@ type Game struct {
 	wadeT      int
 	routeBest  float64
 	routeStall int
+	hugDir     float64
+	hugFrom    float64
 	hug        float64 // -1/+1 while following a shore round a lake too wide to plan around
 	dog        *Dog    // the dog walking with us, if any
 	boat       *Boat
@@ -163,9 +166,12 @@ func (g *Game) Status() string {
 		int(g.Sky.Day)+1, h, m, weathers[g.Sky.Target].Name, g.Region(), mode, g.Sky.Wind(), g.Sky.Speed*g.Sky.Boost, g.World.Seed, g.Player.X, g.Player.Y)
 }
 
-// Region names the strongest theme underfoot.
+// Region names the strongest theme underfoot; standing on snow always reads as the snowy uplands.
 func (g *Game) Region() string {
-	_, th := g.World.AtF(g.Player.X, g.Player.Y)
+	s, th := g.World.AtF(g.Player.X, g.Player.Y)
+	if s.Kind == art.KSnow || s.Kind == art.KIce {
+		return "snowy uplands"
+	}
 	name, best := "meadow", 0.5
 	for _, c := range []struct {
 		n string

@@ -152,8 +152,8 @@ func (g *Game) updateView() {
 	g.prom += (g.prominence() - g.prom) * 0.1
 	want := g.Wide
 	switch {
-	case g.Player.Sitting || g.Player.Rowing:
-		want = true // out on the water or at rest, take in the view
+	case (g.Player.Sitting && g.chose) || g.Player.Rowing:
+		want = true // out on the water, or a rest you chose: take in the view (the idle walker's pauses don't zoom)
 	case g.prom > 12:
 		want = true
 	case g.prom < 4:
@@ -164,7 +164,7 @@ func (g *Game) updateView() {
 		return
 	}
 	// sitting down zooms promptly; hills must persuade for 3 s, and nothing switches within 10 s of the last switch
-	if g.viewWant += 15; (g.Player.Sitting || g.viewWant >= 180) && g.viewHold >= 600 {
+	if g.viewWant += 15; ((g.Player.Sitting && g.chose) || g.viewWant >= 180) && g.viewHold >= 600 {
 		g.Wide, g.viewWant, g.viewHold = want, 0, 0
 	}
 }

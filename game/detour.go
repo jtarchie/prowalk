@@ -30,7 +30,8 @@ func (g *Game) detour(dx, dy float64) (float64, float64) {
 		if d < g.routeBest-0.5 {
 			g.routeBest, g.routeStall = d, 0
 		} else if g.routeStall++; g.routeStall > 60 {
-			g.route, g.hug = nil, 1
+			g.route = nil
+			g.startHug(ang)
 			return dx, dy
 		}
 		return wp[0] - p.X, wp[1] - p.Y
@@ -40,12 +41,22 @@ func (g *Game) detour(dx, dy float64) (float64, float64) {
 		g.blockAng, g.blockX, g.blockY, g.blockT, g.hug = ang, p.X, p.Y, 0, 0
 	}
 	if g.hug != 0 {
-		// following the shore: the held way if it is clear, else the smallest turn toward our chosen side that is;
-		// dry ground first, then merely wadeable, and nearly all the way round so a bay can be turned out of
+		// wall-following: keep the water on one side, sweeping from just toward it; leave once the held way is
+		// open again and we are further along it than where the shore walk began, so it never ping-pongs
+		ux, uy := math.Cos(ang), math.Sin(ang)
+		if p.X*ux+p.Y*uy > g.hugFrom+20 && g.dry(p.X, p.Y, ang) {
+			g.hug = 0
+			return dx, dy
+		}
+		here := g.World.Depth(p.X, p.Y)
 		for _, lim := range []float64{0, world.WadeDepth - 0.3} {
-			for a := 0.0; a < 2*math.Pi-0.3; a += 0.15 {
-				h := ang + g.hug*a
-				if g.clear(p.X, p.Y, h, lim) {
+			start := g.hugDir - g.hug*math.Pi/2
+			for a := 0.0; a < 2*math.Pi; a += 0.15 {
+				h := start + g.hug*a
+				// the very next step must be one Step will take, or a pool's edge can hold us forever
+				first := g.World.Depth(p.X+math.Cos(h), p.Y+math.Sin(h)) < math.Max(world.WadeDepth-0.3, here)
+				if first && g.clear(p.X, p.Y, h, lim) {
+					g.hugDir = h
 					return math.Cos(h), math.Sin(h)
 				}
 			}
@@ -68,21 +79,27 @@ func (g *Game) detour(dx, dy float64) (float64, float64) {
 	if (p.X-g.blockX)*ux+(p.Y-g.blockY)*uy < 10 {
 		g.route, g.routeAng, g.routeBest, g.routeStall = planDetour(g.World, p.X, p.Y, ux, uy, world.WadeDepth-0.5), ang, math.Inf(1), 0
 		if g.route == nil && g.hug == 0 {
-			// too wide to see round: walk the shore, on whichever side opens up sooner
-			g.hug = 1
-			for a := 0.0; a <= math.Pi; a += 0.15 {
-				if g.dry(p.X, p.Y, ang-a) && !g.dry(p.X, p.Y, ang+a) {
-					g.hug = -1
-					break
-				}
-				if g.dry(p.X, p.Y, ang+a) {
-					break
-				}
-			}
+			g.startHug(ang) // too wide to see round: walk the shore
 		}
 	}
 	g.blockX, g.blockY, g.blockT = p.X, p.Y, 0
 	return dx, dy
+}
+
+// startHug begins a shore walk on whichever side opens up sooner.
+func (g *Game) startHug(ang float64) {
+	p := &g.Player
+	g.hug = 1
+	for a := 0.0; a <= math.Pi; a += 0.15 {
+		if g.dry(p.X, p.Y, ang-a) && !g.dry(p.X, p.Y, ang+a) {
+			g.hug = -1
+			break
+		}
+		if g.dry(p.X, p.Y, ang+a) {
+			break
+		}
+	}
+	g.hugDir, g.hugFrom = ang, p.X*math.Cos(ang)+p.Y*math.Sin(ang)
 }
 
 func (g *Game) dry(x, y, a float64) bool { return g.clear(x, y, a, 0) }
