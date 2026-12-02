@@ -43,6 +43,17 @@ type app struct {
 	wide      bool
 	fade      int
 	shot      string
+	savePath  string
+}
+
+// save keeps the walk for next time; a failed save is reported but never stops the game.
+func (a *app) save() {
+	if a.savePath == "" {
+		return
+	}
+	if err := game.WriteSave(a.savePath, a.g.Snapshot()); err != nil {
+		log.Print("could not save the walk: ", err)
+	}
 }
 
 const fadeFrames = 45
@@ -95,6 +106,12 @@ func pressed(keys ...ebiten.Key) bool {
 }
 
 func (a *app) Update() error {
+	if ebiten.IsWindowBeingClosed() {
+		return ebiten.Termination // main saves on the way out
+	}
+	if a.frames%(60*60) == 0 && a.frames > 0 {
+		a.save() // every minute too, in case of a crash
+	}
 	if a.maxFrames > 0 && a.frames >= a.maxFrames {
 		slices.Sort(a.work)
 		fmt.Printf("tps %.1f fps %.1f  work p50 %v p99 %v max %v  sync bakes %d\n", ebiten.ActualTPS(), ebiten.ActualFPS(),
@@ -220,7 +237,8 @@ func saveShot(img *ebiten.Image, path string) {
 }
 
 func main() {
-	seed := flag.Uint64("seed", 0, "world seed (0 picks one at random)")
+	seed := flag.Uint64("seed", 0, "world seed (0 resumes the last walk, or picks one at random)")
+	fresh := flag.Bool("new", false, "start a fresh walk instead of resuming the last one")
 	frames := flag.Int("frames", 0, "quit after this many frames (for smoke tests)")
 	shot := flag.String("shot", "", "with -frames, save the last game frame (with cards) to this PNG")
 	prof := flag.String("cpuprofile", "", "write a CPU profile here")
@@ -233,12 +251,28 @@ func main() {
 		pprof.StartCPUProfile(f)
 		defer pprof.StopCPUProfile()
 	}
-	if *seed == 0 {
-		*seed = uint64(time.Now().UnixNano()%1_000_000) + 1
+	// smoke tests never touch the save; an explicit seed or -new starts fresh, otherwise pick up where we left off
+	savePath := ""
+	if *frames == 0 {
+		if p, err := game.SavePath(); err == nil {
+			savePath = p
+		} else {
+			log.Print("no save location: ", err)
+		}
 	}
-	fmt.Printf("prowalk seed %d\n", *seed)
+	var g *game.Game
+	if s, ok := game.ReadSave(savePath); ok && *seed == 0 && !*fresh {
+		g, *seed = game.Resume(s), s.Seed
+		fmt.Printf("prowalk seed %d, resuming at %.0f, %.0f\n", s.Seed, s.X, s.Y)
+	} else {
+		if *seed == 0 {
+			*seed = uint64(time.Now().UnixNano()%1_000_000) + 1
+		}
+		g = game.New(*seed)
+		fmt.Printf("prowalk seed %d\n", *seed)
+	}
 
-	a := &app{g: game.New(*seed), r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot}
+	a := &app{g: g, r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot, savePath: savePath}
 	a.synth = sound.New(*seed)
 	pl, err := audio.NewContext(sound.Rate).NewPlayerF32(a.synth)
 	if err != nil {
@@ -249,7 +283,9 @@ func main() {
 	ebiten.SetWindowTitle("prowalk")
 	ebiten.SetWindowSize(W*3, H*3)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	ebiten.SetWindowClosingHandled(true)
 	if err := ebiten.RunGame(a); err != nil {
 		log.Print(err)
 	}
+	a.save()
 }
