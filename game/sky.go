@@ -129,3 +129,17 @@ func (s *Sky) Clock() (int, int) {
 	m := int(s.TimeOfDay() * 24 * 60)
 	return m / 60, m % 60
 }
+
+// dawnFrost is how much overnight frost lies on cool ground: it settles after dusk and melts away by mid-morning.
+func (g *Game) dawnFrost() float64 {
+	t := g.Sky.TimeOfDay()
+	switch {
+	case t < 0.2:
+		return 1
+	case t < 0.32:
+		return (0.32 - t) / 0.12
+	case t > 0.9:
+		return (t - 0.9) / 0.1
+	}
+	return 0
+}

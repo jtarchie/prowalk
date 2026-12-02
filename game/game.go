@@ -57,6 +57,7 @@ type Game struct {
 	boatCool   int
 	prints     []footprint
 	cold       float64 // how cold it is where the walker stands
+	dawn       float64 // dawn frost strength this frame
 	water      float64
 	waterPan   float64
 	Steps      []sound.Ground // footfalls this tick, drained by the caller

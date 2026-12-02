@@ -25,6 +25,7 @@ type Sample struct {
 	Lush      float64 // 0 dry … 1 lush, shifts grass along its ramp
 	Gold      float64 // 0 green … 1 golden late-summer grass
 	Snow      float64 // 0 bare … 1 deep snow
+	Frost     float64 // 0 … 1 just below the snowline: grass silvers toward the snow
 }
 
 const Squash = 0.75 // world depth → screen rows (¾ view)
@@ -140,7 +141,20 @@ func LandColor(s Sample, wx, wy int, dx, dy float64) color.RGBA {
 	if s.Gold+(Noise(29, float64(wx)/7, float64(wy)/5)-0.5)*0.7 > 0.5 {
 		r = GoldGrass
 	}
-	return r.Pick(v, wx, wy, 0)
+	c := r.Pick(v, wx, wy, 0)
+	if s.Frost > 0 && Rand01(71, wx, wy) < s.Frost*0.75 {
+		c = Frosted(c, 0.35+0.4*s.Frost)
+	}
+	return c
+}
+
+// FrostColor is the silver of rimed grass.
+var FrostColor = color.RGBA{0xee, 0xea, 0xf2, 255}
+
+// Frosted blends a colour toward frost by k.
+func Frosted(c color.RGBA, k float64) color.RGBA {
+	m := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*k) }
+	return color.RGBA{m(c.R, FrostColor.R), m(c.G, FrostColor.G), m(c.B, FrostColor.B), 255}
 }
 
 // WaterColor animates a water pixel; t in [0,1) is the loop phase.

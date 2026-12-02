@@ -85,6 +85,7 @@ func (g *Game) Draw(r *Renderer) {
 	t := math.Mod(float64(g.Tick)/60/waterCycle, 1)
 	near := int(float64(oy+H+maxRise)/art.Squash) + 2
 
+	g.dawn = g.dawnFrost()
 	g.Chunks.Collect()
 	cx0, cx1 := floorDiv(ox, CS), floorDiv(ox+W-1, CS)
 	cy0, cy1 := floorDiv(int(float64(oy-maxRise)/art.Squash)-2, CS), floorDiv(near, CS)
@@ -343,6 +344,8 @@ func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int
 		c := ch.col[i]
 		if water {
 			c = art.WaterColor(float64(ch.depth[i]), wx, wy, t)
+		} else if g.dawn > 0 && ch.rime[i] > 0 && art.Rand01(72, wx, wy) < g.dawn*float64(ch.rime[i])/255*0.6 {
+			c = art.Frosted(c, 0.5)
 		}
 		span := top - y
 		for py := max(y, 0); py < top; py++ {

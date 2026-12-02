@@ -97,3 +97,32 @@ func TestIceGlide(t *testing.T) {
 	}
 	shot(t, g, "ice")
 }
+
+// TestFrost: grass just below the snowline is rimed, and cool ground frosts over at dawn then melts by mid-morning.
+func TestFrost(t *testing.T) {
+	g := New(42)
+	x, y := find(t, g, func(s art.Sample, x, y float64) bool { return s.Frost > 0.6 && s.Kind == art.KGrass })
+	if s, _ := g.World.AtF(x, y-200); s.Frost > 0 && s.Kind != art.KSnow {
+		t.Logf("frost spreads far: %.2f", s.Frost)
+	}
+	g.Player.X, g.Player.Y = x, y
+	g.camX, g.camY = x, y
+	g.camZ = g.World.Surface(x, y)
+	shot(t, g, "frost-edge")
+	for _, c := range []struct{ day, want float64 }{{0.15, 1}, {0.26, 0.5}, {0.45, 0}, {0.95, 0.5}} {
+		g.Sky.Day = c.day
+		if got := g.dawnFrost(); math.Abs(got-c.want) > 0.01 {
+			t.Errorf("dawn frost at %.2f = %.2f, want %.2f", c.day, got, c.want)
+		}
+	}
+	ch := g.Chunks.get(floorDiv(int(x), CS), floorDiv(int(y), CS))
+	rimed := 0
+	for _, v := range ch.rime {
+		if v > 0 {
+			rimed++
+		}
+	}
+	if rimed == 0 {
+		t.Error("cold ground should hold dawn frost")
+	}
+}

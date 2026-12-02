@@ -99,6 +99,8 @@ func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
 	s.Snow = clamp01((h-line)/6 + 0.5)
 	if s.Snow > art.Bayer(ix, iy) && s.Kind != art.KSand {
 		s.Kind = art.KSnow
+	} else if s.Kind != art.KSand && h < line+3 {
+		s.Frost = clamp01(1 - (line-h)/16) // the snow fades in rather than starting at a line
 	}
 	return s, th
 }

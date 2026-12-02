@@ -16,6 +16,7 @@ type chunk struct {
 	depth   [CS * CS]float32 // >0 means water this deep
 	col     [CS * CS]color.RGBA
 	kind    [CS * CS]art.Kind
+	rime    [CS * CS]uint8 // how heavily dawn frost settles here, from the cold
 	things  []world.Thing
 	sprites []*art.Sprite // grown by the baker, nil for animals, which share per-frame art
 	used    int
@@ -150,6 +151,9 @@ func bake(w *world.World, cx, cy int) *chunk {
 			ch.depth[i] = float32(s.WaterH - s.H)
 			ch.kind[i] = s.Kind
 			if s.WaterH <= s.H {
+				if s.Kind == art.KGrass || s.Kind == art.KMeadow {
+					ch.rime[i] = uint8(255 * math.Max(0, math.Min(1, (thm[i].Cold-0.1)/0.35)))
+				}
 				gi := (y+m)*side + x + m
 				dx, dy := gh[gi+2]-gh[gi-2], gh[gi+2*side]-gh[gi-2*side]
 				ch.col[i] = art.LandColor(s, x0+x, y0+y, dx, dy)
