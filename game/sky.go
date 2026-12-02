@@ -97,8 +97,8 @@ type key struct{ t, r, g, b float64 }
 
 // light keyframes: night is ~20% of the day and tinted plum rather than blue so it stays warm; golden hour lingers
 var lightKeys = []key{
-	{0.00, 0.40, 0.37, 0.48},
-	{0.10, 0.40, 0.37, 0.48},
+	{0.00, 0.48, 0.44, 0.54},
+	{0.10, 0.48, 0.44, 0.54},
 	{0.16, 0.94, 0.68, 0.62},
 	{0.24, 1.02, 0.94, 0.84},
 	{0.32, 1.00, 1.00, 1.00},
@@ -106,8 +106,8 @@ var lightKeys = []key{
 	{0.68, 1.10, 0.90, 0.68},
 	{0.78, 1.08, 0.80, 0.60},
 	{0.845, 0.78, 0.56, 0.56},
-	{0.88, 0.40, 0.37, 0.48},
-	{1.00, 0.40, 0.37, 0.48},
+	{0.88, 0.48, 0.44, 0.54},
+	{1.00, 0.48, 0.44, 0.54},
 }
 
 // Light returns the ambient colour multiplier and how much of night it is (0–1).

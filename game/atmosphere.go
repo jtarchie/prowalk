@@ -70,6 +70,8 @@ func addPx(img *image.RGBA, x, y int, k float64) {
 	p[i+2] = clampByte(float64(p[i+2]) + 225*k)
 }
 
+const lanternR = 80 // wide enough to light the path a few steps ahead
+
 func clampByte(v float64) uint8 {
 	if v <= 0 {
 		return 0
@@ -84,7 +86,10 @@ func clampByte(v float64) uint8 {
 func (g *Game) grade(img *image.RGBA, d *art.Depth, lx, ly, wrow int) {
 	r, gg, b, night := g.Sky.Light()
 	rain, fog := g.Sky.Now.Rain-g.snowing()*0.6, g.Sky.Now.Fog // snow dims the day less than rain
-	dark := 1 - 0.32*rain - 0.08*g.Sky.Now.Cloud
+	// night is already dark; stacking rain gloom and thick fog on it turns the land to mud, so both ease off as night falls
+	rain *= 1 - 0.7*night
+	fog *= 1 - 0.6*night
+	dark := 1 - 0.32*rain - 0.08*g.Sky.Now.Cloud*(1-night)
 	r, gg, b = r*dark, gg*dark, b*dark
 	fr, fg, fb := 240*r, 236*gg, 226*b // warm white, brighter than any ground so fog reads as fog
 	W, H := img.Rect.Dx(), img.Rect.Dy()
@@ -119,9 +124,9 @@ func (g *Game) gradeRow(p []uint8, rows []int32, y, W, lx, ly, wrow int, r, gg, 
 			lr, lg, lb := r, gg, b
 			if night > 0.05 {
 				dx, dy := float64(x-lx), float64(y-ly)*1.3
-				if d2 := dx*dx + dy*dy; d2 < 56*56 {
+				if d2 := dx*dx + dy*dy; d2 < lanternR*lanternR {
 					// lantern falloff in quantised bands so the glow stays pixel-crisp
-					k := 1 - math.Sqrt(d2)/56
+					k := 1 - math.Sqrt(d2)/lanternR
 					k = math.Floor(k*4+art.Bayer(x, y)*0.9) / 4 * night
 					lr, lg, lb = lr+(1.05-lr)*k, lg+(0.82-lg)*k, lb+(0.56-lb)*k
 				}
