@@ -1,6 +1,10 @@
 package world
 
-import "prowalk/art"
+import (
+	"math"
+
+	"prowalk/art"
+)
 
 const DockW, DockH = 480, 400
 
@@ -50,4 +54,24 @@ func (w *World) placeDock(cx, cy int) dockPair {
 		}
 	}
 	return dockPair{}
+}
+
+// nearDock keeps scatter off a dock, its boat and the bank beside it, so no tree canopy hides them.
+func (w *World) nearDock(x, y, r float64) bool {
+	for cy := floorDiv(int(y-55)-art.DockLen, DockH); cy <= floorDiv(int(y+r)+art.DockLen, DockH); cy++ {
+		for cx := floorDiv(int(x-r)-art.DockLen, DockW); cx <= floorDiv(int(x+r)+art.DockLen, DockW); cx++ {
+			dk, bt, ok := w.Dock(cx, cy)
+			if !ok {
+				continue
+			}
+			ax, ay, bx, by := float64(dk.WX), float64(dk.WY), float64(bt.WX), float64(bt.WY)
+			dx, dy := bx-ax, by-ay
+			k := math.Max(0, math.Min(1, ((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy)))
+			// a canopy rises up-screen from its trunk, so a tree up to 55 rows in front (south) hides the dock too
+			if px, py := ax+dx*k, ay+dy*k; math.Abs(px-x) < r && y-py > -r && y-py < 55 {
+				return true
+			}
+		}
+	}
+	return false
 }

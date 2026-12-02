@@ -70,7 +70,7 @@ func (w *World) Cell(cx, cy int) Thing {
 	if math.Hypot(float64(wx)-l.X, float64(wy)-l.Y) < l.clearing() || w.PathDist(float64(wx), float64(wy)) < 7 {
 		return Thing{} // keep trails and landmark clearings open
 	}
-	if w.nearLadder(float64(wx), float64(wy), 18) {
+	if w.nearLadder(float64(wx), float64(wy), 18) || w.nearDock(float64(wx), float64(wy), 30) {
 		return Thing{}
 	}
 	switch {

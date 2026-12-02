@@ -57,3 +57,28 @@ func TestReachableInAllDirections(t *testing.T) {
 		}
 	}
 }
+
+// TestDocksStayClear: no tree or bush grows over a dock, where its canopy would hide the planks and the boat.
+func TestDocksStayClear(t *testing.T) {
+	for _, seed := range []uint64{7, 42} {
+		w := New(seed)
+		for cy := -6; cy <= 6; cy++ {
+			for cx := -6; cx <= 6; cx++ {
+				dk, bt, ok := w.Dock(cx, cy)
+				if !ok {
+					continue
+				}
+				mx, my := (dk.WX+bt.WX)/2, (dk.WY+bt.WY)/2
+				for y := floorDiv(my-40, CellH); y <= floorDiv(my+60, CellH); y++ {
+					for x := floorDiv(mx-40, CellW); x <= floorDiv(mx+40, CellW); x++ {
+						c := w.Cell(x, y)
+						// trees reach up-screen: a trunk up to ~50 rows in front of the dock puts its canopy over it
+						if (c.Kind == Broadleaf || c.Kind == Conifer || c.Kind == Bush) && math.Abs(float64(c.WX-mx)) < 24 && c.WY-my > -12 && c.WY-my < 50 {
+							t.Errorf("seed %d: kind %d at %d,%d over the dock at %d,%d", seed, c.Kind, c.WX, c.WY, mx, my)
+						}
+					}
+				}
+			}
+		}
+	}
+}
