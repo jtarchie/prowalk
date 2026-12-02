@@ -174,3 +174,32 @@ func TestSectorHolds(t *testing.T) {
 		t.Errorf("a clear diagonal should turn to sector 1, got %d", s)
 	}
 }
+
+// TestWanderNoLongStalls: over a long idle walk the walker never spends more than ~30 s getting nowhere (seats aside).
+func TestWanderNoLongStalls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("long walk")
+	}
+	for _, seed := range []uint64{7, 42, 99, 1234} {
+		g := New(seed)
+		var hist [][2]float64
+		run, worst := 0, 0
+		for i := range 20 * 60 * 60 {
+			g.Update(Input{})
+			if i%60 != 0 {
+				continue
+			}
+			hist = append(hist, [2]float64{g.Player.X, g.Player.Y})
+			n := len(hist)
+			if n > 20 && !g.Player.Sitting && math.Hypot(g.Player.X-hist[n-21][0], g.Player.Y-hist[n-21][1]) < 40 {
+				run++
+				worst = max(worst, run)
+				continue
+			}
+			run = 0
+		}
+		if worst+20 > 40 { // before the fix: 76–139 s pinned at a wading limit, circling a hilltop, or aiming at an unreachable dock
+			t.Errorf("seed %d: stalled for %d s", seed, worst+20)
+		}
+	}
+}

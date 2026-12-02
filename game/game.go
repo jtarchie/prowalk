@@ -148,6 +148,10 @@ func (g *Game) Update(in Input) {
 		dx, dy, run := in.DX, in.DY, in.Run
 		if g.Wandering && !manual {
 			dx, dy = g.Wander.Dir(g.World, &g.Player)
+			if g.Wander.Stalled {
+				// a dock or ladder across water too deep to wade pinned us: forget them for a while
+				g.boatCool, g.ladderCool, g.Wander.Stalled = boatAgain, ladderAgain, false
+			}
 			if tx, ty, ok := g.wanderToDock(); ok {
 				dx, dy = tx, ty
 			}

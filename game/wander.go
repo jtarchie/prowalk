@@ -19,6 +19,10 @@ type Wander struct {
 	checkX     float64
 	checkY     float64
 	checkTicks int
+	sx, sy     float64 // where the stall watchdog last looked
+	stallT     int
+	escape     int  // ticks left committed to an open way out, ignoring trails
+	Stalled    bool // the watchdog fired this tick: the game drops any dock or ladder it was steering for
 }
 
 func angDiff(a, b float64) float64 { return math.Abs(math.Remainder(a-b, 2*math.Pi)) }
@@ -48,8 +52,17 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 		}
 		wd.checkX, wd.checkY, wd.checkTicks = p.X, p.Y, 0
 	}
-	// trails pull the goal: step onto a nearby one, then follow it the way we were already heading
-	if qx, qy, tx, ty, ok := w.NearestOnTrail(p.X, p.Y, 90); ok && math.Abs(tx*math.Cos(wd.Journey)+ty*math.Sin(wd.Journey)) > 0.3 {
+	// watchdog: barely moved in 10 s (circling a trail fork, pinned at a wading limit) means commit to the most open way for a while
+	if wd.stallT++; wd.stallT >= 600 {
+		if math.Hypot(p.X-wd.sx, p.Y-wd.sy) < 80 { // a real 10 s walk covers ~480 px; contour circles on a hilltop span ~70
+			wd.Desire, wd.escape, wd.Stalled = openWay(w, p, wd.Journey), 300, true
+		}
+		wd.sx, wd.sy, wd.stallT = p.X, p.Y, 0
+	}
+	if wd.escape > 0 {
+		wd.escape--
+	} else if qx, qy, tx, ty, ok := w.NearestOnTrail(p.X, p.Y, 90); ok && math.Abs(tx*math.Cos(wd.Journey)+ty*math.Sin(wd.Journey)) > 0.3 {
+		// trails pull the goal: step onto a nearby one, then follow it the way we were already heading
 		if tx*math.Cos(wd.Journey)+ty*math.Sin(wd.Journey) < 0 {
 			tx, ty = -tx, -ty
 		}
@@ -60,12 +73,16 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 	}
 	best, bestCost := wd.Heading, math.Inf(1)
 	here := w.Surface(p.X, p.Y)
-	deep := math.Max(world.WadeDepth, w.Depth(p.X, p.Y))
-	for i := -12; i <= 12; i++ { // nearly a full circle, so a dead end can always be turned out of
+	deep := math.Max(stepDeep, w.Depth(p.X, p.Y)) // the same limit Step walks to, or it aims where it can't go
+	for i := -12; i <= 12; i++ {                  // nearly a full circle, so a dead end can always be turned out of
 		a := wd.Heading + float64(i)*0.25
 		ux, uy := math.Cos(a), math.Sin(a)
-		cost := angDiff(a, wd.Desire)*1.2 + angDiff(a, wd.Heading)*0.8
-		for _, d := range []float64{12, 28, 48} {
+		pull := 1.2
+		if wd.escape > 0 {
+			pull = 4 // escaping: the way out beats slope and habit
+		}
+		cost := angDiff(a, wd.Desire)*pull + angDiff(a, wd.Heading)*0.8
+		for _, d := range []float64{2, 12, 28, 48} { // 2: the very next step, or a sheer shelf at the shore pins us
 			x, y := p.X+ux*d, p.Y+uy*d
 			dep := w.Depth(x, y)
 			if dep >= deep {
@@ -84,4 +101,27 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 	diff := math.Remainder(best-wd.Heading, 2*math.Pi)
 	wd.Heading += math.Max(-0.05, math.Min(0.05, diff))
 	return math.Cos(wd.Heading), math.Sin(wd.Heading)
+}
+
+// openWay is the bearing with the longest run of walkable ground, leaning toward the journey.
+func openWay(w *world.World, p *Player, journey float64) float64 {
+	best, bestScore := journey, math.Inf(-1)
+	for i := range 16 {
+		a := float64(i) * math.Pi / 8
+		reach := 0.0
+		for d := 8.0; d <= 160; d += 8 {
+			dep := w.Depth(p.X+math.Cos(a)*d, p.Y+math.Sin(a)*d)
+			if dep >= stepDeep {
+				break
+			}
+			reach = d
+			if dep > 0 {
+				reach -= 4 // dry beats wading
+			}
+		}
+		if s := reach + 40*math.Cos(a-journey); s > bestScore {
+			best, bestScore = a, s
+		}
+	}
+	return best
 }

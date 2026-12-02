@@ -9,6 +9,9 @@ import (
 
 const baseSpeed = 0.8 // world px per tick: about 48 px/s at 60 tps
 
+// stepDeep is the deepest water a step goes into; wander plans to the same limit.
+const stepDeep = world.WadeDepth - 0.3
+
 // Pace maps grade (height gained per px walked) to a speed multiplier: climbs slow, descents help a little.
 func Pace(grade float64) float64 {
 	if grade < 0 {
@@ -146,7 +149,7 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	v := baseSpeed * p.pace
 	nx, ny := p.X+ux*v, p.Y+uy*v
 	// a step that leaves the water shallower is always allowed, so a shelf right at the wading limit can't trap the walker
-	deep := math.Max(world.WadeDepth-0.3, w.Depth(p.X, p.Y)) // stop short of the wading limit, so the walker never parks on its edge
+	deep := math.Max(stepDeep, w.Depth(p.X, p.Y)) // stop short of the wading limit, so the walker never parks on its edge
 	switch {
 	case w.Depth(nx, ny) < deep:
 	case w.Depth(nx, p.Y) < deep: // slide along the shore instead of stopping dead
