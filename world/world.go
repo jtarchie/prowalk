@@ -133,8 +133,8 @@ func (w *World) Spawn() (float64, float64) {
 					continue
 				}
 				// inside the clearing, clear of the signpost, so the first frame is open ground
-				for _, o := range [][2]float64{{0, 22}, {-18, 14}, {18, -14}, {-22, 0}, {22, 0}} {
-					if x, y := l.X+o[0], l.Y+o[1]; w.Depth(x, y) < -3 {
+				for _, o := range [][2]float64{{0, 22}, {-18, 14}, {18, -14}, {-22, 0}, {22, 0}, {0, 40}, {-36, 20}, {36, 20}} {
+					if x, y := l.X+o[0], l.Y+o[1]; w.Depth(x, y) < -3 && !w.underCanopy(x, y, l) {
 						return x, y
 					}
 				}
@@ -144,7 +144,7 @@ func (w *World) Spawn() (float64, float64) {
 	for r := 0.0; r < 20000; r += 24 {
 		for a := 0.0; a < 2*math.Pi; a += 0.3 {
 			x, y := r*math.Cos(a), r*math.Sin(a)
-			if w.Depth(x, y) < -3 && math.Abs(w.Surface(x+8, y)-w.Surface(x-8, y)) < 4 {
+			if w.Depth(x, y) < -3 && math.Abs(w.Surface(x+8, y)-w.Surface(x-8, y)) < 4 && !w.underCanopy(x, y, Landmark{}) {
 				return x, y
 			}
 		}
@@ -157,4 +157,22 @@ func abs(v int) int {
 		return -v
 	}
 	return v
+}
+
+// underCanopy reports a tree standing just in front of (x,y), whose crown would hide the walker on the first frame.
+func (w *World) underCanopy(x, y float64, l Landmark) bool {
+	for _, t := range l.Things() {
+		if (t.Kind == GiantOak || t.Kind == Maple) && math.Abs(float64(t.WX)-x) < 30 && float64(t.WY)-y > -6 && float64(t.WY)-y < 70 {
+			return true // a landmark's own crowns: the giant oak, the ring of maples
+		}
+	}
+	for cy := floorDiv(int(y)-6, CellH); cy <= floorDiv(int(y)+55, CellH); cy++ {
+		for cx := floorDiv(int(x)-20, CellW); cx <= floorDiv(int(x)+20, CellW); cx++ {
+			t := w.Cell(cx, cy)
+			if (t.Kind == Broadleaf || t.Kind == Conifer) && math.Abs(float64(t.WX)-x) < 16 && float64(t.WY)-y > -6 && float64(t.WY)-y < 50 {
+				return true
+			}
+		}
+	}
+	return false
 }

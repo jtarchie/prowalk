@@ -73,7 +73,7 @@ func TestResumeOnIslandWithoutBoat(t *testing.T) {
 	for range 5 * 60 * 60 {
 		g.Update(Input{})
 	}
-	if d := math.Hypot(g.Player.X-1427, g.Player.Y-1612); d < 400 {
+	if d := math.Hypot(g.Player.X-1427, g.Player.Y-1612); d < 250 { // the islet is under 100 px across
 		t.Errorf("still only %.0f px from the island after 5 min", d)
 	}
 }

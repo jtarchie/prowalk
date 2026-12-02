@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 )
 
 // Eight-way and climbing frames for the walker, eight-way and swimming frames for the dog, and the props that light the night.
@@ -76,7 +77,55 @@ func init() {
 	w["back3A"] = with(back3, "....LL..LL....", "....LL...LL...", "...bb....bb...")
 	w["back3B"] = with(back3, "......LLL.....", "......LL......", "......bb......")
 
+	// walking toward or away from the camera: the body dips a pixel on each stride and the arms swing, or it slides
+	bob := func(rows []string) []string {
+		out := append([]string{strings.Repeat(".", len(rows[0]))}, rows[:14]...)
+		return append(out, rows[15:]...)
+	}
+	swing := func(rows []string, a, b, c string) []string {
+		out := append([]string{}, rows...)
+		out[10], out[11], out[12] = a, b, c
+		return out
+	}
+	w["frontA"] = bob(swing(w["frontA"], "..KCCCCCCCCC..", "..CCCCCCCCCC..", "...CCCCCCCCK.."))
+	w["frontB"] = bob(swing(w["frontB"], "..CCCCCCCCCK..", "..CCCCCCCCCC..", "..KCCCCCCCC..."))
+	w["backA"] = bob(swing(w["backA"], "..KCPPPPPPCC..", "..CCPPPPPPCC..", "...CCPPPPCCK.."))
+	w["backB"] = bob(swing(w["backB"], "..CCPPPPPPCK..", "..CCPPPPPPCC..", "..KCCPPPPCC..."))
+
 	d := creatures["dog"].frames
+	// the side view, sized like the others (it was 22 px long and leggy, and read as a deer), on the shared 22-wide canvas
+	side := []string{
+		"..............EE......",
+		".............EDDDD....",
+		".............DDDeDD...",
+		"....T........DDDDDDn..",
+		"...TT........DDDCC....",
+		"...T..DDDDDDDDDCC.....",
+		"....DDDDDDDDDDDCC.....",
+		"....DDDDDDDDDDDD......",
+		".....DDDDDDDDDD.......",
+		".....DD.DD..DD.DD.....",
+		".....DD.DD..DD.DD.....",
+		".....ss.ss..ss.ss.....",
+	}
+	d["idle"] = side
+	d["walkA"] = with(side, "....DD..DD..DD..DD....", "...DD....DDDD....DD...", "...ss.....ssss....ss..")
+	d["walkB"] = with(side, "......DDDD...DDDD.....", "......DD.DD..DD.DD....", "......ss.ss..ss.ss....")
+	d["wag"] = append([]string{side[0], side[1], side[2], "..TT.........DDDDDDn..", "...TT........DDDCC....", "....T.DDDDDDDDDCC....."}, side[6:]...)
+	d["sniff"] = []string{
+		"......................",
+		"......................",
+		"......................",
+		"....T.................",
+		"...TT.................",
+		"...T..DDDDDDDDDE......",
+		"....DDDDDDDDDDDEDD....",
+		"....DDDDDDDDDDDDDeD...",
+		".....DDDDDDDDDDCDDDn..",
+		".....DD.DD..DD.DD.....",
+		".....DD.DD..DD.DD.....",
+		".....ss.ss..ss.ss.....",
+	}
 	dogFront := []string{
 		"....E....E....",
 		"....EDDDDE....",
@@ -92,19 +141,19 @@ func init() {
 		"....DD..DD....",
 		"....ss..ss....",
 	}
-	dogBack := []string{
+	dogBack := []string{ // going away: head beyond the shoulders, tail up, broad haunches nearest the eye
 		"....E....E....",
 		"....EDDDDE....",
-		"....DDDDDD....",
-		"...DDDDDDDD...",
-		"...DDDDDDDD...",
-		"...DDDTTDDD...",
-		"...DDTTTTDD...",
-		"....DDTTDD....",
-		"....DDDDDD....",
-		"....DD..DD....",
-		"....DD..DD....",
-		"....ss..ss....",
+		".....DDDD.....",
+		"....DDDDDD..T.",
+		"...DDDDDDDD.T.",
+		"...DDDDDDDDTT.",
+		"..DDDDDDDDDD..",
+		"..DDDDDDDDDD..",
+		"..DDDDCCDDDD..",
+		"...DD....DD...",
+		"...DD....DD...",
+		"...ss....ss...",
 	}
 	dogFront3 := []string{
 		"...........E..E...",
@@ -137,8 +186,8 @@ func init() {
 	d["front"], d["back"], d["front3"], d["back3"] = dogFront, dogBack, dogFront3, dogBack3
 	d["frontA"] = with(dogFront, "....DD..DD....", "....ss..DD....", "........ss....")
 	d["frontB"] = with(dogFront, "....DD..DD....", "....DD..ss....", "....ss........")
-	d["backA"] = with(dogBack, "....DD..DD....", "....ss..DD....", "........ss....")
-	d["backB"] = with(dogBack, "....DD..DD....", "....DD..ss....", "....ss........")
+	d["backA"] = with(dogBack, "...DD....DD...", "...ss....DD...", ".........ss...")
+	d["backB"] = with(dogBack, "...DD....DD...", "...DD....ss...", "...ss.........")
 	d["front3A"] = with(dogFront3, "...DD..DD..DD..DD.", "...ss...DD.ss..DD.", "........ss.....ss.")
 	d["back3A"] = with(dogBack3, "..DD..DD..DD..DD..", "..ss...DD.ss..DD..", ".......ss.....ss..")
 	d["front3B"] = with(dogFront3, "....DD..DD..DD..DD", "....DD..ss..DD..ss", "....ss......ss....")

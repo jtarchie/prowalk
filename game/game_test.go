@@ -47,7 +47,7 @@ func TestLongWalkMemoryBounded(t *testing.T) {
 			g.Draw(r)
 		}
 	}
-	if n := g.Chunks.Len(); n > 400 {
+	if n := g.Chunks.Len(); n > 700 { // eviction starts at 640: the prefetch ring covers the 2x wide view
 		t.Fatalf("chunk cache grew to %d", n)
 	}
 }

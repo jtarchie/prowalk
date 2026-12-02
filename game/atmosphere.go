@@ -3,6 +3,7 @@ package game
 import (
 	"image"
 	"math"
+	"runtime"
 	"sync"
 
 	"prowalk/art"
@@ -18,28 +19,42 @@ func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 	W, H := img.Rect.Dx(), img.Rect.Dy()
 	gw, gh := W/blk+2, H/blk+2
 	field := make([]float64, gw*gh)
-	for gy := range gh {
-		for gx := range gw {
-			wy := float64(d.Row[min(gy*blk, H-1)*W+min(gx*blk, W-1)])
-			field[gy*gw+gx] = art.FBM(g.World.Seed+40, (float64(gx*blk+ox)-g.Sky.WindX)/240, (wy-g.Sky.WindY)/180, 3)
-		}
-	}
-	th := 1 - cover*0.55
-	for y := range H {
-		gy, fy := y/blk, float64(y%blk)/blk
-		for x := range W {
-			gx, fx := x/blk, float64(x%blk)/blk
-			i := gy*gw + gx
-			top := field[i] + (field[i+1]-field[i])*fx
-			bot := field[i+gw] + (field[i+gw+1]-field[i+gw])*fx
-			n := top + (bot-top)*fy
-			// dithered rim so cloud edges stay soft but on-grid
-			if n < th-0.04 || (n < th+0.04 && art.Bayer(x, y) > (n-th+0.04)/0.08) {
-				continue
+	inRows(gh, func(gy0, gy1 int) {
+		for gy := gy0; gy < gy1; gy++ {
+			for gx := range gw {
+				wy := float64(d.Row[min(gy*blk, H-1)*W+min(gx*blk, W-1)])
+				field[gy*gw+gx] = art.FBM(g.World.Seed+40, (float64(gx*blk+ox)-g.Sky.WindX)/240, (wy-g.Sky.WindY)/180, 3)
 			}
-			art.Shade(img, x, y, 0.26)
 		}
+	})
+	th := 1 - cover*0.55
+	inRows(H, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			gy, fy := y/blk, float64(y%blk)/blk
+			for x := range W {
+				gx, fx := x/blk, float64(x%blk)/blk
+				i := gy*gw + gx
+				top := field[i] + (field[i+1]-field[i])*fx
+				bot := field[i+gw] + (field[i+gw+1]-field[i+gw])*fx
+				n := top + (bot-top)*fy
+				// dithered rim so cloud edges stay soft but on-grid
+				if n < th-0.04 || (n < th+0.04 && art.Bayer(x, y) > (n-th+0.04)/0.08) {
+					continue
+				}
+				art.Shade(img, x, y, 0.26)
+			}
+		}
+	})
+}
+
+// inRows splits rows 0..n into one band per core and runs them at once; the rows must be independent.
+func inRows(n int, f func(y0, y1 int)) {
+	bands := runtime.NumCPU()
+	var wg sync.WaitGroup
+	for b := range bands {
+		wg.Go(func() { f(b*n/bands, (b+1)*n/bands) })
 	}
+	wg.Wait()
 }
 
 // rain falls in screen space, slanted by the wind, with tiny splashes.
@@ -104,7 +119,7 @@ func (g *Game) grade(img *image.RGBA, d *art.Depth, lights []light, wrow int) {
 	}
 	p := img.Pix
 	// rows are independent, so split them across cores
-	const bands = 6
+	bands := runtime.NumCPU() // rows are independent: one band per core
 	var wg sync.WaitGroup
 	for band := range bands {
 		wg.Go(func() {
@@ -127,7 +142,7 @@ func (g *Game) gradeRow(p []uint8, rows []int32, y, W int, lights []light, wrow 
 		for x := range W {
 			i := (y*W + x) * 4
 			cr, cg, cb := float64(p[i]), float64(p[i+1]), float64(p[i+2])
-			if gray := rain*0.35 + night*0.35; gray > 0.01 {
+			if gray := rain*0.35 + night*night*0.35; gray > 0.01 { // squared: dusk keeps its colour, full night drains it
 				// rain and night both drain colour; at night that keeps water from glowing electric blue
 				l := cr*0.3 + cg*0.59 + cb*0.11
 				k := gray

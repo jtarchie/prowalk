@@ -4,6 +4,8 @@ package game
 import (
 	"image/color"
 	"math"
+	"runtime"
+	"sync"
 
 	"prowalk/art"
 	"prowalk/world"
@@ -111,7 +113,7 @@ func (c *Chunks) peek(cx, cy int) *chunk { return c.m[[2]int{cx, cy}] }
 // Evict drops chunks unseen for a while so an endless walk keeps memory flat.
 func (c *Chunks) Evict() {
 	c.frame++
-	if len(c.m) < 320 {
+	if len(c.m) < 640 { // the prefetch ring alone is ~400 chunks; at ~60 KB each this stays near 40 MB
 		return
 	}
 	for k, ch := range c.m {
@@ -230,4 +232,32 @@ func bake(w *world.World, cx, cy int) *chunk {
 func (c *Chunks) at(wx, wy int) (*chunk, int) {
 	cx, cy := floorDiv(wx, CS), floorDiv(wy, CS)
 	return c.get(cx, cy), (wy-cy*CS)*CS + (wx - cx*CS)
+}
+
+// Warm bakes every missing chunk in the given ranges at once, across all cores, each baker with its own world.
+func (c *Chunks) Warm(cx0, cx1, cy0, cy1 int) {
+	var keys [][2]int
+	for cy := cy0; cy <= cy1; cy++ {
+		for cx := cx0; cx <= cx1; cx++ {
+			if c.m[[2]int{cx, cy}] == nil {
+				keys = append(keys, [2]int{cx, cy})
+			}
+		}
+	}
+	out := make([]*chunk, len(keys))
+	n := max(1, runtime.NumCPU())
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			w := world.New(c.w.Seed)
+			for j := i; j < len(keys); j += n {
+				out[j] = bake(w, keys[j][0], keys[j][1])
+			}
+		})
+	}
+	wg.Wait()
+	for j, k := range keys {
+		out[j].used = c.frame
+		c.m[k] = out[j]
+	}
 }

@@ -179,8 +179,9 @@ func (g *Game) updateView() {
 		g.viewWant = 0
 		return
 	}
-	// sitting down zooms promptly; hills must persuade for 3 s, and nothing switches within 10 s of the last switch
-	if g.viewWant += 15; ((g.Player.Sitting && g.chose) || g.viewWant >= 180) && g.viewHold >= 600 {
+	// sitting down zooms promptly; hills must persuade for 6 s and wait 30 s after the last switch, so it rarely pumps
+	sat := g.Player.Sitting && g.chose
+	if g.viewWant += 15; (sat && g.viewHold >= 300) || (g.viewWant >= 360 && g.viewHold >= 1800) {
 		g.Wide, g.viewWant, g.viewHold = want, 0, 0
 	}
 }

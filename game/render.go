@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"runtime"
 	"sort"
 	"sync"
 
@@ -80,6 +81,14 @@ func swayAmp(k world.Kind) float64 {
 	return 0
 }
 
+// Warm bakes every chunk a w×h view around the camera needs, in parallel, so the first frame doesn't stall.
+func (g *Game) Warm(w, h int) {
+	ox := int(math.Round(g.camX)) - w/2
+	oy := int(math.Round(g.camY*art.Squash-g.camZ)) - h/2
+	near := int(float64(oy+h+maxRise)/art.Squash) + 2
+	g.Chunks.Warm(floorDiv(ox-40, CS), floorDiv(ox+w+40, CS), floorDiv(int(float64(oy-maxRise)/art.Squash)-2, CS), floorDiv(near, CS))
+}
+
 // Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
 func (g *Game) Draw(r *Renderer) {
 	img, d := r.Img, r.depth
@@ -91,11 +100,16 @@ func (g *Game) Draw(r *Renderer) {
 
 	g.dawn = g.dawnFrost()
 	g.Chunks.Collect()
+	if g.Tick == 0 {
+		g.Warm(W, H) // the very first frame: bake it all at once across cores rather than one chunk at a time
+	}
 	cx0, cx1 := floorDiv(ox, CS), floorDiv(ox+W-1, CS)
 	cy0, cy1 := floorDiv(int(float64(oy-maxRise)/art.Squash)-2, CS), floorDiv(near, CS)
-	// a two-chunk ring around the view bakes in the background before the walker gets there
-	for cy := cy0 - 2; cy <= cy1+2; cy++ {
-		for cx := cx0 - 2; cx <= cx1+2; cx++ {
+	// a ring around the view bakes in the background before the walker gets there; it reaches as far as the
+	// zoomed-out view, so widening never has to bake on this thread
+	mx, my := 2+(W/2+CS-1)/CS, 2+(H*2/3+CS-1)/CS // at 4x the wide view is twice the normal one
+	for cy := cy0 - my; cy <= cy1+my; cy++ {
+		for cx := cx0 - mx; cx <= cx1+mx; cx++ {
 			g.Chunks.Prefetch(cx, cy)
 		}
 	}
@@ -108,7 +122,7 @@ func (g *Game) Draw(r *Renderer) {
 		cols[cx-cx0] = col
 	}
 	// columns only read baked chunks, so they can be drawn in parallel
-	const bands = 8
+	bands := runtime.NumCPU() // columns are independent: one band per core
 	var wg sync.WaitGroup
 	for band := range bands {
 		wg.Go(func() {
@@ -165,6 +179,7 @@ func (g *Game) Draw(r *Renderer) {
 			flip: a.FacingLeft, shadow: th.Shadow})
 	}
 	p := &g.Player
+	var dogE *drawable
 	if dg := g.dog; dg != nil {
 		f, left := dg.Frame(g.Tick, p)
 		e := drawable{s: art.Creature("dog", f), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
@@ -173,6 +188,7 @@ func (g *Game) Draw(r *Renderer) {
 			e.wade, e.shadow = 2+int(dep), false // paddling through the shallows: legs under the water
 		}
 		ds = append(ds, e)
+		dogE = &e
 	}
 	lift := p.Lift
 	if b := g.boat; b != nil {
@@ -222,12 +238,20 @@ func (g *Game) Draw(r *Renderer) {
 			blit(img, d, e, nil)
 		}
 	}
+	var walker map[image.Point]bool
 	switch {
 	case g.Player.Rowing: // the hull hides the legs on purpose
 	case g.Player.Wading:
-		silhouette(img, wk, wk.y-4) // above the waterline only
+		walker = silhouette(img, wk, wk.y-4, nil) // above the waterline only
 	default:
-		silhouette(img, wk, img.Rect.Max.Y)
+		walker = silhouette(img, wk, img.Rect.Max.Y, nil)
+	}
+	if dogE != nil && !g.dog.Swimming {
+		below := img.Rect.Max.Y
+		if dogE.wade > 0 {
+			below = dogE.y - min(dogE.wade, 4)
+		}
+		silhouette(img, *dogE, below, walker) // never ghosted over the walker standing in front of it
 	}
 	g.drawDogSplash(img, ox, oy)
 	g.drawFlock(img, ox, oy)
@@ -289,12 +313,12 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 	}
 }
 
-// silhouette paints a warm outline of the walker wherever trees or hills cover them, so the player is never lost in a wood.
-func silhouette(img *image.RGBA, e drawable, below int) {
+// silhouette shows the walker (or dog) through trees and hills that cover them: their own colours, faded into
+// the cover and ringed in plum, so facing and stride still read and they are never lost in a wood.
+func silhouette(img *image.RGBA, e drawable, below int, skip map[image.Point]bool) map[image.Point]bool {
 	s := e.s
 	b := s.Img.Bounds()
-	// first find which of the walker's pixels ended up covered
-	hidden := map[image.Point]bool{}
+	hidden := map[image.Point]color.RGBA{}
 	mine := map[image.Point]bool{}
 	for sy := 0; sy < b.Dy(); sy++ {
 		for sx := 0; sx < b.Dx(); sx++ {
@@ -311,16 +335,17 @@ func silhouette(img *image.RGBA, e drawable, below int) {
 			if pt.Y >= below {
 				continue
 			}
-			if pt.In(img.Rect) && img.RGBAAt(pt.X, pt.Y) != c {
-				hidden[pt] = true
+			if pt.In(img.Rect) && img.RGBAAt(pt.X, pt.Y) != c && !skip[pt] {
+				hidden[pt] = c
 			}
 		}
 	}
-	// a cream fill ringed in dark plum reads against green woods and orange autumn alike
-	fill, ring := color.RGBA{0xfc, 0xec, 0xc8, 255}, color.RGBA{0x3a, 0x26, 0x3e, 255}
-	for pt := range hidden {
+	ring := color.RGBA{0x3a, 0x26, 0x3e, 255}
+	for pt, c := range hidden {
 		o := img.RGBAAt(pt.X, pt.Y)
-		img.SetRGBA(pt.X, pt.Y, color.RGBA{lerp8(o.R, fill.R, 0.8), lerp8(o.G, fill.G, 0.8), lerp8(o.B, fill.B, 0.8), 255})
+		// lifted a touch toward cream, so a dark cloak still reads against dark leaves
+		c = color.RGBA{lerp8(c.R, 0xfc, 0.25), lerp8(c.G, 0xec, 0.25), lerp8(c.B, 0xc8, 0.25), 255}
+		img.SetRGBA(pt.X, pt.Y, color.RGBA{lerp8(o.R, c.R, 0.7), lerp8(o.G, c.G, 0.7), lerp8(o.B, c.B, 0.7), 255})
 		for _, n := range [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 			q := pt.Add(n)
 			if !mine[q] && q.In(img.Rect) {
@@ -329,6 +354,7 @@ func silhouette(img *image.RGBA, e drawable, below int) {
 			}
 		}
 	}
+	return mine
 }
 
 func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
@@ -451,8 +477,13 @@ func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int
 		span := top - y
 		for py := max(y, 0); py < top; py++ {
 			cc := c
-			if !water && span > 3 && py > y+1 {
-				cc = art.BankColor(ch.kind[i], wx, py-y, span) // steep near-face: exposed earth
+			switch {
+			case water || py <= y+1:
+			case span > 8:
+				cc = art.BankColor(ch.kind[i], wx, py-y, span) // a tall face: exposed earth
+			case span > 2:
+				// a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched in stripes
+				cc = art.Darken(c, 0.1+0.025*float64(py-y))
 			}
 			img.SetRGBA(sx, py, cc)
 			d.Row[py*W+sx] = int32(wy)

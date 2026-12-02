@@ -19,7 +19,7 @@ type Wander struct {
 	checkX     float64
 	checkY     float64
 	checkTicks int
-	sx, sy     float64 // where the stall watchdog last looked
+	sx, sy, sh float64 // where the stall watchdog last looked, and the heading then
 	stallT     int
 	escape     int  // ticks left committed to an open way out, ignoring trails
 	Stalled    bool // the watchdog fired this tick: the game drops any dock or ladder it was steering for
@@ -54,10 +54,11 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 	}
 	// watchdog: barely moved in 10 s (circling a trail fork, pinned at a wading limit) means commit to the most open way for a while
 	if wd.stallT++; wd.stallT >= 600 {
-		if math.Hypot(p.X-wd.sx, p.Y-wd.sy) < 80 { // a real 10 s walk covers ~480 px; contour circles on a hilltop span ~70
+		// a real 10 s walk covers ~480 px; contour circles span 70–90 px, and any loop turns the heading a full circle
+		if math.Hypot(p.X-wd.sx, p.Y-wd.sy) < 80 || math.Abs(wd.Heading-wd.sh) > 2*math.Pi {
 			wd.Desire, wd.escape, wd.Stalled = openWay(w, p, wd.Journey), 300, true
 		}
-		wd.sx, wd.sy, wd.stallT = p.X, p.Y, 0
+		wd.sx, wd.sy, wd.sh, wd.stallT = p.X, p.Y, wd.Heading, 0
 	}
 	if wd.escape > 0 {
 		wd.escape--
@@ -90,7 +91,7 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 				break
 			}
 			if dep > 0 {
-				cost += 0.8 // wading is allowed but a hiker prefers dry feet
+				cost += 2 // wading is allowed but a hiker prefers dry feet, and it halves the pace
 			}
 			cost += math.Abs(w.Surface(x, y)-here) / d * 1.5
 		}

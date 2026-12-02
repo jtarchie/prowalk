@@ -13,7 +13,7 @@ const (
 	holdToSteer = 30     // ticks a still press waits before it becomes steering; moving the pointer steers sooner
 	dragToSteer = 6      // px the pointer moves while pressed before a click becomes steering
 	cursorRest  = 3 * 60 // a still cursor fades after this long
-	goalGiveUp  = 3 * 60 // no closer for this long and a click target is dropped (deep water, say)
+	goalGiveUp  = 8 * 60 // no closer for this long and a click target is dropped; long enough to walk a detour round a pond
 	arrive      = 3.0    // px from a spot that counts as there
 	actReach    = 12.0   // px from a thing that counts as there, before doing its action
 )
@@ -285,7 +285,7 @@ func setPx(img *image.RGBA, x, y int, c color.RGBA) {
 	}
 }
 
-// drawPointer adds the hover outline, the destination ring and the cursor on top of the finished frame.
+// drawPointer adds the hover outline and the destination ring on top of the finished frame.
 func (g *Game) drawPointer(img *image.RGBA, ox, oy int) {
 	pt := &g.ptr
 	if pt.hovering {
@@ -319,16 +319,25 @@ func (g *Game) drawPointer(img *image.RGBA, ox, oy int) {
 			}
 		}
 	}
-	if pt.on && pt.still < cursorRest {
-		for j, row := range cursorRows {
-			for i := range len(row) {
-				switch row[i] {
-				case 'o':
-					setPx(img, pt.x+i, pt.y+j, cursorPlum)
-				case 'c':
-					setPx(img, pt.x+i, pt.y+j, cursorCream)
-				}
+}
+
+// Cursor is where to draw the pointer, in frame pixels, while it should show; the window draws it above the cards.
+func (g *Game) Cursor() (x, y int, show bool) {
+	return g.ptr.x, g.ptr.y, g.ptr.on && g.ptr.still < cursorRest
+}
+
+// CursorImage is the pixel cursor: cream with a plum edge, at the art's own pixel size.
+func CursorImage() *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, len(cursorRows[0]), len(cursorRows)))
+	for j, row := range cursorRows {
+		for i := range len(row) {
+			switch row[i] {
+			case 'o':
+				img.SetRGBA(i, j, cursorPlum)
+			case 'c':
+				img.SetRGBA(i, j, cursorCream)
 			}
 		}
 	}
+	return img
 }
