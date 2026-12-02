@@ -27,6 +27,9 @@ import (
 
 const W, H = 480, 270
 
+// version is stamped at build time (-ldflags "-X main.version=v1.2.3"), so a shipped build can say what it is.
+var version = "dev"
+
 type app struct {
 	g         *game.Game
 	r         *game.Renderer
@@ -239,10 +242,15 @@ func saveShot(img *ebiten.Image, path string) {
 func main() {
 	seed := flag.Uint64("seed", 0, "world seed (0 resumes the last walk, or picks one at random)")
 	fresh := flag.Bool("new", false, "start a fresh walk instead of resuming the last one")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	frames := flag.Int("frames", 0, "quit after this many frames (for smoke tests)")
 	shot := flag.String("shot", "", "with -frames, save the last game frame (with cards) to this PNG")
 	prof := flag.String("cpuprofile", "", "write a CPU profile here")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 	if *prof != "" {
 		f, err := os.Create(*prof)
 		if err != nil {

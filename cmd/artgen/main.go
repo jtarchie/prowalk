@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -66,6 +67,32 @@ func main() {
 			art.Blit(crit, s, i*32+16, 34, false)
 		}
 		save(*out, "critters.png", crit, 4)
+	}
+
+	if *only == "icon" {
+		// the app icon: a sunny golden hill, a tree and the walker, on a 64 px canvas scaled 16x to 1024
+		ic := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		for y := range 64 {
+			for x := range 64 {
+				c := art.Water.Pick(0.92-float64(y)/64*0.35, x, y, 0) // pale warm-blue sky
+				hill := 40 + 6*math.Sin(float64(x)/11) - float64(x)/12
+				switch {
+				case float64(y) > hill+8:
+					c = art.GoldGrass.Pick(0.55-float64(y-48)/40, x, y, 0.3)
+				case float64(y) > hill:
+					c = art.GoldGrass.Pick(0.75-(float64(y)-hill)/30, x, y, 0.3)
+				}
+				ic.SetRGBA(x, y, c)
+			}
+		}
+		tree := art.Broadleaf(11, art.Autumn)
+		art.CastShadow(ic, tree, 20, 47)
+		art.Blit(ic, tree, 20, 47, false)
+		w := art.Creature("walker", "side")
+		art.CastShadow(ic, w, 40, 52)
+		art.Blit(ic, w, 40, 52, false)
+		save(*out, "icon.png", ic, 16)
+		return
 	}
 
 	if run("landmarks") {
