@@ -179,8 +179,12 @@ func (g *Game) Draw(r *Renderer) {
 		}
 		blit(img, d, e, nil)
 	}
-	if !g.Player.Wading && !g.Player.Rowing { // wading and rowing hide the legs on purpose
-		silhouette(img, wk)
+	switch {
+	case g.Player.Rowing: // the hull hides the legs on purpose
+	case g.Player.Wading:
+		silhouette(img, wk, wk.y-4) // above the waterline only
+	default:
+		silhouette(img, wk, img.Rect.Max.Y)
 	}
 	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
@@ -224,9 +228,12 @@ func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 }
 
 // silhouette paints a warm outline of the walker wherever trees or hills cover them, so the player is never lost in a wood.
-func silhouette(img *image.RGBA, e drawable) {
+func silhouette(img *image.RGBA, e drawable, below int) {
 	s := e.s
 	b := s.Img.Bounds()
+	// first find which of the walker's pixels ended up covered
+	hidden := map[image.Point]bool{}
+	mine := map[image.Point]bool{}
 	for sy := 0; sy < b.Dy(); sy++ {
 		for sx := 0; sx < b.Dx(); sx++ {
 			c := s.Img.RGBAAt(sx, sy)
@@ -237,12 +244,27 @@ func silhouette(img *image.RGBA, e drawable) {
 			if e.flip {
 				dx = s.AX - sx
 			}
-			x, y := e.x+dx, e.y+sy-s.AY
-			if !image.Pt(x, y).In(img.Rect) || img.RGBAAt(x, y) == c {
+			pt := image.Pt(e.x+dx, e.y+sy-s.AY)
+			mine[pt] = true
+			if pt.Y >= below {
 				continue
 			}
-			o := img.RGBAAt(x, y)
-			img.SetRGBA(x, y, color.RGBA{uint8((int(o.R) + 3*0xfa) / 4), uint8((int(o.G) + 3*0xd2) / 4), uint8((int(o.B) + 3*0x84) / 4), 255})
+			if pt.In(img.Rect) && img.RGBAAt(pt.X, pt.Y) != c {
+				hidden[pt] = true
+			}
+		}
+	}
+	// a cream fill ringed in dark plum reads against green woods and orange autumn alike
+	fill, ring := color.RGBA{0xfc, 0xec, 0xc8, 255}, color.RGBA{0x3a, 0x26, 0x3e, 255}
+	for pt := range hidden {
+		o := img.RGBAAt(pt.X, pt.Y)
+		img.SetRGBA(pt.X, pt.Y, color.RGBA{lerp8(o.R, fill.R, 0.8), lerp8(o.G, fill.G, 0.8), lerp8(o.B, fill.B, 0.8), 255})
+		for _, n := range [4]image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+			q := pt.Add(n)
+			if !mine[q] && q.In(img.Rect) {
+				o := img.RGBAAt(q.X, q.Y)
+				img.SetRGBA(q.X, q.Y, color.RGBA{lerp8(o.R, ring.R, 0.7), lerp8(o.G, ring.G, 0.7), lerp8(o.B, ring.B, 0.7), 255})
+			}
 		}
 	}
 }

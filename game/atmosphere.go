@@ -8,30 +8,36 @@ import (
 	"prowalk/art"
 )
 
-// clouds shade the frame where a drifting world-space field crosses the cover threshold; sampled per 4×4 block to stay cheap.
+// clouds sample their drifting field every 4 px and blend per pixel, so edges are soft at a coarse sample's cost.
 func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 	cover := g.Sky.Now.Cloud
 	if cover < 0.05 {
 		return
 	}
+	const blk = 4
 	W, H := img.Rect.Dx(), img.Rect.Dy()
+	gw, gh := W/blk+2, H/blk+2
+	field := make([]float64, gw*gh)
+	for gy := range gh {
+		for gx := range gw {
+			wy := float64(d.Row[min(gy*blk, H-1)*W+min(gx*blk, W-1)])
+			field[gy*gw+gx] = art.FBM(g.World.Seed+40, (float64(gx*blk+ox)-g.Sky.WindX)/240, (wy-g.Sky.WindY)/180, 3)
+		}
+	}
 	th := 1 - cover*0.55
-	for by := 0; by < H; by += 4 {
-		for bx := 0; bx < W; bx += 4 {
-			wy := float64(d.Row[min(by+2, H-1)*W+min(bx+2, W-1)])
-			n := art.FBM(g.World.Seed+40, (float64(bx+ox)-g.Sky.WindX)/240, (wy-g.Sky.WindY)/180, 3)
-			if n < th-0.04 {
+	for y := range H {
+		gy, fy := y/blk, float64(y%blk)/blk
+		for x := range W {
+			gx, fx := x/blk, float64(x%blk)/blk
+			i := gy*gw + gx
+			top := field[i] + (field[i+1]-field[i])*fx
+			bot := field[i+gw] + (field[i+gw+1]-field[i+gw])*fx
+			n := top + (bot-top)*fy
+			// dithered rim so cloud edges stay soft but on-grid
+			if n < th-0.04 || (n < th+0.04 && art.Bayer(x, y) > (n-th+0.04)/0.08) {
 				continue
 			}
-			for y := by; y < min(by+4, H); y++ {
-				for x := bx; x < min(bx+4, W); x++ {
-					// dithered rim so cloud edges stay soft but on-grid
-					if n < th+0.04 && art.Bayer(x, y) > (n-th+0.04)/0.08 {
-						continue
-					}
-					art.Shade(img, x, y, 0.26)
-				}
-			}
+			art.Shade(img, x, y, 0.26)
 		}
 	}
 }

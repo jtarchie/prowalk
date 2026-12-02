@@ -45,7 +45,7 @@ func (g *Game) walkerPrints(before float64) {
 		return
 	}
 	side := float64(int(p.dist/9)%2*2 - 1)
-	g.stamp(p.X-p.uy*side*1.6, p.Y+p.ux*side*1.6+1, 2)
+	g.stamp(p.X-p.uy*side*2.5, p.Y+p.ux*side*2.5+1, 2) // wide enough apart to read as two tracks
 }
 
 var printShade = color.RGBA{0x7a, 0x6a, 0x8e, 255}
