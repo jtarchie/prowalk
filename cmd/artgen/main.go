@@ -69,6 +69,10 @@ func main() {
 		save(*out, "critters.png", crit, 4)
 	}
 
+	if *only == "next" {
+		next(*out)
+		return
+	}
 	if *only == "icon" {
 		// the app icon: a sunny golden hill, a tree and the walker, on a 64 px canvas scaled 16x to 1024
 		ic := image.NewRGBA(image.Rect(0, 0, 64, 64))

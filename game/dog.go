@@ -8,25 +8,34 @@ import (
 )
 
 const (
-	dogStay    = 4 * 60 * 60 // how long a dog walks with you before heading home
-	dogForget  = 500         // farther than this from the walker and a homeward dog is simply home
-	dogCatchUp = 280         // farther than this from the walker and a following dog finds its own way back to you
+	dogStay   = 4 * 60 * 60 // how long a dog walks with you before heading home
+	dogForget = 500         // farther than this from the walker and a homeward dog is simply home
+	dogLost   = 280         // farther than this and the dog has lost you: it comes running in from out of sight
+	dogBack   = 22.0        // how far back along the walker's trail the dog keeps
+	dogOffscr = 300.0       // where a lost dog reappears: behind the walker and well out of view
+	swimDepth = 1.2         // deeper than this a dog swims
+	dogSwim   = 1.1         // top swimming speed: a little quicker than rowing, so it keeps up with the boat
+	dogHold   = 12          // ticks a dog keeps a view before it may turn again
 )
 
 // Dog walks with the player for a while after being invited, then trots home to its landmark.
 type Dog struct {
-	home       world.Thing
-	X, Y       float64
-	tx, ty     float64
-	t, wait    int
-	stuck      int
-	homeward   bool
-	moving     bool
-	sniffing   bool
-	dist       float64
-	FacingLeft bool
-	rng        *rand.Rand
-	crumbs     [][2]float64 // where the walker has been, for the dog to trace
+	home     world.Thing
+	X, Y     float64
+	tx, ty   float64
+	t, wait  int
+	homeward bool
+	moving   bool
+	sniffing bool
+	Swimming bool
+	shake    int // ticks left shaking off water
+	dist     float64
+	sector   int // 8-way view, as for the walker
+	hold     int // ticks since the view last changed
+	left     bool
+	rng      *rand.Rand
+	trail    [][2]float64 // the walker's footsteps, oldest first, about 2 px apart
+	next     int          // the trail point the dog is heading for
 }
 
 // homeDog is a dozing dog within reach of the walker, unless one is already with us.
@@ -47,8 +56,49 @@ func (g *Game) invite() bool {
 }
 
 func (g *Game) adopt(t world.Thing) {
-	g.dog = &Dog{home: t, X: float64(t.WX), Y: float64(t.WY), tx: float64(t.WX), ty: float64(t.WY), wait: 40,
+	g.dog = &Dog{home: t, X: float64(t.WX), Y: float64(t.WY), tx: float64(t.WX), ty: float64(t.WY), wait: 40, sector: 2,
 		rng: rand.New(rand.NewPCG(t.Var, uint64(g.Tick)))}
+}
+
+// follow aims at one path only (catch-up point or dogBack px back), so the target never jumps sideways.
+func (d *Dog) follow(p *Player) (float64, float64) {
+	back, i := 0.0, len(d.trail)-1
+	px, py := p.X, p.Y
+	for ; i >= 0; i-- {
+		qx, qy := d.trail[i][0], d.trail[i][1]
+		l := math.Hypot(px-qx, py-qy)
+		if l > 0 && back+l >= dogBack {
+			// slide along this step, so the target glides with the walker instead of hopping crumb to crumb
+			k := (dogBack - back) / l
+			px, py = px+(qx-px)*k, py+(qy-py)*k
+			break
+		}
+		back += l
+		px, py = qx, qy
+	}
+	if i < 0 {
+		// trail too short to have a point that far back: heel behind the walker's real heading
+		return p.X - p.HX*dogBack, p.Y - p.HY*dogBack
+	}
+	for d.next < i && math.Hypot(d.trail[d.next][0]-d.X, d.trail[d.next][1]-d.Y) < 5 {
+		d.next++
+	}
+	if d.next < i {
+		return d.trail[d.next][0], d.trail[d.next][1]
+	}
+	d.next = i
+	return px, py
+}
+
+// lost puts the dog behind the walker, out of view, so it runs in rather than popping up beside you.
+func (g *Game) lost(d *Dog) {
+	p := &g.Player
+	hx, hy := p.HX, p.HY
+	if hx == 0 && hy == 0 {
+		hx = p.Facing
+	}
+	d.X, d.Y = p.X-hx*dogOffscr, p.Y-hy*dogOffscr
+	d.trail, d.next = d.trail[:0], 0
 }
 
 func (g *Game) updateDog() {
@@ -64,20 +114,21 @@ func (g *Game) updateDog() {
 	}
 	p := &g.Player
 	d.t++
-	if n := len(d.crumbs); p.Moving && (n == 0 || math.Hypot(p.X-d.crumbs[n-1][0], p.Y-d.crumbs[n-1][1]) > 8) {
-		d.crumbs = append(d.crumbs, [2]float64{p.X, p.Y})
-		if len(d.crumbs) > 60 {
-			d.crumbs = d.crumbs[1:] // far behind: let it cut the corner
-		}
+	d.hold++
+	if n := len(d.trail); p.Moving && (n == 0 || math.Hypot(p.X-d.trail[n-1][0], p.Y-d.trail[n-1][1]) >= 2) {
+		d.trail = append(d.trail, [2]float64{p.X, p.Y})
 	}
-	if !p.Moving {
-		d.crumbs = d.crumbs[:0]
+	if g.still > 30 {
+		d.trail, d.next = d.trail[:0], 0 // a real stop: start a fresh trail when the walker sets off again
+	}
+	if d.next > 400 {
+		d.trail, d.next = append(d.trail[:0], d.trail[d.next:]...), 0 // forget footsteps the dog has passed
 	}
 	toP := math.Hypot(p.X-d.X, p.Y-d.Y)
 	if !d.homeward && d.t > dogStay && !p.Sitting {
 		d.homeward = true
 	}
-	speed := 0.0
+	speed, following := 0.0, false
 	d.sniffing = false
 	switch {
 	case d.homeward:
@@ -90,22 +141,16 @@ func (g *Game) updateDog() {
 			g.dog = nil
 			return
 		}
-	case toP > dogCatchUp:
-		// lost behind water or a hill: dogs find a way, so it reappears just behind the walker
-		d.X, d.Y = p.X-p.Facing*24, p.Y+6
-		d.tx, d.ty = d.X, d.Y
+	case toP > dogLost:
+		g.lost(d)
+		return
 	case p.Sitting:
 		d.tx, d.ty, speed = p.X-p.Facing*13, p.Y+3, 0.8
-	case p.Moving:
-		// follow the walker's own footsteps, so it goes the same way round water; faster the further it has fallen back
-		d.tx, d.ty = p.X-p.Facing*20, p.Y+4
-		for len(d.crumbs) > 0 && math.Hypot(d.crumbs[0][0]-d.X, d.crumbs[0][1]-d.Y) < 5 {
-			d.crumbs = d.crumbs[1:]
-		}
-		if len(d.crumbs) > 2 {
-			d.tx, d.ty = d.crumbs[0][0], d.crumbs[0][1]
-		}
-		speed = math.Min(2.4, 0.5+toP/30)
+	case p.Moving || len(d.trail) > 0:
+		// follow the walker's own footsteps, so it goes the same way round water and up the same bank
+		d.tx, d.ty = d.follow(p)
+		following = p.Moving
+		speed = math.Min(2.6, 0.3+math.Hypot(d.tx-d.X, d.ty-d.Y)*0.12)
 		d.wait = 60
 	case d.wait > 0:
 		d.wait--
@@ -119,58 +164,88 @@ func (g *Game) updateDog() {
 		}
 		speed = 0.5
 	}
-	if d.wait > 0 && !p.Moving && !d.homeward && !p.Sitting {
+	if d.wait > 0 && !p.Moving && !d.homeward && !p.Sitting && len(d.trail) == 0 {
 		d.sniffing = toP > 20 // beside the walker it wags instead
+	}
+	if d.shake > 0 {
+		d.shake--
+		if toP < 60 {
+			speed = 0 // stops to shake off, unless it would fall behind
+		}
 	}
 	mx, my := d.tx-d.X, d.ty-d.Y
 	ml := math.Hypot(mx, my)
-	d.moving = false
-	if speed == 0 || ml < 1 {
-		if math.Abs(p.X-d.X) > 2 && !d.homeward {
-			d.FacingLeft = p.X < d.X // at rest it keeps an eye on you
+	d.moving = following // trotting at heel even on a tick it has nothing to close, so the gait never stutters
+	if speed == 0 || ml < 0.05 {
+		if g.still > 30 && !d.homeward && toP > 4 {
+			d.turn(p.X-d.X, p.Y-d.Y) // at rest it keeps an eye on you
 		}
 		return
+	}
+	depth := g.World.Depth(d.X, d.Y)
+	if depth > swimDepth {
+		speed = math.Min(speed, dogSwim)
+	} else {
+		here := g.World.Surface(d.X, d.Y)
+		speed *= Pace((g.World.Surface(d.X+mx/ml*4, d.Y+my/ml*4) - here) / 4) // scrambles up banks, like the walker
 	}
 	v := math.Min(speed, ml)
 	nx, ny := d.X+mx/ml*v, d.Y+my/ml*v
-	switch {
-	case g.World.Depth(nx, ny) < world.WadeDepth:
-	case g.World.Depth(nx, d.Y) < world.WadeDepth:
-		ny = d.Y
-	case g.World.Depth(d.X, ny) < world.WadeDepth:
-		nx = d.X
-	default:
-		// water in the way: after a couple of seconds a dog simply finds its own way round
-		if d.stuck++; d.stuck > 120 {
-			if d.homeward {
-				g.dog = nil
-				return
-			}
-			d.X, d.Y, d.stuck = p.X-p.Facing*20, p.Y+4, 0
-		}
-		return
+	was := d.Swimming
+	d.Swimming = g.World.Depth(nx, ny) > swimDepth
+	if was && !d.Swimming {
+		d.shake = 40
 	}
-	d.stuck = 0
-	if math.Floor((d.dist+v)/5) != math.Floor(d.dist/5) {
+	if !d.Swimming && math.Floor((d.dist+v)/5) != math.Floor(d.dist/5) {
 		g.stamp(nx, ny+float64(int(d.dist/5)%2), 1) // paw prints, a little line beside your boots
 	}
 	d.dist += v
 	d.X, d.Y, d.moving = nx, ny, true
-	if math.Abs(mx) > 0.3 {
-		d.FacingLeft = mx < 0
+	if ml > 1 {
+		d.turn(mx, my) // a dog nudging the last pixel onto its spot keeps the way it faces
 	}
 }
 
-func (d *Dog) Frame(tick int, p *Player) string {
-	switch {
-	case d.moving:
-		return []string{"walkA", "idle", "walkB", "idle"}[int(d.dist/5)%4]
-	case p.Sitting && !d.homeward:
-		return "lie"
-	case d.sniffing:
-		return "sniff"
-	case math.Hypot(p.X-d.X, p.Y-d.Y) < 30:
-		return []string{"idle", "wag"}[tick/8%2]
+// turn faces the dog along (x,y) with the walker's 8-way steadying, and holds each view a moment.
+func (d *Dog) turn(x, y float64) {
+	if d.hold < dogHold {
+		return
 	}
-	return "sit"
+	s := Sector(x, y, d.sector)
+	if s != d.sector {
+		d.sector, d.hold = s, 0
+	}
+	switch sectorViews[s].side {
+	case 1:
+		d.left = false
+	case -1:
+		d.left = true
+	}
+}
+
+// Frame picks the dog's sprite frame and whether it is mirrored to face left.
+func (d *Dog) Frame(tick int, p *Player) (string, bool) {
+	switch {
+	case d.Swimming:
+		return []string{"swim", "swimB"}[tick/10%2], d.left
+	case d.shake > 0:
+		return []string{"idle", "wag"}[tick/3%2], d.left
+	case d.moving:
+		step := int(d.dist/5) % 4
+		cycle := map[View][4]string{
+			Front:     {"frontA", "front", "frontB", "front"},
+			Back:      {"backA", "back", "backB", "back"},
+			Side:      {"walkA", "idle", "walkB", "idle"},
+			FrontSide: {"front3A", "front3", "front3B", "front3"},
+			BackSide:  {"back3A", "back3", "back3B", "back3"},
+		}[sectorViews[d.sector].v]
+		return cycle[step], d.left
+	case p.Sitting && !d.homeward:
+		return "lie", d.left
+	case d.sniffing:
+		return "sniff", d.left
+	case math.Hypot(p.X-d.X, p.Y-d.Y) < 30:
+		return []string{"idle", "wag"}[tick/8%2], d.left
+	}
+	return "sit", d.left
 }

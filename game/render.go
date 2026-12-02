@@ -153,8 +153,9 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	p := &g.Player
 	if dg := g.dog; dg != nil {
-		ds = append(ds, drawable{s: art.Creature("dog", dg.Frame(g.Tick, p)), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
-			row: int(math.Floor(dg.Y)), flip: dg.FacingLeft, shadow: true})
+		f, left := dg.Frame(g.Tick, p)
+		ds = append(ds, drawable{s: art.Creature("dog", f), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
+			row: int(math.Floor(dg.Y)), flip: left, shadow: !dg.Swimming})
 	}
 	lift := p.Lift
 	if b := g.boat; b != nil {
@@ -169,7 +170,7 @@ func (g *Game) Draw(r *Renderer) {
 		}
 	}
 	ws := art.Creature("walker", p.Frame())
-	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - lift, row: int(math.Floor(p.Y)) - boolInt(p.Rowing), flip: p.View == Side && p.Facing < 0, shadow: !p.Wading && !p.Rowing, walker: true}
+	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - lift, row: int(math.Floor(p.Y)) - boolInt(p.Rowing), flip: p.Flip(), shadow: !p.Wading && !p.Rowing, walker: true}
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
 
@@ -192,6 +193,7 @@ func (g *Game) Draw(r *Renderer) {
 	default:
 		silhouette(img, wk, img.Rect.Max.Y)
 	}
+	g.drawDogSplash(img, ox, oy)
 	g.drawFlock(img, ox, oy)
 	g.clouds(img, d, ox)
 	if sn := g.snowing(); sn > 0.01 {
@@ -300,6 +302,42 @@ func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
 		if image.Pt(x, y).In(img.Rect) && y >= cutRow {
 			img.SetRGBA(x, y, ring)
 		}
+	}
+}
+
+// drawDogSplash draws a V of foam behind a swimming dog's nose, or droplets flung off as it shakes on the shore.
+func (g *Game) drawDogSplash(img *image.RGBA, ox, oy int) {
+	dg := g.dog
+	if dg == nil || (!dg.Swimming && dg.shake == 0) {
+		return
+	}
+	foam := color.RGBA{0xf2, 0xf6, 0xea, 255}
+	x := int(math.Round(dg.X)) - ox
+	y := int(math.Floor(dg.Y*art.Squash-g.World.Surface(dg.X, dg.Y))) - oy
+	put := func(x, y int) {
+		if image.Pt(x, y).In(img.Rect) {
+			img.SetRGBA(x, y, foam)
+		}
+	}
+	if dg.shake > 0 {
+		for i := range 5 {
+			a := float64(g.Tick*7+i*73) * 0.37
+			r := 6 + float64((g.Tick+i*3)%5)
+			put(x+int(math.Cos(a)*r), y-5+int(math.Sin(a)*r*0.6))
+		}
+		return
+	}
+	nose, back := 7, -1
+	if _, left := dg.Frame(g.Tick, &g.Player); left {
+		nose, back = -7, 1
+	}
+	for i := 1; i <= 6; i++ {
+		if (i+g.Tick/8)%3 == 0 {
+			continue // the wake breaks up as it spreads
+		}
+		sx := x + nose + back*i*2
+		put(sx, y-1-i/2)
+		put(sx, y+i/2)
 	}
 }
 

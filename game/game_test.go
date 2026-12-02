@@ -122,6 +122,10 @@ func TestWalkerFacesTravelDirection(t *testing.T) {
 		{-1, 0, Side, true},
 		{-1, 0.2, Side, true},
 		{0.2, -1, Back, false},
+		{1, 1, FrontSide, false},
+		{-1, 1, FrontSide, true},
+		{1, -1, BackSide, false},
+		{-1, -1, BackSide, true},
 	} {
 		p := Player{}
 		p.X, p.Y = w.Spawn()
@@ -129,7 +133,7 @@ func TestWalkerFacesTravelDirection(t *testing.T) {
 		for range 30 {
 			p.Step(w, c.dx, c.dy, false)
 		}
-		if p.View != c.view || (p.View == Side && (p.Facing < 0) != c.flip) {
+		if p.View != c.view || p.Flip() != c.flip {
 			t.Errorf("dir (%v,%v): view %v facing %v, want view %v flip %v", c.dx, c.dy, p.View, p.Facing, c.view, c.flip)
 		}
 		if f := p.Frame(); art.Creature("walker", f) == nil {
@@ -154,5 +158,19 @@ func TestAnimalsShyButWarmToStillness(t *testing.T) {
 	}
 	if d := math.Hypot(a.X-x, a.Y-y); d > 60 {
 		t.Fatalf("deer stayed %.0f px away from a still walker", d)
+	}
+}
+
+// TestSectorHolds: a heading wobbling around a sector edge keeps one view; a clear turn changes it.
+func TestSectorHolds(t *testing.T) {
+	s := Sector(1, 0, -1) // right
+	for i := range 200 {
+		a := math.Pi/8 + 0.12*math.Sin(float64(i)/3) // swinging ±7° across the right/down-right edge
+		if s = Sector(math.Sin(a+math.Pi/2), math.Cos(a+math.Pi/2), s); s != 2 {
+			t.Fatalf("wobble %d flipped to sector %d", i, s)
+		}
+	}
+	if s = Sector(1, 1, s); s != 1 {
+		t.Errorf("a clear diagonal should turn to sector 1, got %d", s)
 	}
 }

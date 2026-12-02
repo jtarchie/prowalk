@@ -33,47 +33,74 @@ func groundPace(s art.Sample) float64 {
 }
 
 type Player struct {
-	X, Y    float64
-	pace    float64
-	dist    float64 // distance walked, drives the walk cycle
-	Facing  float64 // -1 left, +1 right
-	Moving  bool
-	Wading  bool
-	Climb   float64 // current grade, for lean/stride
-	View    View
-	Sitting bool
-	Lift    int // pixels raised while sitting on a bench
-	Rowing  bool
-	ux, uy  float64 // last walking direction, for gliding on ice
+	X, Y     float64
+	pace     float64
+	dist     float64 // distance walked, drives the walk cycle
+	Facing   float64 // -1 left, +1 right
+	Moving   bool
+	Wading   bool
+	Climb    float64 // current grade, for lean/stride
+	View     View
+	Sitting  bool
+	Lift     int // pixels raised while sitting on a bench
+	Rowing   bool
+	Climbing bool    // on a ladder
+	ux, uy   float64 // last walking direction, for gliding on ice
+	HX, HY   float64 // heading: the unit direction last walked or rowed
+	sector   int     // which of 8 directions the sprite faces, 0 = toward the camera, clockwise on screen
 }
 
-// View is which way the walker's sprite faces; Side is mirrored by Facing.
+// View is which way the walker's sprite faces; the side and three-quarter views are mirrored by Facing.
 type View uint8
 
 const (
 	Front View = iota
 	Back
 	Side
+	FrontSide // three-quarter, walking down and across
+	BackSide  // three-quarter, walking up and across
 )
 
-// face picks the view from the dominant axis; the 1.4 margin stops diagonals flickering between views.
-func (p *Player) face(ux, uy float64) {
-	ax, ay := math.Abs(ux), math.Abs(uy)
-	switch {
-	case ay > ax*1.4:
-		p.View = Front
-		if uy < 0 {
-			p.View = Back
-		}
-	case ax > ay*1.4:
-		p.View = Side
-	case p.View != Side && (uy < 0) != (p.View == Back):
-		p.View = Side // reversed vertically on a diagonal
+func (v View) String() string { return [...]string{"front", "back", "side", "front3", "back3"}[v] }
+
+// sectorViews maps the 8 sectors (0 = down-screen, then down-right, right… round to down-left) to a view and a side.
+var sectorViews = [8]struct {
+	v    View
+	side float64
+}{{Front, 0}, {FrontSide, 1}, {Side, 1}, {BackSide, 1}, {Back, 0}, {BackSide, -1}, {Side, -1}, {FrontSide, -1}}
+
+// sectorHold is how far past a sector's edge a heading must swing before the view changes, as a fraction of 45°.
+const sectorHold = 10.0 / 45
+
+// Sector holds prev until clearly past the edge, because wander and detours steer at every angle.
+func Sector(ux, uy float64, prev int) int {
+	a := math.Atan2(ux, uy) // 0 = down-screen, π/2 = right
+	if a < 0 {
+		a += 2 * math.Pi
 	}
-	if ax > 0.05 {
+	f := a / (math.Pi / 4)
+	s := int(math.Round(f)) % 8
+	if s != prev && prev >= 0 && math.Abs(math.Remainder(f-float64(prev), 8)) < 0.5+sectorHold {
+		return prev
+	}
+	return s
+}
+
+// face turns the walker toward (ux,uy): one of 8 views, steadied so diagonals never flicker.
+func (p *Player) face(ux, uy float64) {
+	p.HX, p.HY = ux, uy
+	p.sector = Sector(ux, uy, p.sector)
+	sv := sectorViews[p.sector]
+	p.View = sv.v
+	if sv.side != 0 {
+		p.Facing = sv.side
+	} else if math.Abs(ux) > 0.05 {
 		p.Facing = math.Copysign(1, ux)
 	}
 }
+
+// Flip reports whether the walker's sprite is mirrored to face left.
+func (p *Player) Flip() bool { return p.View != Front && p.View != Back && p.Facing < 0 }
 
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
 func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
@@ -152,7 +179,10 @@ func (p *Player) Frame() string {
 	if p.Sitting || p.Rowing {
 		return "sit"
 	}
-	still := map[View]string{Front: "front", Back: "back", Side: "side"}[p.View]
+	if p.Climbing {
+		return []string{"climb", "climbA"}[int(p.dist/6)%2]
+	}
+	still := map[View]string{Front: "front", Back: "back", Side: "side", FrontSide: "front3", BackSide: "back3"}[p.View]
 	if !p.Moving {
 		return still
 	}
@@ -162,9 +192,11 @@ func (p *Player) Frame() string {
 	}
 	step := int(p.dist/stride) % 4
 	cycle := map[View][4]string{
-		Front: {"frontA", "front", "frontB", "front"},
-		Back:  {"backA", "back", "backB", "back"},
-		Side:  {"walkA", "side", "walkB", "side"},
+		Front:     {"frontA", "front", "frontB", "front"},
+		Back:      {"backA", "back", "backB", "back"},
+		Side:      {"walkA", "side", "walkB", "side"},
+		FrontSide: {"front3A", "front3", "front3B", "front3"},
+		BackSide:  {"back3A", "back3", "back3B", "back3"},
 	}[p.View]
 	return cycle[step]
 }

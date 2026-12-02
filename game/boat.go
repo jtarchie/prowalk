@@ -124,7 +124,7 @@ func (g *Game) updateBoat(in Input) bool {
 		g.Wandering = false
 		return true
 	}
-	if g.Wandering && !p.Rowing && g.boatCool == 0 && g.dog == nil {
+	if g.Wandering && !p.Rowing && g.boatCool == 0 {
 		if t, ok := g.reachableBoat(); ok && g.board() {
 			_, _, ux, uy := dockShore(t)
 			g.rowDir = math.Atan2(uy, ux) // push straight out from the dock, then ease onto the journey
@@ -146,7 +146,7 @@ func dockShore(t world.Thing) (x, y, ux, uy float64) {
 
 // wanderToDock steers the idle walker to a nearby dock that points the way it is journeying, so now and then it takes the boat.
 func (g *Game) wanderToDock() (dx, dy float64, ok bool) {
-	if g.boatCool > 0 || g.dog != nil || g.boat != nil {
+	if g.boatCool > 0 || g.boat != nil {
 		return 0, 0, false
 	}
 	j, p := g.Wander.Journey, &g.Player
