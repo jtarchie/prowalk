@@ -213,3 +213,40 @@ func TestDogSwimsAfterBoat(t *testing.T) {
 		t.Errorf("dog fell %.0f px behind the boat", gap)
 	}
 }
+
+// TestDogRestsOnDryGround: sitting at the water's edge, the dog lies down ashore rather than treading water.
+func TestDogRestsOnDryGround(t *testing.T) {
+	g, _, _ := dockGame(t)
+	g.adopt(world.Thing{Kind: world.Dog, WX: int(g.Player.X), WY: int(g.Player.Y), Var: 5})
+	for _, facing := range []float64{1, -1} {
+		g.Player.Facing = facing
+		g.sit()
+		for range 10 * 60 {
+			g.Update(Input{})
+		}
+		if g.dog.Swimming || g.World.Depth(g.dog.X, g.dog.Y) > 0 {
+			t.Errorf("facing %v: dog at depth %.1f, swimming %v", facing, g.World.Depth(g.dog.X, g.dog.Y), g.dog.Swimming)
+		}
+		g.stand()
+	}
+}
+
+// TestDogWaitsAshoreForIdleBoat: stop rowing out on the water and the dog paddles ashore to wait.
+func TestDogWaitsAshoreForIdleBoat(t *testing.T) {
+	g, dk, bt := dockGame(t)
+	g.Update(Input{Sit: true})
+	g.adopt(world.Thing{Kind: world.Dog, WX: int(g.Player.X), WY: int(g.Player.Y), Var: 5})
+	ux, uy := float64(bt.WX-dk.WX), float64(bt.WY-dk.WY)
+	for range 90 {
+		g.Update(Input{DX: ux, DY: uy})
+	}
+	for range 20 * 60 {
+		g.Update(Input{})
+	}
+	if !g.Player.Rowing {
+		t.Fatal("setup: should still be in the boat")
+	}
+	if g.dog.Swimming {
+		t.Errorf("dog still swimming at %.0f,%.0f (depth %.1f) after 20 s idle", g.dog.X, g.dog.Y, g.World.Depth(g.dog.X, g.dog.Y))
+	}
+}

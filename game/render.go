@@ -64,6 +64,7 @@ type drawable struct {
 	phase  float64
 	thing  world.Thing // what a click on it acts on
 	acts   bool
+	wade   int // >0: standing this many px deep in water, so the legs are hidden below the waterline
 }
 
 // swayAmp is how much each kind bends: grasses whip, trunks barely move.
@@ -166,8 +167,12 @@ func (g *Game) Draw(r *Renderer) {
 	p := &g.Player
 	if dg := g.dog; dg != nil {
 		f, left := dg.Frame(g.Tick, p)
-		ds = append(ds, drawable{s: art.Creature("dog", f), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
-			row: int(math.Floor(dg.Y)), flip: left, shadow: !dg.Swimming})
+		e := drawable{s: art.Creature("dog", f), x: int(math.Round(dg.X)) - ox, y: ground(dg.X, dg.Y),
+			row: int(math.Floor(dg.Y)), flip: left, shadow: !dg.Swimming}
+		if dep := g.World.Depth(dg.X, dg.Y); dep > 0 && !dg.Swimming {
+			e.wade, e.shadow = 2+int(dep), false // paddling through the shallows: legs under the water
+		}
+		ds = append(ds, e)
 	}
 	lift := p.Lift
 	if b := g.boat; b != nil {
@@ -206,11 +211,16 @@ func (g *Game) Draw(r *Renderer) {
 		}
 	}
 	for _, e := range ds {
-		if e.walker {
+		switch {
+		case e.walker:
 			g.drawWalker(img, d, e)
-			continue
+		case e.wade > 0:
+			cut := e.y - min(e.wade, 4)
+			blit(img, d, e, func(x, y int) bool { return y >= cut })
+			ripple(img, e.x, cut, 4+float64(g.Tick/8%3))
+		default:
+			blit(img, d, e, nil)
 		}
-		blit(img, d, e, nil)
 	}
 	switch {
 	case g.Player.Rowing: // the hull hides the legs on purpose
@@ -329,11 +339,15 @@ func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
 	// knee-deep: hide the legs and ring the waterline with a slow ripple
 	cutRow := e.y - 4
 	blit(img, d, e, func(x, y int) bool { return y >= cutRow })
+	ripple(img, e.x, cutRow, 5+float64(g.Tick/8%4))
+}
+
+// ripple rings a waterline with the near half of a slow ring.
+func ripple(img *image.RGBA, cx, cy int, r float64) {
 	ring := color.RGBA{0xf2, 0xf6, 0xea, 255}
-	r := 5 + float64(g.Tick/8%4)
 	for a := 0.0; a < 2*math.Pi; a += 0.25 {
-		x, y := e.x+int(math.Cos(a)*r), cutRow+int(math.Sin(a)*r*0.4)
-		if image.Pt(x, y).In(img.Rect) && y >= cutRow {
+		x, y := cx+int(math.Cos(a)*r), cy+int(math.Sin(a)*r*0.4)
+		if image.Pt(x, y).In(img.Rect) && y >= cy {
 			img.SetRGBA(x, y, ring)
 		}
 	}

@@ -38,6 +38,22 @@ type Dog struct {
 	rng      *rand.Rand
 	trail    [][2]float64 // the walker's footsteps, oldest first, about 2 px apart
 	next     int          // the trail point the dog is heading for
+	shore    *[2]float64  // where it waits ashore while the boat sits still
+}
+
+// dryNear is the dry spot nearest (x,y) within r, or (x,y) itself if there is none.
+func (g *Game) dryNear(x, y, r float64) (float64, float64, bool) {
+	if g.World.Depth(x, y) < 0 {
+		return x, y, true
+	}
+	for rr := 4.0; rr <= r; rr += 4 {
+		for a := 0.0; a < 2*math.Pi; a += 3 / rr {
+			if px, py := x+math.Cos(a)*rr, y+math.Sin(a)*rr; g.World.Depth(px, py) < 0 {
+				return px, py, true
+			}
+		}
+	}
+	return x, y, false
 }
 
 // homeDog is a dozing dog within reach of the walker, unless one is already with us.
@@ -147,8 +163,23 @@ func (g *Game) updateDog() {
 		g.lost(d)
 		return
 	case p.Sitting:
-		d.tx, d.ty, speed = p.X-p.Facing*13, p.Y+3, 0.8
+		// lie down beside the walker, on whichever side is dry
+		if d.t%30 == 0 {
+			d.tx, d.ty, _ = g.dryNear(p.X-p.Facing*13, p.Y+3, 40)
+		}
+		speed = 0.8
+	case p.Rowing && g.still > 180:
+		// the boat has stopped out on the water: rather than tread water, paddle ashore and wait there
+		if d.shore == nil {
+			if x, y, ok := g.dryNear(d.X, d.Y, 240); ok {
+				d.shore = &[2]float64{x, y}
+			}
+		}
+		if d.shore != nil {
+			d.tx, d.ty, speed = d.shore[0], d.shore[1], 0.8
+		}
 	case p.Moving || len(d.trail) > 0:
+		d.shore = nil
 		// follow the walker's own footsteps, so it goes the same way round water and up the same bank
 		d.tx, d.ty = d.follow(p)
 		following = p.Moving
@@ -159,8 +190,13 @@ func (g *Game) updateDog() {
 	default:
 		// the walker has stopped: potter about nearby, nose down at each spot
 		if math.Hypot(d.tx-d.X, d.ty-d.Y) < 2 {
-			a := d.rng.Float64() * 2 * math.Pi
-			d.tx, d.ty = p.X+math.Cos(a)*(14+d.rng.Float64()*20), p.Y+math.Sin(a)*(10+d.rng.Float64()*14)
+			for range 4 { // sniff about on dry ground, not out in the shallows
+				a := d.rng.Float64() * 2 * math.Pi
+				d.tx, d.ty = p.X+math.Cos(a)*(14+d.rng.Float64()*20), p.Y+math.Sin(a)*(10+d.rng.Float64()*14)
+				if g.World.Depth(d.tx, d.ty) < 0 {
+					break
+				}
+			}
 			d.wait = 90 + d.rng.IntN(180)
 			d.sniffing = true
 		}
