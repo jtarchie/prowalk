@@ -109,6 +109,9 @@ func (g *Game) disembark(ux, uy float64) {
 	p.Rowing, p.Moving, p.pace = false, false, 0.3
 	p.Wading = g.World.Depth(p.X, p.Y) > 0
 	g.boatCool = boatAgain
+	if g.stranded() {
+		g.boatCool = 0 // landed on an islet: the idle walker may push off again straight away
+	}
 }
 
 // updateBoat sends an empty boat home once it is out of sight, and lets the idle walker take a boat across open water now and then.
@@ -125,10 +128,16 @@ func (g *Game) updateBoat(in Input) bool {
 		return true
 	}
 	if g.Wandering && !p.Rowing && g.boatCool == 0 {
-		if t, ok := g.reachableBoat(); ok && g.board() {
-			_, _, ux, uy := dockShore(t)
-			g.rowDir = math.Atan2(uy, ux) // push straight out from the dock, then ease onto the journey
-			return true
+		if t, ok := g.reachableBoat(); ok {
+			fx, fy := p.X, p.Y
+			if g.board() {
+				_, _, ux, uy := dockShore(t)
+				if b := g.boat; !same(t, b.home) || math.Hypot(b.X-float64(t.WX), b.Y-float64(t.WY)) > 2 {
+					ux, uy = b.X-fx, b.Y-fy // a beached boat: push off away from the shore we stood on
+				}
+				g.rowDir = math.Atan2(uy, ux) // straight out, then ease onto the journey
+				return true
+			}
 		}
 	}
 	return false
@@ -146,7 +155,7 @@ func dockShore(t world.Thing) (x, y, ux, uy float64) {
 
 // wanderToDock steers the idle walker to a nearby dock that points the way it is journeying, so now and then it takes the boat.
 func (g *Game) wanderToDock() (dx, dy float64, ok bool) {
-	if g.boatCool > 0 || g.boat != nil {
+	if g.boatCool > 0 || g.dockCool > 0 || g.boat != nil {
 		return 0, 0, false
 	}
 	j, p := g.Wander.Journey, &g.Player

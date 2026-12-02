@@ -136,7 +136,7 @@ func (g *Game) Draw(r *Renderer) {
 					g.drawFalls(img, d, th, ox, oy) // drawn onto the terrain, before any sprite can stand in front
 					continue
 				}
-				if isAnimal(th.Kind) || (g.dog != nil && th == g.dog.home) || (g.boat != nil && th == g.boat.home) {
+				if isAnimal(th.Kind) || (g.dog != nil && same(th, g.dog.home)) || (g.boat != nil && same(th, g.boat.home)) {
 					continue // drawn from live actors, or out walking with us
 				}
 				ch, i := g.Chunks.at(th.WX, th.WY)
@@ -235,6 +235,9 @@ func (g *Game) Draw(r *Renderer) {
 	g.fireflies(img, ox, oy)
 	g.drawPointer(img, ox, oy)
 }
+
+// same compares things by kind and place, since flags like Snowy are added when a chunk bakes.
+func same(a, b world.Thing) bool { return a.Kind == b.Kind && a.WX == b.WX && a.WY == b.WY }
 
 func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
 	s := e.s

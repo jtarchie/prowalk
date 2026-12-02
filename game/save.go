@@ -5,6 +5,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"prowalk/world"
 )
 
 // Save is everything needed to pick the walk up again; the world itself is a pure function of the seed.
@@ -14,6 +16,16 @@ type Save struct {
 	Y       float64 `json:"y"`
 	Day     float64 `json:"day"`
 	Weather int     `json:"weather"`
+	Boat    *Kept   `json:"boat,omitempty"` // a boat we took, so a walk that ended on an island can row home
+	Dog     *Kept   `json:"dog,omitempty"`  // the dog walking with us
+}
+
+// Kept is something travelling with the walk: where its home is, where it is now, and how long it has been out.
+type Kept struct {
+	HomeX, HomeY int
+	HomeVar      uint64
+	X, Y         float64
+	T            int
 }
 
 // Snapshot records where the walk is; out on the water it records the nearest dry ground, so a resume never starts in a lake.
@@ -22,7 +34,14 @@ func (g *Game) Snapshot() Save {
 	if g.World.Depth(x, y) > 0 {
 		x, y = g.nearestDry(x, y)
 	}
-	return Save{Seed: g.World.Seed, X: x, Y: y, Day: g.Sky.Day, Weather: g.Sky.Target}
+	s := Save{Seed: g.World.Seed, X: x, Y: y, Day: g.Sky.Day, Weather: g.Sky.Target}
+	if b := g.boat; b != nil {
+		s.Boat = &Kept{HomeX: b.home.WX, HomeY: b.home.WY, HomeVar: b.home.Var, X: b.X, Y: b.Y}
+	}
+	if d := g.dog; d != nil && !d.homeward {
+		s.Dog = &Kept{HomeX: d.home.WX, HomeY: d.home.WY, HomeVar: d.home.Var, T: d.t}
+	}
+	return s
 }
 
 func (g *Game) nearestDry(x0, y0 float64) (float64, float64) {
@@ -46,7 +65,44 @@ func Resume(s Save) *Game {
 	if s.Weather >= 0 && s.Weather < len(weathers) {
 		g.Sky.Target, g.Sky.Now = s.Weather, weathers[s.Weather]
 	}
+	if b := s.Boat; b != nil {
+		g.boat = &Boat{home: world.Thing{Kind: world.Boat, WX: b.HomeX, WY: b.HomeY, Var: b.HomeVar}, X: b.X, Y: b.Y}
+	}
+	if g.boat == nil && g.stranded() {
+		// an island with no boat (an older save, say): one is pulled up on the shore, so the walk can go on
+		g.boat = &Boat{home: world.Thing{Kind: world.Boat, WX: int(s.X), WY: int(s.Y)}}
+	}
+	if b := g.boat; b != nil && math.Hypot(b.X-s.X, b.Y-s.Y) > boatReach-8 {
+		b.X, b.Y = g.nearestWater(s.X, s.Y) // we stepped ashore from it, so it is beached beside us
+	}
+	if d := s.Dog; d != nil {
+		g.adopt(world.Thing{Kind: world.Dog, WX: d.HomeX, WY: d.HomeY, Var: d.HomeVar})
+		g.dog.X, g.dog.Y, g.dog.t = s.X-20, s.Y+4, d.T
+	}
 	return g
+}
+
+// stranded reports a walker with no way to walk or wade far in any direction.
+func (g *Game) stranded() bool {
+	p := &g.Player
+	for a := 0.0; a < 2*math.Pi; a += math.Pi / 4 {
+		if planDetour(g.World, p.X, p.Y, math.Cos(a), math.Sin(a), stepDeep) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// nearestWater is the closest spot a boat floats to (x,y), for beaching it beside the walker.
+func (g *Game) nearestWater(x0, y0 float64) (float64, float64) {
+	for r := 4.0; r < 400; r += 2 {
+		for a := 0.0; a < 2*math.Pi; a += 2 / r {
+			if x, y := x0+r*math.Cos(a), y0+r*math.Sin(a); g.World.Depth(x, y) > shoreDepth+0.3 {
+				return x, y
+			}
+		}
+	}
+	return x0, y0
 }
 
 // SavePath is where the walk is kept between runs.

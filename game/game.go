@@ -62,6 +62,7 @@ type Game struct {
 	climbK     float64      // 0 at its foot, 1 at its top
 	climbDir   float64      // +1 climbing up, -1 down: where the idle walker keeps going
 	ladderCool int
+	dockCool   int // the idle walker won't head for a dock (it was out of reach)
 	prints     []footprint
 	cold       float64 // how cold it is where the walker stands
 	dawn       float64 // dawn frost strength this frame
@@ -126,6 +127,9 @@ func (g *Game) Update(in Input) {
 	if g.ladderCool > 0 {
 		g.ladderCool--
 	}
+	if g.dockCool > 0 {
+		g.dockCool--
+	}
 	if g.updateBoat(in) {
 		in.Sit = false // E was spent stepping into the boat
 	}
@@ -150,7 +154,7 @@ func (g *Game) Update(in Input) {
 			dx, dy = g.Wander.Dir(g.World, &g.Player)
 			if g.Wander.Stalled {
 				// a dock or ladder across water too deep to wade pinned us: forget them for a while
-				g.boatCool, g.ladderCool, g.Wander.Stalled = boatAgain, ladderAgain, false
+				g.dockCool, g.ladderCool, g.Wander.Stalled = boatAgain, ladderAgain, false
 			}
 			if tx, ty, ok := g.wanderToDock(); ok {
 				dx, dy = tx, ty

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 )
@@ -40,5 +41,52 @@ func TestSnapshotOnWaterLandsAshore(t *testing.T) {
 	s := g.Snapshot()
 	if g.World.Depth(s.X, s.Y) >= 0 {
 		t.Errorf("saved at depth %.1f", g.World.Depth(s.X, s.Y))
+	}
+}
+
+// TestResumeAfterRowingKeepsTheBoat: quit while out rowing and the boat is beached beside you on resume.
+func TestResumeAfterRowingKeepsTheBoat(t *testing.T) {
+	g, dk, bt := dockGame(t)
+	g.Update(Input{Sit: true})
+	ux, uy := float64(bt.WX-dk.WX), float64(bt.WY-dk.WY)
+	for range 120 {
+		g.Update(Input{DX: ux, DY: uy})
+	}
+	h := Resume(g.Snapshot())
+	if h.boat == nil {
+		t.Fatal("boat lost on resume")
+	}
+	if _, ok := h.reachableBoat(); !ok {
+		t.Errorf("boat at %.0f,%.0f is out of reach of the walker at %.0f,%.0f", h.boat.X, h.boat.Y, h.Player.X, h.Player.Y)
+	}
+}
+
+// TestResumeOnIslandWithoutBoat: an old save on a small island gets a boat on the shore, and the idle walker leaves.
+func TestResumeOnIslandWithoutBoat(t *testing.T) {
+	g := Resume(Save{Seed: 7, X: 1427, Y: 1612, Weather: -1})
+	if !g.stranded() {
+		t.Skip("not an island any more")
+	}
+	if _, ok := g.reachableBoat(); !ok {
+		t.Fatal("stranded with no boat in reach")
+	}
+	for range 5 * 60 * 60 {
+		g.Update(Input{})
+	}
+	if d := math.Hypot(g.Player.X-1427, g.Player.Y-1612); d < 400 {
+		t.Errorf("still only %.0f px from the island after 5 min", d)
+	}
+}
+
+// TestResumeKeepsTheDog: the dog walking with us is still with us after a restart.
+func TestResumeKeepsTheDog(t *testing.T) {
+	g := dogGame(t)
+	g.Update(Input{Sit: true})
+	for range 600 {
+		g.Update(Input{DX: 1})
+	}
+	h := Resume(g.Snapshot())
+	if h.dog == nil || h.dog.t != g.dog.t || !same(h.dog.home, g.dog.home) {
+		t.Errorf("dog not kept: %+v", h.dog)
 	}
 }
