@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	holdToSteer = 12     // ticks the button must stay down before a click becomes steering
+	holdToSteer = 30     // ticks a still press waits before it becomes steering; moving the pointer steers sooner
+	dragToSteer = 6      // px the pointer moves while pressed before a click becomes steering
 	cursorRest  = 3 * 60 // a still cursor fades after this long
 	goalGiveUp  = 3 * 60 // no closer for this long and a click target is dropped (deep water, say)
 	arrive      = 3.0    // px from a spot that counts as there
@@ -25,6 +26,9 @@ type pointer struct {
 	held     int  // ticks the button has been down
 	steering bool
 	goal     *goal
+	press    image.Point // where the button went down
+	moved    bool        // dragged since then: a real steer, not a slow click
+	clicked  *goal       // what the press itself asked for, kept if it turns out to be a slow click
 	hover    hit
 	hovering bool
 }
@@ -96,8 +100,8 @@ func (g *Game) usePointer(in *Input) {
 	}
 	pt.x, pt.y, pt.on = in.PX, in.PY, in.Pointer
 	pt.hover, pt.hovering = hit{}, false
-	if pt.on {
-		if h, ok := g.under(pt.x, pt.y); ok {
+	if pt.on && pt.still < cursorRest { // no hover once the cursor has faded: a resting mouse says nothing
+		if h, ok := g.under(pt.x, pt.y); ok && (!h.walker || g.canSitHere()) {
 			pt.hover, pt.hovering = h, true
 		}
 	}
@@ -109,14 +113,21 @@ func (g *Game) usePointer(in *Input) {
 	case !pt.on || !in.Down:
 		if pt.steering {
 			pt.goal = nil // let go of a steer and the walker stops
+			if !pt.moved && pt.clicked != nil {
+				pt.goal = pt.clicked // a slow click that never moved: still go there, and do what it pointed at
+			}
 		}
-		pt.held, pt.steering = 0, false
+		pt.held, pt.steering, pt.moved, pt.clicked = 0, false, false, nil
 	case pt.held == 0:
-		pt.held = 1
+		pt.held, pt.press = 1, image.Pt(pt.x, pt.y)
 		g.click(in)
+		pt.clicked = pt.goal
 	default:
 		pt.held++
-		if pt.held > holdToSteer && !keys {
+		if d := image.Pt(pt.x, pt.y).Sub(pt.press); d.X*d.X+d.Y*d.Y >= dragToSteer*dragToSteer {
+			pt.moved = true
+		}
+		if (pt.held > holdToSteer || pt.moved) && !keys {
 			// held: the target follows the cursor and no ring is shown
 			if x, y, ok := g.pick(pt.x, pt.y); ok {
 				pt.steering = true
@@ -133,7 +144,13 @@ func (g *Game) usePointer(in *Input) {
 func (g *Game) click(in *Input) {
 	pt := &g.ptr
 	if pt.hovering && pt.hover.walker {
-		in.Sit = true // click the walker: sit here, or stand up
+		// click the walker: sit right here or stand up, never E's other jobs (boarding a boat, inviting a dog)
+		if g.Player.Sitting {
+			g.stand()
+		} else {
+			g.sit()
+			g.Wandering, g.chose = false, true
+		}
 		pt.goal = nil
 		return
 	}
@@ -221,6 +238,12 @@ func (g *Game) towardGoal(in *Input) {
 	if d > 0 {
 		in.DX, in.DY = (tx-p.X)/d, (ty-p.Y)/d
 	}
+}
+
+// canSitHere is whether clicking the walker does anything: not in the water, a boat or on a ladder.
+func (g *Game) canSitHere() bool {
+	p := &g.Player
+	return !p.Wading && !p.Rowing && !p.Climbing
 }
 
 // pointerPrompt is the bottom card while hovering something a click would act on.
