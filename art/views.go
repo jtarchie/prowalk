@@ -214,7 +214,7 @@ func LanternPost(lit bool) *Sprite {
 // LanternGlow is the lantern's offset from the post's anchor.
 var LanternGlow = image.Pt(5, -15)
 
-// Torch is a staff with a wrapped head; f (0..2) picks the flame shape.
+// Torch is a staff with a wrapped head; f (0..2) picks the flame shape, and f < 0 is unlit.
 func Torch(f int) *Sprite {
 	s := newSprite(7, 22, 3, 21)
 	for y := 8; y < 22; y++ {
@@ -224,6 +224,9 @@ func Torch(f int) *Sprite {
 		for x := 2; x <= 4; x++ {
 			s.set(x, y, Bark[0])
 		}
+	}
+	if f < 0 {
+		return s
 	}
 	flames := [3][]string{
 		{"...o...", "..oy...", "..yyo..", ".oyWyo.", ".oyWyo.", "..oyo.."},

@@ -35,6 +35,8 @@ const (
 	Cairn
 	HollowLog
 	Waterfall // drawn by the renderer, not a sprite
+	Torch     // lit from dusk to dawn
+	Lantern   // a post with a hanging lantern, lit from dusk to dawn
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -134,7 +136,7 @@ func (t Thing) Frames() []string {
 // Sprite builds the art for one frame; callers cache it because growing a tree is not free.
 func (t Thing) Sprite(frame string) *art.Sprite {
 	s := t.sprite(frame)
-	if t.Snowy && s != nil && t.Kind != Deer && t.Kind != Fox && t.Kind != Rabbit && t.Kind != Duck && t.Kind != Dog {
+	if t.Snowy && s != nil && t.Kind != Deer && t.Kind != Fox && t.Kind != Rabbit && t.Kind != Duck && t.Kind != Dog && t.Kind != Torch {
 		return art.SnowCap(s)
 	}
 	return s
@@ -194,6 +196,13 @@ func (t Thing) sprite(frame string) *art.Sprite {
 		return art.Dock(t.Var, int(t.Var%4))
 	case Boat:
 		return art.Rowboat(0)
+	case Torch:
+		if frame == "" {
+			return art.Torch(-1)
+		}
+		return art.Torch(int(frame[0] - '0'))
+	case Lantern:
+		return art.LanternPost(frame == "lit")
 	}
 	return nil
 }

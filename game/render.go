@@ -118,6 +118,9 @@ func (g *Game) Draw(r *Renderer) {
 	g.drawPuddles(img, d, ox, oy)
 
 	wind := g.Sky.Wind()
+	_, _, _, night := g.Sky.Light()
+	lit := night > 0.1
+	lights := []light{{0, 0, lanternR, 1, plain}} // the walker's own lantern, placed once the walker is
 	var ds []drawable
 	ground := func(wx, wy float64) int {
 		return int(math.Floor(wy*art.Squash-g.World.Surface(wx, wy))) - oy
@@ -136,6 +139,9 @@ func (g *Game) Draw(r *Renderer) {
 				ch, i := g.Chunks.at(th.WX, th.WY)
 				e := drawable{s: cch.sprites[ti], x: th.WX - ox, y: int(math.Floor(float64(th.WY)*art.Squash-float64(ch.surf[i]))) - oy,
 					row: th.WY, flip: th.Flip, shadow: th.Shadow}
+				if lit {
+					e.s = g.light(th, e, &lights)
+				}
 				if a := swayAmp(th.Kind); a > 0 {
 					// gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison
 					gust := 0.6 + 0.8*art.Noise(g.World.Seed+57, (float64(th.WX)-g.Sky.WindX*4)/140, float64(th.WY)/140)
@@ -201,7 +207,11 @@ func (g *Game) Draw(r *Renderer) {
 	} else {
 		g.rain(img)
 	}
-	g.grade(img, d, wk.x, wk.y-8, wk.row)
+	lights[0].x, lights[0].y = wk.x, wk.y-8
+	g.grade(img, d, lights, wk.row)
+	if lit {
+		g.windows(img, lights[1:])
+	}
 	g.fireflies(img, ox, oy)
 }
 

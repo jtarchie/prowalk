@@ -110,9 +110,9 @@ func (l Landmark) Things() []Thing {
 	case LTower:
 		out = append(out, at(Tower, 0, 0, l.Var))
 	case LBench:
-		out = append(out, at(Bench, 0, 0, l.Var))
+		out = append(out, at(Bench, 0, 0, l.Var), at(Lantern, -16, -2, l.Var))
 	case LShrine:
-		out = append(out, at(Shrine, 0, 0, l.Var))
+		out = append(out, at(Shrine, 0, 0, l.Var), at(Torch, -13, 4, l.Var), at(Torch, 13, 4, l.Var+1))
 	case LCairn:
 		return []Thing{at(Cairn, 0, 0, l.Var)}
 	case LFalls:

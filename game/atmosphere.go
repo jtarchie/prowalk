@@ -88,8 +88,8 @@ func clampByte(v float64) uint8 {
 	return uint8(v)
 }
 
-// grade applies time of day, rain gloom, fog and the walker's lantern to the finished frame.
-func (g *Game) grade(img *image.RGBA, d *art.Depth, lx, ly, wrow int) {
+// grade applies time of day, rain gloom, fog and the lights (the walker's lantern first) to the finished frame.
+func (g *Game) grade(img *image.RGBA, d *art.Depth, lights []light, wrow int) {
 	r, gg, b, night := g.Sky.Light()
 	rain, fog := g.Sky.Now.Rain-g.snowing()*0.6, g.Sky.Now.Fog // snow dims the day less than rain
 	// night is already dark; stacking rain gloom and thick fog on it turns the land to mud, so both ease off as night falls
@@ -109,14 +109,20 @@ func (g *Game) grade(img *image.RGBA, d *art.Depth, lx, ly, wrow int) {
 	for band := range bands {
 		wg.Go(func() {
 			for y := band * H / bands; y < (band+1)*H/bands; y++ {
-				g.gradeRow(p, d.Row[y*W:(y+1)*W], y, W, lx, ly, wrow, r, gg, b, night, rain, fog, fr, fg, fb)
+				var near []light // only lights that reach this row
+				for _, l := range lights {
+					if math.Abs(float64(y-l.y))*1.3 < l.r {
+						near = append(near, l)
+					}
+				}
+				g.gradeRow(p, d.Row[y*W:(y+1)*W], y, W, near, wrow, r, gg, b, night, rain, fog, fr, fg, fb)
 			}
 		})
 	}
 	wg.Wait()
 }
 
-func (g *Game) gradeRow(p []uint8, rows []int32, y, W, lx, ly, wrow int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
+func (g *Game) gradeRow(p []uint8, rows []int32, y, W int, lights []light, wrow int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
 	{
 		for x := range W {
 			i := (y*W + x) * 4
@@ -128,11 +134,16 @@ func (g *Game) gradeRow(p []uint8, rows []int32, y, W, lx, ly, wrow int, r, gg, 
 				cr, cg, cb = cr+(l-cr)*k, cg+(l-cg)*k, cb+(l-cb)*k
 			}
 			lr, lg, lb := r, gg, b
-			if night > 0.05 {
-				dx, dy := float64(x-lx), float64(y-ly)*1.3
-				if d2 := dx*dx + dy*dy; d2 < lanternR*lanternR {
-					// lantern falloff in quantised bands so the glow stays pixel-crisp
-					k := 1 - math.Sqrt(d2)/lanternR
+			if night > 0.05 && len(lights) > 0 {
+				k := 0.0
+				for _, l := range lights {
+					dx, dy := float64(x-l.x), float64(y-l.y)*1.3
+					if d2 := dx*dx + dy*dy; d2 < l.r*l.r {
+						k = math.Max(k, (1-math.Sqrt(d2)/l.r)*l.k)
+					}
+				}
+				if k > 0 {
+					// falloff in quantised bands so the glow stays pixel-crisp
 					k = math.Floor(k*4+art.Bayer(x, y)*0.9) / 4 * night
 					lr, lg, lb = lr+(1.05-lr)*k, lg+(0.82-lg)*k, lb+(0.56-lb)*k
 				}

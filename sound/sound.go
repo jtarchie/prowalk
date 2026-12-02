@@ -15,6 +15,7 @@ type Params struct {
 	Snow                     float64 // falling snow: hushes everything a little
 	WaterPan                 float64 // -1 water to the left … +1 to the right
 	Falls, FallsPan          float64 // a waterfall's nearness and side
+	Fire                     float64 // a lit torch's nearness
 }
 
 // Ground is what a footstep lands on.
@@ -142,6 +143,7 @@ func (s *Synth) Read(buf []byte) (int, error) {
 		s.cur.WaterPan += (want.WaterPan - s.cur.WaterPan) * k
 		s.cur.Falls += (want.Falls - s.cur.Falls) * k
 		s.cur.FallsPan += (want.FallsPan - s.cur.FallsPan) * k
+		s.cur.Fire += (want.Fire - s.cur.Fire) * k
 		l, r := s.sample()
 		s.t += dt
 		if muted {
@@ -201,6 +203,11 @@ func (s *Synth) sample() (float64, float64) {
 		s.fallsLP += (n - s.fallsLP) * 0.35
 		f := (s.fallsLP*0.7 + (n-s.fallsLP)*0.3) * 0.35 * c.Falls
 		l, r = l+f*(1-0.7*c.FallsPan), r+f*(1+0.7*c.FallsPan)
+	}
+
+	// a torch: soft pops and snaps, more of them the closer you stand
+	if c.Fire > 0.01 && s.rand() < c.Fire*0.0004 {
+		s.voices = append(s.voices, voice{kind: vDrop, dur: 0.002 + s.rand()*0.006, amp: 0.04 + 0.1*s.rand()*c.Fire, pan: s.rand()})
 	}
 
 	// an owl now and then in the dark

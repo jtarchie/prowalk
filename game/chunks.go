@@ -184,7 +184,10 @@ func bake(w *world.World, cx, cy int) *chunk {
 	for dy := floorDiv(y0, world.DockH) - 1; dy <= floorDiv(y0+CS, world.DockH)+1; dy++ {
 		for dx := floorDiv(x0, world.DockW) - 1; dx <= floorDiv(x0+CS, world.DockW)+1; dx++ {
 			if dk, bt, ok := w.Dock(dx, dy); ok {
-				for _, t := range []world.Thing{dk, bt} {
+				x, y, ux, uy := dockShore(dk)
+				// a lantern on the bank beside the dock, so a boat is easy to find after dark
+				lt := world.Thing{Kind: world.Lantern, Var: dk.Var, WX: int(x - ux*3 - uy*8), WY: int(y - uy*3 + ux*8)}
+				for _, t := range []world.Thing{dk, bt, lt} {
 					if t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
 						ch.things = append(ch.things, t)
 					}
