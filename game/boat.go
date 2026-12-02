@@ -120,7 +120,7 @@ func (g *Game) updateBoat(in Input) bool {
 	if b := g.boat; b != nil && !p.Rowing && math.Hypot(b.X-p.X, b.Y-p.Y) > boatHome {
 		g.boat = nil
 	}
-	if in.Sit && !p.Rowing && !p.Sitting && g.board() {
+	if in.Sit && !p.Rowing && !p.Sitting && !p.Climbing && g.board() {
 		g.Wandering = false
 		return true
 	}

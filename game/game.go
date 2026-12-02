@@ -55,6 +55,10 @@ type Game struct {
 	boat       *Boat
 	rowDir     float64
 	boatCool   int
+	ladder     world.Ladder // the one being climbed
+	climbK     float64      // 0 at its foot, 1 at its top
+	climbDir   float64      // +1 climbing up, -1 down: where the idle walker keeps going
+	ladderCool int
 	prints     []footprint
 	cold       float64 // how cold it is where the walker stands
 	dawn       float64 // dawn frost strength this frame
@@ -105,6 +109,9 @@ func (g *Game) Update(in Input) {
 			g.Wandering = true
 		}
 	}
+	if g.ladderCool > 0 {
+		g.ladderCool--
+	}
 	if g.updateBoat(in) {
 		in.Sit = false // E was spent stepping into the boat
 	}
@@ -116,12 +123,21 @@ func (g *Game) Update(in Input) {
 			dx, dy = math.Cos(g.rowDir), math.Sin(g.rowDir)
 		}
 		g.row(dx, dy)
+	} else if g.Player.Climbing {
+		dy := in.DY
+		if g.Wandering && !manual {
+			dy = -g.climbDir
+		}
+		g.climb(dy)
 	} else {
 		g.updateRest(in, manual)
 		dx, dy, run := in.DX, in.DY, in.Run
 		if g.Wandering && !manual {
 			dx, dy = g.Wander.Dir(g.World, &g.Player)
 			if tx, ty, ok := g.wanderToDock(); ok {
+				dx, dy = tx, ty
+			}
+			if tx, ty, ok := g.wanderToLadder(); ok {
 				dx, dy = tx, ty
 			}
 			run = false
@@ -132,10 +148,12 @@ func (g *Game) Update(in Input) {
 		if g.Player.Sitting {
 			dx, dy = 0, 0
 		}
-		before := g.Player.dist
-		g.Player.Step(g.World, dx, dy, run)
-		g.footstep(before)
-		g.walkerPrints(before)
+		if !g.tryLadder(dx, dy) {
+			before := g.Player.dist
+			g.Player.Step(g.World, dx, dy, run)
+			g.footstep(before)
+			g.walkerPrints(before)
+		}
 	}
 	if g.Player.Moving {
 		g.still = 0

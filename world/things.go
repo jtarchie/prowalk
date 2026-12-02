@@ -37,6 +37,7 @@ const (
 	Waterfall // drawn by the renderer, not a sprite
 	Torch     // lit from dusk to dawn
 	Lantern   // a post with a hanging lantern, lit from dusk to dawn
+	LadderK   // a ladder on a steep bank
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -68,6 +69,9 @@ func (w *World) Cell(cx, cy int) Thing {
 	l := w.Landmark(floorDiv(wx, LmW), floorDiv(wy, LmH))
 	if math.Hypot(float64(wx)-l.X, float64(wy)-l.Y) < l.clearing() || w.PathDist(float64(wx), float64(wy)) < 7 {
 		return Thing{} // keep trails and landmark clearings open
+	}
+	if w.nearLadder(float64(wx), float64(wy), 18) {
+		return Thing{}
 	}
 	switch {
 	case depth > 0 && depth < 2.5 && r < 0.12:
@@ -203,6 +207,8 @@ func (t Thing) sprite(frame string) *art.Sprite {
 		return art.Torch(int(frame[0] - '0'))
 	case Lantern:
 		return art.LanternPost(frame == "lit")
+	case LadderK:
+		return art.Ladder(int(t.Var))
 	}
 	return nil
 }

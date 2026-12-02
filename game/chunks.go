@@ -195,6 +195,15 @@ func bake(w *world.World, cx, cy int) *chunk {
 			}
 		}
 	}
+	for ly := floorDiv(y0, world.LadH) - 1; ly <= floorDiv(y0+CS, world.LadH)+1; ly++ {
+		for lx := floorDiv(x0, world.LadW) - 1; lx <= floorDiv(x0+CS, world.LadW)+1; lx++ {
+			if ld, ok := w.Ladder(lx, ly); ok {
+				if t := ld.Thing(); t.WX >= x0 && t.WX < x0+CS && t.WY >= y0 && t.WY < y0+CS {
+					ch.things = append(ch.things, t)
+				}
+			}
+		}
+	}
 	for cy2 := floorDiv(y0, world.CellH) - 1; cy2 <= floorDiv(y0+CS, world.CellH)+1; cy2++ {
 		for cx2 := floorDiv(x0, world.CellW) - 1; cx2 <= floorDiv(x0+CS, world.CellW)+1; cx2++ {
 			t := w.Cell(cx2, cy2)

@@ -11,15 +11,16 @@ import (
 type Theme struct{ Gold, Wood, Autumn, Cold float64 }
 
 type World struct {
-	Seed  uint64
-	nodes map[[2]int32][6]float64
-	lms   map[[2]int32]Landmark
-	edges map[[4]int32][]Seg
-	docks map[[2]int32]dockPair
+	Seed    uint64
+	nodes   map[[2]int32][6]float64
+	lms     map[[2]int32]Landmark
+	edges   map[[4]int32][]Seg
+	docks   map[[2]int32]dockPair
+	ladders map[[2]int32]Ladder
 }
 
 func New(seed uint64) *World {
-	return &World{Seed: seed, nodes: map[[2]int32][6]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}}
+	return &World{Seed: seed, nodes: map[[2]int32][6]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}, ladders: map[[2]int32]Ladder{}}
 }
 
 const (

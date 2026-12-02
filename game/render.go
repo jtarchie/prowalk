@@ -177,6 +177,11 @@ func (g *Game) Draw(r *Renderer) {
 	}
 	ws := art.Creature("walker", p.Frame())
 	wk := drawable{s: ws, x: int(math.Round(p.X)) - ox, y: ground(p.X, p.Y) - lift, row: int(math.Floor(p.Y)) - boolInt(p.Rowing), flip: p.Flip(), shadow: !p.Wading && !p.Rowing, walker: true}
+	if p.Climbing {
+		// on the rungs: drawn in front of the bank it climbs, rising up the ladder's height on screen
+		wk.y = ground(g.ladder.X, g.ladder.Foot) - int(g.climbK*float64(g.ladder.H-6))
+		wk.row, wk.shadow = int(g.ladder.Foot)+1, false
+	}
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
 
