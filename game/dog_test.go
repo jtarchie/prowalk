@@ -250,3 +250,24 @@ func TestDogWaitsAshoreForIdleBoat(t *testing.T) {
 		t.Errorf("dog still swimming at %.0f,%.0f (depth %.1f) after 20 s idle", g.dog.X, g.dog.Y, g.World.Depth(g.dog.X, g.dog.Y))
 	}
 }
+
+// TestDogSaysGoodbye: when its time is up the dog stops, looks back and wags, and a card says it is heading home.
+func TestDogSaysGoodbye(t *testing.T) {
+	g := dogGame(t)
+	g.Update(Input{Sit: true})
+	g.dog.t = dogStay
+	x, y := g.dog.X, g.dog.Y
+	g.Update(Input{DX: 1})
+	if !g.dog.homeward || g.Note() != "the dog heads home" {
+		t.Fatalf("homeward %v note %q", g.dog.homeward, g.Note())
+	}
+	for range dogBye - 2 {
+		g.Update(Input{DX: 1})
+	}
+	if g.dog.X != x || g.dog.Y != y {
+		t.Error("the dog should pause for its goodbye")
+	}
+	if f, _ := g.dog.Frame(g.Tick, &g.Player); f != "idle" && f != "wag" {
+		t.Errorf("goodbye frame %q", f)
+	}
+}

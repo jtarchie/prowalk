@@ -8,15 +8,16 @@ import (
 )
 
 const (
-	dogStay   = 4 * 60 * 60 // how long a dog walks with you before heading home
-	dogForget = 500         // farther than this from the walker and a homeward dog is simply home
-	dogLost   = 480         // farther than this and the dog has lost you: it comes running in from out of sight
-	dogBack   = 22.0        // how far back along the walker's trail the dog keeps
-	dogOffscr = 400.0       // where a lost dog reappears: past the edge of even the wide view, inside dogLost
-	swimIn    = 1.4         // deeper than this a dog starts to swim…
-	swimOut   = 0.8         // …and shallower than this it stands again, so a ford's edge can't toggle it
-	dogSwim   = 1.1         // top swimming speed: a little quicker than rowing, so it keeps up with the boat
-	dogHold   = 12          // ticks a dog keeps a view before it may turn again
+	dogStay   = 15 * 60 * 60 // how long a dog walks with you before heading home
+	dogBye    = 90           // ticks it stops, looks back and wags before it goes
+	dogForget = 500          // farther than this from the walker and a homeward dog is simply home
+	dogLost   = 480          // farther than this and the dog has lost you: it comes running in from out of sight
+	dogBack   = 22.0         // how far back along the walker's trail the dog keeps
+	dogOffscr = 400.0        // where a lost dog reappears: past the edge of even the wide view, inside dogLost
+	swimIn    = 1.4          // deeper than this a dog starts to swim…
+	swimOut   = 0.8          // …and shallower than this it stands again, so a ford's edge can't toggle it
+	dogSwim   = 1.1          // top swimming speed: a little quicker than rowing, so it keeps up with the boat
+	dogHold   = 12           // ticks a dog keeps a view before it may turn again
 )
 
 // Dog walks with the player for a while after being invited, then trots home to its landmark.
@@ -39,6 +40,7 @@ type Dog struct {
 	trail    [][2]float64 // the walker's footsteps, oldest first, about 2 px apart
 	next     int          // the trail point the dog is heading for
 	shore    *[2]float64  // where it waits ashore while the boat sits still
+	bye      int          // ticks left of its goodbye
 }
 
 // dryNear is the dry spot nearest (x,y) within r, or (x,y) itself if there is none.
@@ -143,8 +145,15 @@ func (g *Game) updateDog() {
 		d.trail, d.next = append(d.trail[:0], d.trail[d.next:]...), 0 // forget footsteps the dog has passed
 	}
 	toP := math.Hypot(p.X-d.X, p.Y-d.Y)
-	if !d.homeward && d.t > dogStay && !p.Sitting {
-		d.homeward = true
+	if !d.homeward && d.t > dogStay && !p.Sitting && !p.Rowing {
+		d.homeward, d.bye = true, dogBye
+		g.say("the dog heads home")
+	}
+	if d.bye > 0 {
+		d.bye--
+		d.moving = false
+		d.turn(p.X-d.X, p.Y-d.Y) // a last look back
+		return
 	}
 	speed, following := 0.0, false
 	d.sniffing = false
@@ -270,6 +279,8 @@ func (d *Dog) Frame(tick int, p *Player) (string, bool) {
 	switch {
 	case d.Swimming:
 		return []string{"swim", "swimB"}[tick/10%2], d.left
+	case d.bye > 0:
+		return []string{"idle", "wag"}[tick/6%2], d.left
 	case d.shake > 0:
 		return []string{"idle", "wag"}[tick/3%2], d.left
 	case d.moving:

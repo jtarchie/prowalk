@@ -78,6 +78,8 @@ type Game struct {
 	prom       float64        // smoothed prominence
 	viewWant   int            // ticks the view has wanted to switch
 	viewHold   int            // ticks since the last switch
+	note       string         // a brief card about something that happened
+	noteT      int
 	ptr        pointer
 	view       view // what the last frame drew, for turning a click into a place or a thing
 }
@@ -129,6 +131,9 @@ func (g *Game) Update(in Input) {
 	}
 	if g.dockCool > 0 {
 		g.dockCool--
+	}
+	if g.noteT > 0 {
+		g.noteT--
 	}
 	if g.updateBoat(in) {
 		in.Sit = false // E was spent stepping into the boat
@@ -229,6 +234,17 @@ func (g *Game) Region() string {
 		}
 	}
 	return name
+}
+
+// say shows a brief card, for things worth a word: the dog going home.
+func (g *Game) say(s string) { g.note, g.noteT = s, 4*60 }
+
+// Note is the brief card's text while it shows, or "".
+func (g *Game) Note() string {
+	if g.noteT <= 0 {
+		return ""
+	}
+	return g.note
 }
 
 // Prompt is the hint for what E would do right here, or "" when nothing.

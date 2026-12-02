@@ -243,6 +243,8 @@ func (a *app) Draw(screen *ebiten.Image) {
 	}
 	if a.toastT > 0 {
 		card(img, []string{a.toast}, 8, true, min(1, float32(a.toastT)/30))
+	} else if n := a.g.Note(); n != "" {
+		card(img, []string{n}, 8, true, 1)
 	} else if pr := a.g.Prompt(); pr != "" {
 		alpha := float32(1)
 		if a.g.Wandering {
