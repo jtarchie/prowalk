@@ -2,6 +2,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"flag"
 	"image"
 	"image/png"
@@ -20,6 +22,30 @@ func save(dir, name string, img *image.RGBA, k int) {
 	}
 	defer f.Close()
 	if err := png.Encode(f, art.Upscale(img, k)); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// saveICNS writes the macOS app icon: each size a whole-number upscale of the pixel art, stored as PNG (types ic07-ic10 hold PNG), so packaging needs no iconutil and runs off a Mac.
+func saveICNS(dir, name string, img *image.RGBA) {
+	var body bytes.Buffer
+	for _, e := range []struct {
+		typ string
+		k   int
+	}{{"ic07", 2}, {"ic08", 4}, {"ic09", 8}, {"ic10", 16}} {
+		var p bytes.Buffer
+		if err := png.Encode(&p, art.Upscale(img, e.k)); err != nil {
+			log.Fatal(err)
+		}
+		body.WriteString(e.typ)
+		binary.Write(&body, binary.BigEndian, uint32(8+p.Len()))
+		body.Write(p.Bytes())
+	}
+	var f bytes.Buffer
+	f.WriteString("icns")
+	binary.Write(&f, binary.BigEndian, uint32(8+body.Len()))
+	f.Write(body.Bytes())
+	if err := os.WriteFile(filepath.Join(dir, name), f.Bytes(), 0o644); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -96,6 +122,7 @@ func main() {
 		art.CastShadow(ic, w, 40, 52)
 		art.Blit(ic, w, 40, 52, false)
 		save(*out, "icon.png", ic, 16)
+		saveICNS(*out, "icon.icns", ic)
 		return
 	}
 

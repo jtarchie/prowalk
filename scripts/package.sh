@@ -1,5 +1,5 @@
 #!/bin/sh
-# package.sh VERSION [OUT]: every platform from this Mac (all build with cgo off) into OUT/{mac,windows,linux,web}, one directory per itch channel.
+# package.sh VERSION [OUT]: every platform from one machine, a Mac or Linux (all build with cgo off), into OUT/{mac,windows,linux,web}, one directory per itch channel.
 set -eu
 v=${1:?usage: package.sh VERSION [OUT]}
 out=${2:-dist}
@@ -16,14 +16,10 @@ for a in arm64 amd64; do
 done
 app="$out/mac/Prowalk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-lipo -create -output "$app/Contents/MacOS/prowalk" "$tmp/prowalk-arm64" "$tmp/prowalk-amd64"
+# makefat and artgen's own icns, not lipo, sips and iconutil, so a Linux machine packages the same app; makefat pinned, as everything else here is by go.sum
+go run github.com/randall77/makefat@v0.0.0-20261123224909-984af5037a54 "$app/Contents/MacOS/prowalk" "$tmp/prowalk-arm64" "$tmp/prowalk-amd64"
 go run ./cmd/artgen -only icon -out "$tmp"
-mkdir "$tmp/icon.iconset"
-for s in 16 32 128 256 512; do
-  sips -z $s $s "$tmp/icon.png" --out "$tmp/icon.iconset/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s * 2)) $((s * 2)) "$tmp/icon.png" --out "$tmp/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$tmp/icon.iconset" -o "$app/Contents/Resources/prowalk.icns"
+cp "$tmp/icon.icns" "$app/Contents/Resources/prowalk.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -43,7 +39,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --force --deep --sign - "$app"
+# Ad-hoc either way: Apple's codesign on a Mac, rcodesign (github.com/indygreg/apple-platform-rs) elsewhere
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --deep --sign - "$app"
+else
+  rcodesign sign "$app" >/dev/null
+fi
 
 # Windows: no console window behind the game
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ld -H windowsgui" -o "$out/windows/prowalk.exe" .
