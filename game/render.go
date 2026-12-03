@@ -122,7 +122,7 @@ func (g *Game) Draw(r *Renderer) {
 		cols[cx-cx0] = col
 	}
 	// columns only read baked chunks, so they can be drawn in parallel
-	bands := runtime.NumCPU() // columns are independent: one band per core
+	bands := 4 * runtime.NumCPU() // columns are independent; several bands per core so fast cores take the slack of slow ones
 	var wg sync.WaitGroup
 	for band := range bands {
 		wg.Go(func() {
@@ -139,7 +139,8 @@ func (g *Game) Draw(r *Renderer) {
 	_, _, _, night := g.Sky.Light()
 	lit := night > 0.1
 	lights := []light{{0, 0, lanternR, 1, plain}} // the walker's own lantern, placed once the walker is
-	var ds []drawable
+	ds := g.ds[:0]                                // reused frame to frame: a few thousand sprites
+	defer func() { g.ds = ds[:0] }()
 	ground := func(wx, wy float64) int {
 		return int(math.Floor(wy*art.Squash-g.World.Surface(wx, wy))) - oy
 	}
@@ -223,15 +224,14 @@ func (g *Game) Draw(r *Renderer) {
 		}
 	}
 
+	// sprites are most of a frame's cost: draw horizontal bands at once, each casting its shadows and then its
+	// sprites in depth order (one pass, so the cores wake once); the ripples follow
 	inRows(H, func(y0, y1 int) {
 		for _, e := range ds {
 			if e.shadow {
 				art.CastShadowRows(img, d, e.s, e.x, e.y, e.row, y0, y1)
 			}
 		}
-	})
-	// sprites are most of a frame's cost: draw horizontal bands at once, each in depth order, then the ripples
-	inRows(H, func(y0, y1 int) {
 		for _, e := range ds {
 			cut := H
 			switch {
@@ -496,7 +496,8 @@ func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int
 				// a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched in stripes
 				cc = art.Darken(c, 0.1+0.025*float64(py-y))
 			}
-			img.SetRGBA(sx, py, cc)
+			o := py*img.Stride + sx*4 // straight into the pixels: SetRGBA's checks were a fifth of this loop
+			img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = cc.R, cc.G, cc.B, 255
 			d.Row[py*W+sx] = int32(wy)
 		}
 		top = y

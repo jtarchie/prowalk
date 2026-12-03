@@ -159,21 +159,32 @@ func (l Landmark) Things() []Thing {
 type Seg struct{ AX, AY, BX, BY float64 }
 
 // edge returns the flattened trail between two landmark cells, or nil if there is none or it would cross deep water.
-func (w *World) edge(ax, ay, bx, by int) []Seg {
+func (w *World) edge(ax, ay, bx, by int) edgeData {
 	k := [4]int32{int32(ax), int32(ay), int32(bx), int32(by)}
-	if s, ok := w.edges[k]; ok {
-		return s
+	if e, ok := w.edges[k]; ok {
+		return e
 	}
 	if len(w.edges) > 1<<14 {
 		clear(w.edges)
 	}
-	var segs []Seg
+	var e edgeData
 	a, b := w.Landmark(ax, ay), w.Landmark(bx, by)
 	if a.Kind != LNone && b.Kind != LNone {
-		segs = w.trail(a, b)
+		e.segs = w.trail(a, b)
 	}
-	w.edges[k] = segs
-	return segs
+	e.x0, e.y0, e.x1, e.y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, s := range e.segs {
+		e.x0, e.x1 = math.Min(e.x0, math.Min(s.AX, s.BX)), math.Max(e.x1, math.Max(s.AX, s.BX))
+		e.y0, e.y1 = math.Min(e.y0, math.Min(s.AY, s.BY)), math.Max(e.y1, math.Max(s.AY, s.BY))
+	}
+	w.edges[k] = e
+	return e
+}
+
+// edgeData is one trail between neighbouring landmark cells, with its bounding box so lookups can skip it whole.
+type edgeData struct {
+	segs           []Seg
+	x0, y0, x1, y1 float64
 }
 
 func (w *World) trail(a, b Landmark) []Seg {
@@ -211,8 +222,12 @@ func (w *World) Segments(x0, y0, x1, y1 float64) []Seg {
 	c1, r1 := int(math.Floor(x1/LmW))+1, int(math.Floor(y1/LmH))+1
 	for cy := r0; cy <= r1; cy++ {
 		for cx := c0; cx <= c1; cx++ {
-			for _, e := range [][2]int{{1, 0}, {0, 1}, {1, 1}} {
-				for _, s := range w.edge(cx, cy, cx+e[0], cy+e[1]) {
+			for _, n := range [3][2]int{{1, 0}, {0, 1}, {1, 1}} {
+				e := w.edge(cx, cy, cx+n[0], cy+n[1])
+				if e.x1 < x0 || e.x0 > x1 || e.y1 < y0 || e.y0 > y1 {
+					continue // the whole trail misses the box
+				}
+				for _, s := range e.segs {
 					if math.Max(s.AX, s.BX) < x0 || math.Min(s.AX, s.BX) > x1 || math.Max(s.AY, s.BY) < y0 || math.Min(s.AY, s.BY) > y1 {
 						continue
 					}

@@ -1,7 +1,9 @@
 package game
 
 import (
+	"cmp"
 	"math"
+	"slices"
 
 	"prowalk/art"
 	"prowalk/world"
@@ -79,19 +81,41 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 		wd.Desire = math.Atan2(ty, tx)
 	}
 	best, bestCost := wd.Heading, math.Inf(1)
-	here := w.Surface(p.X, p.Y)
-	deep := math.Max(stepDeep, w.Depth(p.X, p.Y)) // the same limit Step walks to, or it aims where it can't go
-	for i := -12; i <= 12; i++ {                  // nearly a full circle, so a dead end can always be turned out of
-		a := wd.Heading + float64(i)*0.25
-		ux, uy := math.Cos(a), math.Sin(a)
-		pull := 1.2
-		if wd.escape > 0 {
-			pull = 4 // escaping: the way out beats slope and habit
+	hereDepth, here := w.DepthSurface(p.X, p.Y)
+	deep := math.Max(stepDeep, hereDepth) // the same limit Step walks to, or it aims where it can't go
+	pull := 1.2
+	if wd.escape > 0 {
+		pull = 4 // escaping: the way out beats slope and habit
+	}
+	// nearly a full circle of bearings, so a dead end can always be turned out of; tried cheapest-turn first, since
+	// probes only add cost and a bearing whose turn alone already loses needs no probing
+	var cands [25]struct {
+		a, base float64
+		i       int
+	}
+	for i := range cands {
+		a := wd.Heading + float64(i-12)*0.25
+		cands[i].a, cands[i].i = a, i
+		cands[i].base = angDiff(a, wd.Desire)*pull + angDiff(a, wd.Heading)*0.8
+	}
+	slices.SortFunc(cands[:], func(x, y struct {
+		a, base float64
+		i       int
+	}) int {
+		if c := cmp.Compare(x.base, y.base); c != 0 {
+			return c
 		}
-		cost := angDiff(a, wd.Desire)*pull + angDiff(a, wd.Heading)*0.8
-		for _, d := range []float64{2, 12, 28, 48} { // 2: the very next step, or a sheer shelf at the shore pins us
-			x, y := p.X+ux*d, p.Y+uy*d
-			dep := w.Depth(x, y)
+		return cmp.Compare(x.i, y.i)
+	})
+	bestI := -1
+	for _, c := range cands {
+		if c.base > bestCost || (c.base == bestCost && c.i > bestI) {
+			break // sorted: no later bearing can beat (or tie ahead of) the best
+		}
+		ux, uy := math.Cos(c.a), math.Sin(c.a)
+		cost := c.base
+		for _, d := range [4]float64{2, 12, 28, 48} { // 2: the very next step, or a sheer shelf at the shore pins us
+			dep, surf := w.DepthSurface(p.X+ux*d, p.Y+uy*d)
 			if dep >= deep {
 				cost += 600 / d
 				break
@@ -99,10 +123,10 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 			if dep > 0 {
 				cost += 2 // wading is allowed but a hiker prefers dry feet, and it halves the pace
 			}
-			cost += math.Abs(w.Surface(x, y)-here) / d * 1.5
+			cost += math.Abs(surf-here) / d * 1.5
 		}
-		if cost < bestCost {
-			best, bestCost = a, cost
+		if cost < bestCost || (cost == bestCost && c.i < bestI) {
+			best, bestCost, bestI = c.a, cost, c.i
 		}
 	}
 	diff := math.Remainder(best-wd.Heading, 2*math.Pi)

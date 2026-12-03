@@ -14,13 +14,17 @@ type World struct {
 	Seed    uint64
 	nodes   map[[2]int32][6]float64
 	lms     map[[2]int32]Landmark
-	edges   map[[4]int32][]Seg
+	edges   map[[4]int32]edgeData
 	docks   map[[2]int32]dockPair
 	ladders map[[2]int32]Ladder
+	// the grid cell AtF last sampled and its corners; a World is not shared across goroutines
+	corners        [4][6]float64
+	lastGX, lastGY int
+	lastOK         bool
 }
 
 func New(seed uint64) *World {
-	return &World{Seed: seed, nodes: map[[2]int32][6]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32][]Seg{}, docks: map[[2]int32]dockPair{}, ladders: map[[2]int32]Ladder{}}
+	return &World{Seed: seed, nodes: map[[2]int32][6]float64{}, lms: map[[2]int32]Landmark{}, edges: map[[4]int32]edgeData{}, docks: map[[2]int32]dockPair{}, ladders: map[[2]int32]Ladder{}}
 }
 
 const (
@@ -70,7 +74,12 @@ func (w *World) At(wx, wy int) (art.Sample, Theme) {
 func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
 	gx, gy := int(math.Floor(fx/grid)), int(math.Floor(fy/grid))
 	tx, ty := fx/grid-float64(gx), fy/grid-float64(gy)
-	a, b, c, d := w.node(gx, gy), w.node(gx+1, gy), w.node(gx, gy+1), w.node(gx+1, gy+1)
+	if gx != w.lastGX || gy != w.lastGY || !w.lastOK {
+		// neighbouring samples mostly share a grid cell, so keep its four corners rather than hash them again
+		w.corners = [4][6]float64{w.node(gx, gy), w.node(gx+1, gy), w.node(gx, gy+1), w.node(gx+1, gy+1)}
+		w.lastGX, w.lastGY, w.lastOK = gx, gy, true
+	}
+	a, b, c, d := &w.corners[0], &w.corners[1], &w.corners[2], &w.corners[3]
 	lerp := func(i int) float64 {
 		top := a[i] + (b[i]-a[i])*tx
 		bot := c[i] + (d[i]-c[i])*tx
@@ -112,6 +121,12 @@ func (w *World) Sample(wx, wy int) art.Sample { s, _ := w.At(wx, wy); return s }
 func (w *World) Depth(fx, fy float64) float64 {
 	s, _ := w.AtF(fx, fy)
 	return s.WaterH - s.H
+}
+
+// DepthSurface is Depth and Surface from one sample.
+func (w *World) DepthSurface(fx, fy float64) (depth, surface float64) {
+	s, _ := w.AtF(fx, fy)
+	return s.WaterH - s.H, math.Max(s.H, s.WaterH)
 }
 
 // Surface is what the walker stands on: ground, or the water surface when wading.

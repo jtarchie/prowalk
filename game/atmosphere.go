@@ -15,10 +15,13 @@ func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 	if cover < 0.05 {
 		return
 	}
-	const blk = 4
+	const blk = 8 // clouds are ~240 px across and interpolated between samples; 8 px looks the same as 4 at a quarter of the noise
 	W, H := img.Rect.Dx(), img.Rect.Dy()
 	gw, gh := W/blk+2, H/blk+2
-	field := make([]float64, gw*gh)
+	if cap(g.cloudField) < gw*gh {
+		g.cloudField = make([]float64, gw*gh)
+	}
+	field := g.cloudField[:gw*gh] // reused: at 960x540 it is 265 KB a frame
 	inRows(gh, func(gy0, gy1 int) {
 		for gy := gy0; gy < gy1; gy++ {
 			for gx := range gw {
@@ -47,9 +50,10 @@ func (g *Game) clouds(img *image.RGBA, d *art.Depth, ox int) {
 	})
 }
 
-// inRows splits rows 0..n into one band per core and runs them at once; the rows must be independent.
+// inRows splits rows 0..n into bands and runs them at once; the rows must be independent. Several bands per core,
+// because on chips with fast and slow cores a frame otherwise waits on the band that drew a slow one.
 func inRows(n int, f func(y0, y1 int)) {
-	bands := runtime.NumCPU()
+	bands := min(n, 4*runtime.NumCPU())
 	var wg sync.WaitGroup
 	for b := range bands {
 		wg.Go(func() { f(b*n/bands, (b+1)*n/bands) })
@@ -119,7 +123,7 @@ func (g *Game) grade(img *image.RGBA, lights []light) {
 	}
 	p := img.Pix
 	// rows are independent, so split them across cores
-	bands := runtime.NumCPU() // rows are independent: one band per core
+	bands := 4 * runtime.NumCPU() // rows are independent; several bands per core so fast cores take the slack of slow ones
 	var wg sync.WaitGroup
 	for band := range bands {
 		wg.Go(func() {
@@ -139,6 +143,8 @@ func (g *Game) grade(img *image.RGBA, lights []light) {
 
 func (g *Game) gradeRow(p []uint8, y, W, H int, lights []light, wy int, r, gg, b, night, rain, fog, fr, fg, fb float64) {
 	{
+		// fog depends only on the row: thicker up the screen from the walker
+		fogK := math.Min(0.9, fog*(0.2+1.2*math.Max(0, math.Min(1, float64(wy-y)/(float64(H)*0.55)))))
 		for x := range W {
 			i := (y*W + x) * 4
 			cr, cg, cb := float64(p[i]), float64(p[i+1]), float64(p[i+2])
@@ -167,8 +173,7 @@ func (g *Game) gradeRow(p []uint8, y, W, H int, lights []light, wy int, r, gg, b
 			if fog > 0.01 {
 				// fog thickens up the screen from the walker, so the near world stays clear and the far one fades;
 				// by screen distance, not ground row, or a ridge's crest cut the fog off in a hard line
-				far := math.Max(0, math.Min(1, float64(wy-y)/(float64(H)*0.55)))
-				k := math.Min(0.9, fog*(0.2+1.2*far))
+				k := fogK
 				cr, cg, cb = cr+(fr-cr)*k, cg+(fg-cg)*k, cb+(fb-cb)*k
 			}
 			p[i], p[i+1], p[i+2] = clampByte(cr), clampByte(cg), clampByte(cb)

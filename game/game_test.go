@@ -1,7 +1,6 @@
 package game
 
 import (
-	"fmt"
 	"image/png"
 	"math"
 	"os"
@@ -92,20 +91,6 @@ func TestShot(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Close()
-	}
-}
-
-func BenchmarkDraw(b *testing.B) {
-	for _, sz := range [][2]int{{480, 270}, {720, 405}} {
-		b.Run(fmt.Sprint(sz[0]), func(b *testing.B) {
-			g := New(7)
-			r := NewRenderer(sz[0], sz[1])
-			g.Draw(r) // warm chunk cache
-			for b.Loop() {
-				g.Update(Input{})
-				g.Draw(r)
-			}
-		})
 	}
 }
 

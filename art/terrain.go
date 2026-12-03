@@ -177,7 +177,7 @@ func WaterColorN(depth float64, wx, wy int, t, n float64) color.RGBA {
 		v += 0.12
 	}
 	// slow swell: periodic in t so a GIF loop has no seam
-	v += math.Sin(tau*t+float64(wx)*0.045+float64(wy)*0.09) * 0.04
+	v += sinT(tau*t+float64(wx)*0.045+float64(wy)*0.09) * 0.04
 	// glints: short dashes that travel exactly one pattern period per loop
 	row := floorDiv(wy, 7)
 	if posmod(wy, 7) == 0 && Hash(19, 0, row)%3 == 0 {
@@ -188,7 +188,7 @@ func WaterColorN(depth float64, wx, wy int, t, n float64) color.RGBA {
 		}
 	}
 	// lapping foam line that breathes with the loop (only the shallowest water can reach it, so skip the sine elsewhere)
-	if depth < 0.75 && depth < 0.45+0.3*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
+	if depth < 0.75 && depth < 0.45+0.3*sinT(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
 		return Water[len(Water)-1]
 	}
 	return Water.Pick(v+(n-0.5)*0.1, wx, wy, 0)
@@ -230,4 +230,18 @@ func PathColor(gold, wood float64, wx, wy int, dx, dy, edge float64) color.RGBA 
 // Darken tints a colour toward the shared plum shadow.
 func Darken(c color.RGBA, k float64) color.RGBA {
 	return color.RGBA{uint8(float64(c.R) * (1 - k*0.5)), uint8(float64(c.G) * (1 - k*0.6)), uint8(float64(c.B) * (1 - k*0.32)), 255}
+}
+
+// sinTable holds one period of sine; water calls it per pixel per frame, and its result is quantised to a ramp anyway.
+var sinTable = func() (t [4096]float64) {
+	for i := range t {
+		t[i] = math.Sin(float64(i) / 4096 * 2 * math.Pi)
+	}
+	return
+}()
+
+// sinT is a table sine, accurate to ~0.002: plenty for colours picked from a 7-step ramp.
+func sinT(a float64) float64 {
+	i := int(a*(4096/(2*math.Pi))) & 4095 // two's complement wraps negatives into range
+	return sinTable[i]
 }

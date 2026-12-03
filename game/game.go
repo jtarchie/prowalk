@@ -81,6 +81,8 @@ type Game struct {
 	note       string         // a brief card about something that happened
 	noteT      int
 	ptr        pointer
+	ds         []drawable // the frame's sprites, kept to reuse the memory
+	cloudField []float64
 	view       view // what the last frame drew, for turning a click into a place or a thing
 }
 
