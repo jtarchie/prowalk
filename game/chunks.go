@@ -18,7 +18,8 @@ type chunk struct {
 	depth   [CS * CS]float32 // >0 means water this deep
 	col     [CS * CS]color.RGBA
 	kind    [CS * CS]art.Kind
-	rime    [CS * CS]uint8 // how heavily dawn frost settles here, from the cold
+	rime    [CS * CS]uint8   // how heavily dawn frost settles here, from the cold
+	wn      [CS * CS]float32 // the water's still ripple texture, baked so each frame only adds the motion
 	things  []world.Thing
 	sprites []*art.Sprite // grown by the baker, nil for animals, which share per-frame art
 	used    int
@@ -152,6 +153,9 @@ func bake(w *world.World, cx, cy int) *chunk {
 			ch.surf[i] = float32(math.Max(s.H, s.WaterH))
 			ch.depth[i] = float32(s.WaterH - s.H)
 			ch.kind[i] = s.Kind
+			if s.WaterH > s.H {
+				ch.wn[i] = float32(art.WaterNoise(x0+x, y0+y))
+			}
 			if s.WaterH <= s.H {
 				if s.Kind == art.KGrass || s.Kind == art.KMeadow {
 					ch.rime[i] = uint8(255 * math.Max(0, math.Min(1, (thm[i].Cold-0.1)/0.35)))

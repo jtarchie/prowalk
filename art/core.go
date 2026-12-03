@@ -163,12 +163,17 @@ func CastShadowAt(dst *image.RGBA, d *Depth, s *Sprite, x, y, row int) {
 }
 
 func castShadow(dst *image.RGBA, d *Depth, s *Sprite, x, y, row int) {
+	CastShadowRows(dst, d, s, x, y, row, dst.Rect.Min.Y, dst.Rect.Max.Y)
+}
+
+// CastShadowRows casts only into rows y0..y1, so bands of a frame can take their shadows on separate cores.
+func CastShadowRows(dst *image.RGBA, d *Depth, s *Sprite, x, y, row, y0, y1 int) {
 	if s.ShadowRX == 0 {
 		return
 	}
 	cx, cy := x+s.ShadowOX, y
 	rx, ry := float64(s.ShadowRX), float64(s.ShadowRY)
-	for py := cy - s.ShadowRY; py <= cy+s.ShadowRY; py++ {
+	for py := max(cy-s.ShadowRY, y0); py <= min(cy+s.ShadowRY, y1-1); py++ {
 		for px := cx - s.ShadowRX; px <= cx+s.ShadowRX; px++ {
 			dx, dy := float64(px-cx)/rx, float64(py-cy)/ry
 			r2 := dx*dx + dy*dy

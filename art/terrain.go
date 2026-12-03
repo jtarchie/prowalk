@@ -159,6 +159,14 @@ func Frosted(c color.RGBA, k float64) color.RGBA {
 
 // WaterColor animates a water pixel; t in [0,1) is the loop phase.
 func WaterColor(depth float64, wx, wy int, t float64) color.RGBA {
+	return WaterColorN(depth, wx, wy, t, WaterNoise(wx, wy))
+}
+
+// WaterNoise is the still ripple texture under the water; it never changes, so chunks bake it once.
+func WaterNoise(wx, wy int) float64 { return Noise(28, float64(wx)/7, float64(wy)/4) }
+
+// WaterColorN is WaterColor with the still texture n supplied.
+func WaterColorN(depth float64, wx, wy int, t, n float64) color.RGBA {
 	tau := 2 * math.Pi
 	v := 0.42 - math.Min(depth, 14)*0.016
 	if depth < 4 {
@@ -175,11 +183,11 @@ func WaterColor(depth float64, wx, wy int, t float64) color.RGBA {
 			v += 0.22
 		}
 	}
-	// lapping foam line that breathes with the loop
-	if depth < 0.45+0.3*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
+	// lapping foam line that breathes with the loop (only the shallowest water can reach it, so skip the sine elsewhere)
+	if depth < 0.75 && depth < 0.45+0.3*math.Sin(tau*t+float64(wx)*0.21+float64(wy)*0.13) {
 		return Water[len(Water)-1]
 	}
-	return Water.Pick(v+(Noise(28, float64(wx)/7, float64(wy)/4)-0.5)*0.1, wx, wy, 0)
+	return Water.Pick(v+(n-0.5)*0.1, wx, wy, 0)
 }
 
 func floorDiv(a, b int) int {

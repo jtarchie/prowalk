@@ -221,21 +221,36 @@ func (g *Game) Draw(r *Renderer) {
 		}
 	}
 
-	for _, e := range ds {
-		if e.shadow {
-			art.CastShadowAt(img, d, e.s, e.x, e.y, e.row)
+	inRows(H, func(y0, y1 int) {
+		for _, e := range ds {
+			if e.shadow {
+				art.CastShadowRows(img, d, e.s, e.x, e.y, e.row, y0, y1)
+			}
 		}
-	}
+	})
+	// sprites are most of a frame's cost: draw horizontal bands at once, each in depth order, then the ripples
+	inRows(H, func(y0, y1 int) {
+		for _, e := range ds {
+			cut := H
+			switch {
+			case e.walker && g.Player.Wading:
+				cut = e.y - 4 // knee-deep: legs hidden below the waterline
+			case e.wade > 0:
+				cut = e.y - min(e.wade, 4)
+			}
+			if cut < H {
+				blitRows(img, d, e, func(x, y int) bool { return y >= cut }, y0, y1)
+			} else {
+				blitRows(img, d, e, nil, y0, y1)
+			}
+		}
+	})
 	for _, e := range ds {
 		switch {
-		case e.walker:
-			g.drawWalker(img, d, e)
+		case e.walker && g.Player.Wading:
+			ripple(img, e.x, e.y-4, 5+float64(g.Tick/8%4))
 		case e.wade > 0:
-			cut := e.y - min(e.wade, 4)
-			blit(img, d, e, func(x, y int) bool { return y >= cut })
-			ripple(img, e.x, cut, 4+float64(g.Tick/8%3))
-		default:
-			blit(img, d, e, nil)
+			ripple(img, e.x, e.y-min(e.wade, 4), 4+float64(g.Tick/8%3))
 		}
 	}
 	var walker map[image.Point]bool
@@ -274,13 +289,18 @@ func (g *Game) Draw(r *Renderer) {
 func same(a, b world.Thing) bool { return a.Kind == b.Kind && a.WX == b.WX && a.WY == b.WY }
 
 func blit(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool) {
+	blitRows(dst, d, e, skip, 0, dst.Rect.Dy())
+}
+
+// blitRows draws only rows y0..y1 of the frame, so bands of the frame can be drawn at once on separate cores.
+func blitRows(dst *image.RGBA, d *art.Depth, e drawable, skip func(x, y int) bool, y0, y1 int) {
 	s := e.s
 	sw, sh := s.Img.Rect.Dx(), s.Img.Rect.Dy()
 	W, H := dst.Rect.Dx(), dst.Rect.Dy()
 	src, out := s.Img.Pix, dst.Pix
 	bend := e.sway * math.Sin(e.phase)
 	// straight into the pixel slices: this loop is most of the frame, and RGBAAt/SetRGBA per pixel doubled its cost
-	for sy := range sh {
+	for sy := max(0, y0-e.y+s.AY); sy < min(sh, y1-e.y+s.AY); sy++ {
 		y := e.y + sy - s.AY
 		if y < 0 || y >= H {
 			continue
@@ -355,17 +375,6 @@ func silhouette(img *image.RGBA, e drawable, below int, skip map[image.Point]boo
 		}
 	}
 	return mine
-}
-
-func (g *Game) drawWalker(img *image.RGBA, d *art.Depth, e drawable) {
-	if !g.Player.Wading {
-		blit(img, d, e, nil)
-		return
-	}
-	// knee-deep: hide the legs and ring the waterline with a slow ripple
-	cutRow := e.y - 4
-	blit(img, d, e, func(x, y int) bool { return y >= cutRow })
-	ripple(img, e.x, cutRow, 5+float64(g.Tick/8%4))
 }
 
 // ripple rings a waterline with the near half of a slow ring.
@@ -470,7 +479,7 @@ func (g *Game) terrainColumn(img *image.RGBA, d *art.Depth, sx, ox, oy, near int
 		water := ch.depth[i] > 0
 		c := ch.col[i]
 		if water {
-			c = art.WaterColor(float64(ch.depth[i]), wx, wy, t)
+			c = art.WaterColorN(float64(ch.depth[i]), wx, wy, t, float64(ch.wn[i]))
 		} else if g.dawn > 0 && ch.rime[i] > 0 && art.Rand01(72, wx, wy) < g.dawn*float64(ch.rime[i])/255*0.6 {
 			c = art.Frosted(c, 0.5)
 		}

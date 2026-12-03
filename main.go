@@ -47,9 +47,6 @@ type app struct {
 	fade       int
 	shot       string
 	savePath   string
-	mouse      bool   // C turns mouse and touch play on and off
-	toast      string // a brief card after a toggle
-	toastT     int
 	fit        image.Point // where the frame sits in the window, and its scale, from the last Draw
 	fitK       int
 	fitSize    image.Point
@@ -78,8 +75,7 @@ const hintFrames = 12 * 60 // a fresh walk; a resumed one gets a short reminder
 var hint = []string{
 	"WASD walk   shift hurry   space wander",
 	"E sit, row, invite   click go   hold steer",
-	"T time  N weather  M sound  H info",
-	"F fullscreen   C mouse on/off",
+	"T time  N weather  M sound  H info  F full",
 }
 
 var (
@@ -160,10 +156,6 @@ func (a *app) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
 		ebiten.SetFullscreen(!ebiten.IsFullscreen())
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyC) {
-		a.mouse = !a.mouse
-		a.toast, a.toastT = map[bool]string{true: "mouse on", false: "mouse off"}[a.mouse], 2*60
-	}
 	a.pointer(&in)
 	if a.hintT > 0 {
 		a.hintT--
@@ -188,18 +180,15 @@ func (a *app) Update() error {
 	return nil
 }
 
-// pointer reads the mouse, or the first touch, in frame pixels; outside the frame or with mouse play off it is absent.
+// pointer reads the mouse, or the first touch, in frame pixels; outside the frame it is absent.
 func (a *app) pointer(in *game.Input) {
-	if a.toastT > 0 {
-		a.toastT--
-	}
 	mode := ebiten.CursorModeVisible
 	defer func() {
 		if ebiten.CursorMode() != mode {
 			ebiten.SetCursorMode(mode)
 		}
 	}()
-	if !a.mouse || a.fitK == 0 {
+	if a.fitK == 0 {
 		return
 	}
 	x, y := ebiten.CursorPosition()
@@ -257,9 +246,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 	case a.hintT > 0:
 		card(a.ui, hint, 6, false, min(1, float32(a.hintT)/60))
 	}
-	if a.toastT > 0 {
-		card(a.ui, []string{a.toast}, 8, true, min(1, float32(a.toastT)/30))
-	} else if n := a.g.Note(); n != "" {
+	if n := a.g.Note(); n != "" {
 		card(a.ui, []string{n}, 8, true, 1)
 	} else if pr := a.g.Prompt(); pr != "" {
 		alpha := float32(1)
@@ -297,7 +284,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 		a.fade--
 	}
 	// the cursor last of all, above the cards and the dissolve, at the normal view's pixel size
-	if x, y, show := a.g.Cursor(); show && a.mouse {
+	if x, y, show := a.g.Cursor(); show {
 		c := &ebiten.DrawImageOptions{}
 		c.GeoM.Scale(float64(bk), float64(bk))
 		c.GeoM.Translate(float64(a.fit.X+x*a.fitK), float64(a.fit.Y+y*a.fitK))
@@ -373,7 +360,7 @@ func main() {
 		fmt.Printf("prowalk seed %d\n", *seed)
 	}
 
-	a := &app{g: g, r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot, savePath: savePath, mouse: true, hintT: hintFrames}
+	a := &app{g: g, r: game.NewRenderer(W, H), img: ebiten.NewImage(W, H), maxFrames: *frames, shot: *shot, savePath: savePath, hintT: hintFrames}
 	if resumed {
 		a.hintT = 5 * 60
 	}
