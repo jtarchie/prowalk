@@ -97,7 +97,7 @@ func (w *World) AtF(fx, fy float64) (art.Sample, Theme) {
 	}
 	// the snowline drops from the highest peaks to ordinary hilltops as the cold deepens
 	line := 95 - 75*th.Cold + (art.Noise(w.Seed+24, fx/50, fy/50)-0.5)*14
-	s.Snow = clamp01((h-line)/6 + 0.5)
+	s.Snow = clamp01((h-line)/2 + 0.5) // a narrow dithered band: wider read as speckle where snow meets grass
 	if s.Snow > art.Bayer(ix, iy) && s.Kind != art.KSand {
 		s.Kind = art.KSnow
 	} else if s.Kind != art.KSand && h < line+3 {

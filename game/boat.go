@@ -57,7 +57,8 @@ func (g *Game) board() bool {
 		g.boat = &Boat{home: t, X: float64(t.WX), Y: float64(t.WY)}
 	}
 	p := &g.Player
-	p.X, p.Y, p.Rowing, p.Wading, p.Moving = g.boat.X, g.boat.Y, true, false, false
+	p.settle(g.boat.X, g.boat.Y)
+	p.Rowing, p.Wading, p.Moving = true, false, false
 	return true
 }
 

@@ -314,6 +314,10 @@ func (g *Game) drawPointer(img *image.RGBA, ox, oy int) {
 		}
 		for a := 0.0; a < 2*math.Pi; a += 0.12 {
 			px, py := x+int(math.Round(math.Cos(a)*r)), y+int(math.Round(math.Sin(a)*r*0.5))
+			v := g.view
+			if px < 0 || py < 0 || px >= v.w || py >= v.h || int(v.rows[py*v.w+px]) > int(gl.y)+8 {
+				continue // hidden behind nearer ground, like anything else standing there
+			}
 			if art.Bayer(px, py) < 0.8 {
 				setPx(img, px, py, cursorCream)
 			}

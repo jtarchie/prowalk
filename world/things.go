@@ -38,6 +38,7 @@ const (
 	Torch     // lit from dusk to dawn
 	Lantern   // a post with a hanging lantern, lit from dusk to dawn
 	LadderK   // a ladder on a steep bank
+	Campfire  // in a stone circle, lit from dusk to dawn
 )
 
 // Thing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -140,7 +141,7 @@ func (t Thing) Frames() []string {
 // Sprite builds the art for one frame; callers cache it because growing a tree is not free.
 func (t Thing) Sprite(frame string) *art.Sprite {
 	s := t.sprite(frame)
-	if t.Snowy && s != nil && t.Kind != Deer && t.Kind != Fox && t.Kind != Rabbit && t.Kind != Duck && t.Kind != Dog && t.Kind != Torch {
+	if t.Snowy && s != nil && t.Kind != Deer && t.Kind != Fox && t.Kind != Rabbit && t.Kind != Duck && t.Kind != Dog && t.Kind != Torch && t.Kind != Campfire {
 		return art.SnowCap(s)
 	}
 	return s
@@ -209,6 +210,11 @@ func (t Thing) sprite(frame string) *art.Sprite {
 		return art.LanternPost(frame == "lit")
 	case LadderK:
 		return art.Ladder(int(t.Var))
+	case Campfire:
+		if frame == "" {
+			return art.Campfire(-1)
+		}
+		return art.Campfire(int(frame[0] - '0'))
 	}
 	return nil
 }

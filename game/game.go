@@ -106,6 +106,7 @@ func (g *Game) Update(in Input) {
 	g.Tick++
 	g.Steps = g.Steps[:0]
 	g.usePointer(&in)
+	g.Player.easeSlide()
 	if in.CycleTime {
 		g.Sky.Speed = map[float64]float64{1: 20, 20: 100, 100: 1}[g.Sky.Speed]
 	}

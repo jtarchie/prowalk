@@ -8,7 +8,7 @@ import (
 	"prowalk/world"
 )
 
-// TestLitLandmarks: at night, with the walker's own lantern well away, each lit landmark is brighter than open ground beside it.
+// TestLitLandmarks: at night, with the walker's own lantern well away, each lit landmark (and a stone circle's fire) is brighter than open ground beside it.
 func TestLitLandmarks(t *testing.T) {
 	g := New(7)
 	g.Wandering = false
@@ -19,18 +19,18 @@ func TestLitLandmarks(t *testing.T) {
 		x, y float64 // the light's world position
 	}
 	var spots []spot
-	for _, k := range []world.LKind{world.LShrine, world.LBench, world.LTower} {
+	for _, k := range []world.LKind{world.LShrine, world.LBench, world.LTower, world.LStones} {
 		found := false
 		for cy := -12; cy <= 12 && !found; cy++ {
 			for cx := -12; cx <= 12 && !found; cx++ {
 				if l := g.World.Landmark(cx, cy); l.Kind == k {
-					spots = append(spots, spot{[]string{"", "", "", "tower", "bench", "shrine"}[k], l.X, l.Y})
+					spots = append(spots, spot{[]string{"", "", "stones", "tower", "bench", "shrine"}[k], l.X, l.Y})
 					found = true
 				}
 			}
 		}
 	}
-	for cy := -6; cy <= 6 && len(spots) < 4; cy++ {
+	for cy := -6; cy <= 6 && len(spots) < 5; cy++ {
 		for cx := -6; cx <= 6; cx++ {
 			if dk, _, ok := g.World.Dock(cx, cy); ok {
 				x, y, _, _ := dockShore(dk)

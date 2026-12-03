@@ -98,3 +98,22 @@ func TestWanderDayPace(t *testing.T) {
 		t.Errorf("night is %.0f%% of the day", float64(night)/10)
 	}
 }
+
+// TestSitStepsOver: sitting from a few steps away draws the walker stepping across, not snapping onto the seat.
+func TestSitStepsOver(t *testing.T) {
+	g, b := benchGame(t)
+	g.Player.X += 14
+	g.Update(Input{Sit: true})
+	if !g.Player.Sitting || g.Player.SlideX < 10 {
+		t.Fatalf("sitting %v slide %.1f", g.Player.Sitting, g.Player.SlideX)
+	}
+	if f := g.Player.Frame(); f == "sit" {
+		t.Error("should be drawn stepping over, not already seated")
+	}
+	for range 20 {
+		g.Update(Input{})
+	}
+	if g.Player.SlideX != 0 || g.Player.Frame() != "sit" || int(g.Player.X) != b.WX {
+		t.Errorf("slide %.1f frame %s x %.0f", g.Player.SlideX, g.Player.Frame(), g.Player.X)
+	}
+}

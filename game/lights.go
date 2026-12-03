@@ -39,6 +39,10 @@ func (g *Game) light(th world.Thing, e drawable, ls *[]light) *art.Sprite {
 		ph := float64(th.Var % 97)
 		*ls = append(*ls, light{e.x, e.y - 18, torchR + 3*math.Sin(float64(g.Tick)*0.21+ph), 1, flame})
 		return g.sprites.get(th, string(rune('0'+(g.Tick/7+int(ph))%3)))
+	case world.Campfire:
+		ph := float64(th.Var % 89)
+		*ls = append(*ls, light{e.x, e.y - 5, 54 + 4*math.Sin(float64(g.Tick)*0.17+ph), 1, flame})
+		return g.sprites.get(th, string(rune('0'+(g.Tick/6+int(ph))%3)))
 	case world.Lantern:
 		*ls = append(*ls, light{e.x + art.LanternGlow.X, e.y + art.LanternGlow.Y, postR, 1, plain})
 		return g.sprites.get(th, "lit")
@@ -83,14 +87,14 @@ func warm(img *image.RGBA, x, y int, k float64) {
 	p[i+2] = clampByte(float64(p[i+2]) + 106*k)
 }
 
-// nearFire is how close the walker is to a torch, for the crackle.
+// nearFire is how close the walker is to a shrine's torches or a stone circle's fire, for the crackle.
 func (g *Game) nearFire() float64 {
 	p := &g.Player
 	best := 0.0
 	cx, cy := floorDiv(int(p.X), world.LmW), floorDiv(int(p.Y), world.LmH)
 	for y := cy - 1; y <= cy+1; y++ {
 		for x := cx - 1; x <= cx+1; x++ {
-			if l := g.World.Landmark(x, y); l.Kind == world.LShrine {
+			if l := g.World.Landmark(x, y); l.Kind == world.LShrine || l.Kind == world.LStones {
 				best = math.Max(best, math.Pow(math.Max(0, 1-math.Hypot(l.X-p.X, l.Y-p.Y)/160), 2))
 			}
 		}

@@ -28,7 +28,8 @@ func (g *Game) drawFalls(img *image.RGBA, d *art.Depth, th world.Thing, ox, oy i
 		r := int(d.Row[y*W+x])
 		return r >= th.WY-32 && r <= th.WY+3
 	}
-	for x := sx - 4; x <= sx+4; x++ {
+	const half = 6 // a fall wide enough to read as a fall, not a pale strip
+	for x := sx - half; x <= sx+half; x++ {
 		for y := top; y < bot; y++ {
 			if !image.Pt(x, y).In(img.Rect) || !own(x, y) {
 				continue
@@ -42,8 +43,11 @@ func (g *Game) drawFalls(img *image.RGBA, d *art.Depth, th world.Thing, ox, oy i
 			case k > 3:
 				c = fallsCol[0]
 			}
-			if x == sx-4 || x == sx+4 {
-				c = lerpC(c, color.RGBA{0x48, 0x62, 0x8e, 255}, 0.35)
+			switch x {
+			case sx - half, sx + half: // rounded edges, darker where the sheet thins
+				c = lerpC(c, color.RGBA{0x48, 0x62, 0x8e, 255}, 0.45)
+			case sx - half + 1, sx + half - 1:
+				c = lerpC(c, color.RGBA{0x48, 0x62, 0x8e, 255}, 0.2)
 			}
 			img.SetRGBA(x, y, c)
 		}

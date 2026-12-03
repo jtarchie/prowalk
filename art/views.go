@@ -111,6 +111,14 @@ func init() {
 	d["idle"] = side
 	d["walkA"] = with(side, "....DD..DD..DD..DD....", "...DD....DDDD....DD...", "...ss.....ssss....ss..")
 	d["walkB"] = with(side, "......DDDD...DDDD.....", "......DD.DD..DD.DD....", "......ss.ss..ss.ss....")
+	// shaking off water: fur flicks up along the back, first at one spot then the next, and the ears fly
+	shake := func(ears, tufts string) []string {
+		out := append([]string{}, side...)
+		out[0], out[4] = ears, tufts
+		return out
+	}
+	d["shakeA"] = shake("............E.EE......", "...TT.D.D.D..DDDCC....")
+	d["shakeB"] = shake("..............EE.E....", "..TT...D.D.D.DDDCC....")
 	d["wag"] = append([]string{side[0], side[1], side[2], "..TT.........DDDDDDn..", "...TT........DDDCC....", "....T.DDDDDDDDDCC....."}, side[6:]...)
 	d["sniff"] = []string{
 		"......................",
@@ -277,66 +285,46 @@ func Torch(f int) *Sprite {
 	if f < 0 {
 		return s
 	}
-	flames := [3][]string{
-		{"...o...", "..oy...", "..yyo..", ".oyWyo.", ".oyWyo.", "..oyo.."},
-		{"....o..", "...yo..", "..oyy..", ".oyWyo.", ".oyWyo.", "..oyo.."},
-		{".......", "..o.o..", "..oyy..", ".oyWyo.", ".oyWyo.", "..oyo.."},
-	}
+	flame(s, f, 0, 1)
+	return s
+}
+
+var flames = [3][]string{
+	{"...o...", "..oy...", "..yyo..", ".oyWyo.", ".oyWyo.", "..oyo.."},
+	{"....o..", "...yo..", "..oyy..", ".oyWyo.", ".oyWyo.", "..oyo.."},
+	{".......", "..o.o..", "..oyy..", ".oyWyo.", ".oyWyo.", "..oyo.."},
+}
+
+// flame paints flame shape f with its top-left at (x0,y0).
+func flame(s *Sprite, f, x0, y0 int) {
 	col := map[byte]color.RGBA{'o': hex("dc6a3a"), 'y': hex("f6c86a"), 'W': hex("fff0b0")}
 	for y, row := range flames[f%3] {
 		for x := range len(row) {
 			if c, ok := col[row[x]]; ok {
-				s.set(x, y+1, c)
+				s.set(x0+x, y0+y, c)
 			}
 		}
 	}
+}
+
+// Campfire is a ring of stones round crossed logs; f (0..2) picks the flame, and f < 0 is cold ash.
+func Campfire(f int) *Sprite {
+	s := newSprite(13, 11, 6, 9)
+	for x := 2; x <= 10; x++ { // two logs crossed
+		s.set(x, 8-abs(x-6)/3, Bark[2])
+		s.set(x, 7+abs(x-6)/3, Bark[1])
+	}
+	for i := range 8 { // the stone ring, squashed to lie on the ground
+		a := float64(i) / 8 * 2 * math.Pi
+		x, y := 6+int(5.5*math.Cos(a)), 8+int(2.2*math.Sin(a))
+		s.set(x, y, Stone[3])
+		s.set(x+1, y, Stone[1])
+	}
+	if f < 0 {
+		s.set(6, 7, Stone[2])
+		return s
+	}
+	flame(s, f, 3, 1)
+	s.ShadowRX, s.ShadowRY, s.ShadowOX = 0, 0, 0
 	return s
-}
-
-// Light is a warm point light in screen px; R is its reach.
-type Light struct {
-	X, Y int
-	R    float64
-}
-
-// GradeLit is Grade with any number of lights; at night they pool like the walker's lantern, at dusk they only warm.
-func GradeLit(img *image.RGBA, m Mood, lights []Light) {
-	b := img.Rect
-	for y := range b.Dy() {
-		for x := range b.Dx() {
-			k := 0.0
-			for _, l := range lights {
-				d := math.Hypot(float64(x-l.X), float64(y-l.Y)*1.3)
-				k = math.Max(k, 1-d/l.R)
-			}
-			k = math.Floor(k*4+Bayer(x, y)*0.9) / 4
-			c := img.RGBAAt(x, y)
-			r, g, bl := float64(c.R), float64(c.G), float64(c.B)
-			lum := (r*0.3 + g*0.59 + bl*0.11) / 255
-			switch m {
-			case Night:
-				nr, ng, nb := r*0.26+6, g*0.32+10, bl*0.55+26
-				r = nr + (r*1.05-nr)*k
-				g = ng + (g*0.86-ng)*k
-				bl = nb + (bl*0.62-nb)*k
-			case Golden:
-				r, g, bl = r*1.2+12*(1-lum), g*0.94, bl*0.66+30*(1-lum)
-				r, g = r+18*k, g+8*k
-			}
-			img.SetRGBA(x, y, color.RGBA{clamp8(r), clamp8(g), clamp8(bl), 255})
-		}
-	}
-}
-
-// Halo adds a small additive glow round a flame so it reads after grading.
-func Halo(img *image.RGBA, x, y int) {
-	c := hex("f6c86a")
-	for dy := -3; dy <= 3; dy++ {
-		for dx := -3; dx <= 3; dx++ {
-			d := math.Hypot(float64(dx), float64(dy))
-			if d <= 3 && Bayer(x+dx, y+dy) < 1-d/3.4 {
-				add(img, x+dx, y+dy, c, 0.25)
-			}
-		}
-	}
 }

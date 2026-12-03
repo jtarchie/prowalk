@@ -143,6 +143,9 @@ func (l Landmark) Things() []Thing {
 			a := float64(i)/float64(n)*2*math.Pi + 0.3
 			out = append(out, at(k, math.Cos(a)*rx, math.Sin(a)*ry, l.Var+uint64(i)))
 		}
+		if l.Kind == LStones {
+			out = append(out, at(Campfire, 0, 0, l.Var))
+		}
 	}
 	if l.Kind != LNone {
 		out = append(out, at(Signpost, 16, 16, l.Var))

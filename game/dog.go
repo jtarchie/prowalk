@@ -282,7 +282,7 @@ func (d *Dog) Frame(tick int, p *Player) (string, bool) {
 	case d.bye > 0:
 		return []string{"idle", "wag"}[tick/6%2], d.left
 	case d.shake > 0:
-		return []string{"idle", "wag"}[tick/3%2], d.left
+		return []string{"shakeA", "shakeB"}[tick/3%2], d.left
 	case d.moving:
 		step := int(d.dist/5) % 4
 		cycle := map[View][4]string{

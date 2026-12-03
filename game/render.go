@@ -212,6 +212,8 @@ func (g *Game) Draw(r *Renderer) {
 		wk.y = ground(g.ladder.X, g.ladder.Foot) - int(g.climbK*float64(g.ladder.H-6))
 		wk.row, wk.shadow = int(g.ladder.Foot)+1, false
 	}
+	wk.x += int(math.Round(p.SlideX))
+	wk.y += int(math.Round(p.SlideY * art.Squash))
 	ds = append(ds, wk)
 	sort.SliceStable(ds, func(a, b int) bool { return ds[a].row < ds[b].row })
 	g.view = view{rows: d.Row, w: W, h: H, ox: ox, oy: oy, hits: g.view.hits[:0]}
@@ -277,7 +279,7 @@ func (g *Game) Draw(r *Renderer) {
 		g.rain(img)
 	}
 	lights[0].x, lights[0].y = wk.x, wk.y-8
-	g.grade(img, d, lights, wk.row)
+	g.grade(img, lights)
 	if lit {
 		g.windows(img, lights[1:])
 	}

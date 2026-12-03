@@ -142,8 +142,12 @@ func LandColor(s Sample, wx, wy int, dx, dy float64) color.RGBA {
 		r = GoldGrass
 	}
 	c := r.Pick(v, wx, wy, 0)
-	if s.Frost > 0 && Rand01(71, wx, wy) < s.Frost*0.75 {
-		c = Frosted(c, 0.35+0.4*s.Frost)
+	if s.Frost > 0 {
+		// a smooth silvering plus rime in small clumps; per-pixel noise here read as speckle
+		c = Frosted(c, 0.25*s.Frost)
+		if Noise(71, float64(wx)/3, float64(wy)/2) < s.Frost*0.8 {
+			c = Frosted(c, 0.25+0.35*s.Frost)
+		}
 	}
 	return c
 }

@@ -78,7 +78,6 @@ func next(dir string) {
 	w := newWorld()
 	sheet(dir)
 	circle(dir)
-	lights(dir, w)
 	ladder(dir, w)
 	swim(dir, w)
 }
@@ -199,71 +198,6 @@ func findLandmark(w *world, k wpkg.LKind) wpkg.Landmark {
 }
 
 func abs(v int) int { return int(math.Abs(float64(v))) }
-
-// lights: a woodland shrine at night with two torches and a lantern post by its signpost; plus the same at dusk.
-func lights(dir string, w *world) {
-	l := findLandmark(w, wpkg.LShrine)
-	log.Printf("shrine at %.0f,%.0f", l.X, l.Y)
-	ox, oy := int(l.X)-vw/2, int(l.Y*art.Squash)-vh/2-10
-	var frames []*image.RGBA
-	for f := range 12 {
-		extra := []thing{}
-		var ls []art.Light
-		for _, dx := range []float64{-13, 13} {
-			extra = append(extra, w.place(art.Torch(f+int(dx)+30), int(l.X+dx), int(l.Y+5), ox, oy, false, false))
-			sx, sy := w.screen(l.X+dx, l.Y+5, ox, oy)
-			ls = append(ls, art.Light{X: sx, Y: sy - 18, R: 40 + 3*math.Sin(float64(f)*1.7+dx)})
-		}
-		extra = append(extra, w.place(art.LanternPost(true), int(l.X-34), int(l.Y+14), ox, oy, false, true))
-		lx, ly := w.screen(l.X-34, l.Y+14, ox, oy)
-		ls = append(ls, art.Light{X: lx + art.LanternGlow.X, Y: ly + art.LanternGlow.Y, R: 50})
-		sx, sy := w.screen(l.X, l.Y, ox, oy)
-		ls = append(ls, art.Light{X: sx, Y: sy - 12, R: 26}) // the shrine's own candle
-		walker := w.place(art.Creature("walker", "back3"), int(l.X-30), int(l.Y+46), ox, oy, false, true)
-		extra = append(extra, walker)
-		ls = append(ls, art.Light{X: walker.x, Y: walker.y - 8, R: 52})
-		img, _ := w.scene(ox, oy, float64(f)/12, 0, extra)
-		if f == 0 {
-			dusk := image.NewRGBA(img.Rect)
-			copy(dusk.Pix, img.Pix)
-			art.GradeLit(dusk, art.Golden, ls[:4])
-			save(dir, "lights_dusk.png", crop(dusk, vw/2, vh/2+10, 320, 180), 4)
-		}
-		art.GradeLit(img, art.Night, ls)
-		for _, li := range ls[:2] {
-			art.Halo(img, li.X, li.Y+1)
-		}
-		art.Halo(img, ls[2].X, ls[2].Y)
-		art.Fireflies(img, 9, 10, float64(f)/2)
-		frames = append(frames, art.Upscale(crop(img, vw/2, vh/2+10, 320, 180), 3))
-	}
-	writeGIF(filepath.Join(dir, "lights_night.gif"), frames, 10)
-
-	// a dock with a lantern at its end: night boats are easy to find
-	for cy := -6; cy <= 6; cy++ {
-		for cx := -6; cx <= 6; cx++ {
-			dk, bt, ok := w.Dock(cx, cy)
-			if !ok || w.treeNear(float64(bt.WX), float64(bt.WY), 70) {
-				continue
-			}
-			ox, oy := dk.WX-vw/2, int(float64(dk.WY)*art.Squash)-vh/2
-			px, py := float64(bt.WX), float64(bt.WY)
-			end := [2]float64{(px + float64(dk.WX)) / 2, (py + float64(dk.WY)) / 2}
-			extra := []thing{
-				w.place(dk.Sprite(""), dk.WX, dk.WY, ox, oy, false, false),
-				w.place(art.Rowboat(0), bt.WX, bt.WY, ox, oy, false, false),
-				w.place(art.LanternPost(true), int(end[0]), int(end[1]), ox, oy, false, false),
-			}
-			img, _ := w.scene(ox, oy, 0.3, 0, extra)
-			lx, ly := w.screen(end[0], end[1], ox, oy)
-			lx, ly = lx+art.LanternGlow.X, ly+art.LanternGlow.Y
-			art.GradeLit(img, art.Night, []art.Light{{X: lx, Y: ly, R: 56}})
-			art.Halo(img, lx, ly)
-			save(dir, "lights_dock.png", crop(img, lx, ly+10, 240, 135), 4)
-			return
-		}
-	}
-}
 
 // ladder finds the tallest camera-facing bank near the origin and climbs it.
 func ladder(dir string, w *world) {

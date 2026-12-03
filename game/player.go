@@ -48,6 +48,8 @@ type Player struct {
 	Lift     int // pixels raised while sitting on a bench
 	Rowing   bool
 	Climbing bool    // on a ladder
+	SlideX   float64 // drawn this far from where they are; eases to 0 after sitting or boarding moves them
+	SlideY   float64
 	ux, uy   float64 // last walking direction, for gliding on ice
 	HX, HY   float64 // heading: the unit direction last walked or rowed
 	sector   int     // which of 8 directions the sprite faces, 0 = toward the camera, clockwise on screen
@@ -103,7 +105,12 @@ func (p *Player) face(ux, uy float64) {
 }
 
 // Flip reports whether the walker's sprite is mirrored to face left.
-func (p *Player) Flip() bool { return p.View != Front && p.View != Back && p.Facing < 0 }
+func (p *Player) Flip() bool {
+	if math.Hypot(p.SlideX, p.SlideY) > 2 {
+		return p.Facing < 0
+	}
+	return p.View != Front && p.View != Back && p.Facing < 0
+}
 
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
 func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
@@ -177,8 +184,29 @@ func (p *Player) Step(w *world.World, dx, dy float64, run bool) {
 	p.Moving = !gliding
 }
 
+// settle moves the walker to (x,y) at once but draws them stepping across from where they were.
+func (p *Player) settle(x, y float64) {
+	p.SlideX, p.SlideY = p.SlideX+p.X-x, p.SlideY+p.Y-y
+	if math.Abs(p.SlideX) > 0.5 {
+		p.Facing = math.Copysign(1, -p.SlideX)
+	}
+	p.X, p.Y = x, y
+}
+
+// easeSlide closes the gap between where the walker is drawn and where they are, about a stride per few ticks.
+func (p *Player) easeSlide() {
+	if l := math.Hypot(p.SlideX, p.SlideY); l > 1.2 {
+		p.SlideX, p.SlideY = p.SlideX*(l-1.2)/l, p.SlideY*(l-1.2)/l
+	} else {
+		p.SlideX, p.SlideY = 0, 0
+	}
+}
+
 // Frame picks the walker sprite frame from the view and walk cycle.
 func (p *Player) Frame() string {
+	if l := math.Hypot(p.SlideX, p.SlideY); l > 2 {
+		return []string{"walkA", "side", "walkB", "side"}[int(l/4)%4] // stepping over to the seat or into the boat
+	}
 	if p.Sitting || p.Rowing {
 		return "sit"
 	}
