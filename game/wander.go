@@ -19,7 +19,9 @@ type Wander struct {
 	checkX     float64
 	checkY     float64
 	checkTicks int
-	sx, sy, sh float64 // where the stall watchdog last looked, and the heading then
+	sx, sy, sh float64       // where the stall watchdog last looked, and the heading then
+	past       [3][2]float64 // where it was at its last three looks, 10 s apart
+	pi, seen   int
 	stallT     int
 	escape     int  // ticks left committed to an open way out, ignoring trails
 	Stalled    bool // the watchdog fired this tick: the game drops any dock or ladder it was steering for
@@ -55,10 +57,14 @@ func (wd *Wander) Dir(w *world.World, p *Player) (float64, float64) {
 	// watchdog: barely moved in 10 s (circling a trail fork, pinned at a wading limit) means commit to the most open way for a while
 	if wd.stallT++; wd.stallT >= 600 {
 		// a real 10 s walk covers ~480 px; contour circles span 70–90 px, and any loop turns the heading a full circle
-		if math.Hypot(p.X-wd.sx, p.Y-wd.sy) < 80 || math.Abs(wd.Heading-wd.sh) > 2*math.Pi {
+		// and out-and-back: under 120 px from where it was 30 s ago
+		back := wd.past[wd.pi]
+		if math.Hypot(p.X-wd.sx, p.Y-wd.sy) < 80 || math.Abs(wd.Heading-wd.sh) > 2*math.Pi ||
+			(wd.seen >= 3 && math.Hypot(p.X-back[0], p.Y-back[1]) < 120) {
 			wd.Desire, wd.escape, wd.Stalled = openWay(w, p, wd.Journey), 300, true
 		}
 		wd.sx, wd.sy, wd.sh, wd.stallT = p.X, p.Y, wd.Heading, 0
+		wd.past[wd.pi], wd.pi, wd.seen = [2]float64{p.X, p.Y}, (wd.pi+1)%3, wd.seen+1
 	}
 	if wd.escape > 0 {
 		wd.escape--
