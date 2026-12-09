@@ -273,6 +273,10 @@ int num_cpu(void) {
     return 1;
 #else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
+#ifdef __EMSCRIPTEN__
+    // a browser's workers are made before the first frame (PTHREAD_POOL_SIZE), so the count has a ceiling
+    n = n > 8 ? 8 : n;
+#endif
     return n < 1 ? 1 : (int)n;
 #endif
 }

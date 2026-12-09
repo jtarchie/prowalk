@@ -97,12 +97,16 @@ WEB      := build-web
 RL       := vendor/raylib/src
 RL_OBJS  := $(patsubst %,$(WEB)/raylib/%.o,rcore rshapes rtextures rtext raudio)
 WEB_OPT  ?= -O3
+# WEB_THREADS=1 (with its own WEB dir) builds for browsers that allow shared memory: every object needs -pthread, and
+# the workers must exist before the first frame, since the page's own thread can't wait for one to start.
+WEB_PT   := $(if $(WEB_THREADS),-pthread,)
+WEB_LINK := $(if $(WEB_THREADS),-pthread -sPTHREAD_POOL_SIZE=12,)
 # EM_ASM and EM_JS need GNU extensions, so the web objects build as gnu17; native stays strict c17
-WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128
+WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128 $(WEB_PT)
 
 $(WEB)/raylib/%.o: $(RL)/%.c
 	@mkdir -p $(@D)
-	emcc -O2 -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 -c $< -o $@
+	emcc -O2 $(WEB_PT) -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 -c $< -o $@
 
 $(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
 	@mkdir -p $(@D)
@@ -114,12 +118,12 @@ $(WEB)/obj/main.o: src/main.c $(wildcard src/*.h) FORCE
 
 $(WEB)/obj/stb_impl.o: vendor/stb/stb_impl.c
 	@mkdir -p $(@D)
-	emcc -std=c17 $(WEB_OPT) -Ivendor/stb -c $< -o $@
+	emcc -std=c17 $(WEB_OPT) $(WEB_PT) -Ivendor/stb -c $< -o $@
 
 WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(wildcard src/*.c)) $(WEB)/obj/stb_impl.o
 
 $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
-	emcc $(WEB_OPT) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
+	emcc $(WEB_OPT) $(WEB_LINK) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
 	  -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString -sINITIAL_MEMORY=128MB --shell-file web/shell.html
 
 .PHONY: web serve
@@ -159,9 +163,13 @@ compare: $(BUILD)/shot
 # The web build as one lossless PNG plus a page made from web/shell.html and web/pack.js, for image-only hosts.
 # The page asks for the PNG by its hash, so a new build is never served from a stale cache.
 .PHONY: pack
+WEB_MT := $(WEB)-mt
 pack: web
+	$(MAKE) web WEB=$(WEB_MT) WEB_THREADS=1
 	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
-	python3 tools/packpage.py web/shell.html web/pack.js $(WEB)/prowalk.png $(WEB)/pack.html
+	python3 tools/pngpack.py $(WEB)/prowalk-mt.png $(WEB_MT)/index.js $(WEB_MT)/index.wasm
+	python3 tools/packpage.py web/shell.html web/pack.js $(WEB)/prowalk.png $(WEB)/prowalk-mt.png \
+	  $(WEB)/pack.html $(WEB)/prowalk-boot.js $(WEB)/prowalk-fn.js
 	mkdir -p $(WEB)/assets
-	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/assets/
+	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/prowalk-mt.png $(WEB)/assets/
 	cp web/prowalk-manifest.json $(WEB)/

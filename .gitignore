@@ -14,3 +14,4 @@
 /c/build-web/
 /c/build-asan/
 !/c/web/*.png
+/c/build-web-mt/
