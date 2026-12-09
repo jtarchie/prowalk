@@ -237,7 +237,7 @@ ArtSprite *art_Campfire(int f) {
     }
     for (int i = 0; i < 8; i++) { // the stone ring, squashed to lie on the ground
         double a = (double)i / 8 * 2 * M_PI;
-        int x = 6 + (int)(5.5 * art_cos(a)), y = 8 + (int)(2.2 * art_sin(a));
+        int x = 6 + (int)(5.5 * cos(a)), y = 8 + (int)(2.2 * sin(a));
         art_Sprite_set(s, x, y, art_Stone.data[3]);
         art_Sprite_set(s, x + 1, y, art_Stone.data[1]);
     }

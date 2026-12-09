@@ -5,9 +5,6 @@
 #include <pthread.h>
 #include <stdlib.h>
 
-// Fusions are spelled out with fma() to match Go on arm64; leaving them to clang picks different products.
-#pragma clang fp contract(off)
-
 static pthread_once_t art_once = PTHREAD_ONCE_INIT;
 
 static void art_initOnce(void) {
@@ -34,8 +31,7 @@ Color art_hex(const char *s) {
 Color art_Ramp_At(const ArtRamp *self, int i) { return self->data[imax(0, imin(self->len - 1, i))]; }
 
 Color art_Ramp_Pick(const ArtRamp *self, double v, int x, int y, double dither) {
-    // Go on arm64 fuses the second product into the add; pin it so clang can't pick the first.
-    double f = fma(art_Bayer(x, y) - 0.5, dither, v * (double)(self->len - 1));
+    double f = v * (double)(self->len - 1) + (art_Bayer(x, y) - 0.5) * dither;
     return art_Ramp_At(self, (int)floor(f + 0.5));
 }
 
@@ -64,16 +60,16 @@ double art_Noise(uint64_t seed, double x, double y) {
     ty = ty * ty * (3 - 2 * ty);
     double a = art_Rand01(seed, ix, iy), b = art_Rand01(seed, ix + 1, iy);
     double c = art_Rand01(seed, ix, iy + 1), d = art_Rand01(seed, ix + 1, iy + 1);
-    return fma((a - b - c + d) * tx, ty, fma(c - a, ty, fma(b - a, tx, a)));
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
 }
 
 double art_FBM(uint64_t seed, double x, double y, int oct) {
     double sum = 0.0, amp = 1.0, norm = 0.0;
     for (int i = 0; i < oct; i++) {
-        sum = fma(amp, art_Noise(seed + (uint64_t)i * 7919, x, y), sum);
+        sum += amp * art_Noise(seed + (uint64_t)i * 7919, x, y);
         norm += amp;
         amp *= 0.5;
-        double nx = fma(fma(-0.6, y, 0.8 * x), 2.01, 17.3), ny = fma(fma(0.8, y, 0.6 * x), 2.01, -9.1);
+        double nx = (0.8 * x - 0.6 * y) * 2.01 + 17.3, ny = (0.8 * y + 0.6 * x) * 2.01 - 9.1;
         x = nx;
         y = ny;
     }
@@ -149,9 +145,9 @@ void art_Shade(Image *dst, int x, int y, double k) {
     }
     Color c = image_at(dst, x, y);
     // cool, slightly violet shadow rather than plain darkening
-    c.r = f2u8((double)c.r * fma(-k, 0.5, 1));
-    c.g = f2u8((double)c.g * fma(-k, 0.6, 1));
-    c.b = f2u8((double)c.b * fma(-k, 0.32, 1));
+    c.r = f2u8((double)c.r * (1 - k * 0.5));
+    c.g = f2u8((double)c.g * (1 - k * 0.6));
+    c.b = f2u8((double)c.b * (1 - k * 0.32));
     image_set(dst, x, y, c);
 }
 
@@ -172,7 +168,7 @@ void art_CastShadowRows(Image *dst, const ArtDepth *d, const ArtSprite *s, int x
     for (int py = imax(cy - s->ShadowRY, y0); py <= imin(cy + s->ShadowRY, y1 - 1); py++) {
         for (int px = cx - s->ShadowRX; px <= cx + s->ShadowRX; px++) {
             double dx = (double)(px - cx) / rx, dy = (double)(py - cy) / ry;
-            double r2 = fma(dy, dy, dx * dx);
+            double r2 = dy * dy + dx * dx;
             if (r2 > 1) {
                 continue;
             }
@@ -197,21 +193,6 @@ Image *art_Upscale(const Image *img, int k) {
         }
     }
     return out;
-}
-
-double art_hypot(double p, double q) {
-    p = fabs(p);
-    q = fabs(q);
-    if (p < q) {
-        double t = p;
-        p = q;
-        q = t;
-    }
-    if (p == 0) {
-        return 0;
-    }
-    q = q / p;
-    return p * sqrt(fma(q, q, 1));
 }
 
 int art_floorDiv(int a, int b) {

@@ -4,9 +4,6 @@
 #include <math.h>
 #include <string.h>
 
-// Each fma() is a fusion read off Go's arm64 assembly; clang's own contraction picks different products.
-#pragma clang fp contract(off)
-
 ArtSprite *art_Dock(uint64_t seed, int dir) {
     (void)seed;
     ArtSprite *s;
@@ -19,7 +16,7 @@ ArtSprite *art_Dock(uint64_t seed, int dir) {
         s = art_newSprite(w, 8, ax, 7);
         for (int x = 0; x < w; x++) {
             for (int y = 0; y <= 2; y++) {
-                Color c = art_Ramp_Pick(&art_Bark, fma(-(double)y, 0.12, 0.75), x, y, 0.2);
+                Color c = art_Ramp_Pick(&art_Bark, 0.75 - (double)y * 0.12, x, y, 0.2);
                 if (x % 4 == 3) {
                     c = art_Bark.data[2]; // seams between planks
                 }
@@ -38,7 +35,7 @@ ArtSprite *art_Dock(uint64_t seed, int dir) {
         s = art_newSprite(13, h, 6, h - 1);
         for (int y = 0; y < h - 4; y++) {
             for (int x = 1; x <= 11; x++) {
-                Color c = art_Ramp_Pick(&art_Bark, fma(-(double)(x - 1), 0.035, 0.8), x, y, 0.2);
+                Color c = art_Ramp_Pick(&art_Bark, 0.8 - (double)(x - 1) * 0.035, x, y, 0.2);
                 if (y % 3 == 2) {
                     c = art_Bark.data[2];
                 }
@@ -82,7 +79,7 @@ ArtSprite *art_Rowboat(int oar) {
                 art_Sprite_set(s, x, y, art_Bark.data[4]);
                 break;
             case 'h':
-                art_Sprite_set(s, x, y, art_Ramp_Pick(&art_Bark, fma(-(double)(y - 5), 0.15, 0.6), x, y, 0.2));
+                art_Sprite_set(s, x, y, art_Ramp_Pick(&art_Bark, 0.6 - (double)(y - 5) * 0.15, x, y, 0.2));
                 break;
             case 'H':
                 art_Sprite_set(s, x, y, art_Bark.data[1]);

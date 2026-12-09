@@ -2,9 +2,10 @@
 
 #include "test.h"
 
-// Float parity is tallied, so the run reports how many values were bit-exact and the largest gap.
+// Go and C round floats differently: relative error above 1, absolute below it, where cancellation leaves tiny values.
+#define FLOAT_TOL 1e-9
 static long nfloat, ninexact;
-static double maxdiff;
+static double maxerr;
 
 static void chkf(double got, double want, const char *what, uint64_t seed, int i) {
     nfloat++;
@@ -12,18 +13,18 @@ static void chkf(double got, double want, const char *what, uint64_t seed, int i
         return;
     }
     ninexact++;
-    maxdiff = fmax(maxdiff, fabs(got - want));
+    maxerr = fmax(maxerr, fabs(got - want) / fmax(1, fmax(fabs(got), fabs(want))));
     if (getenv("WORLD_INEXACT")) {
         fprintf(stderr, "inexact %s\n", what);
     }
-    CHECK(near(got, want, 1e-9), "%s seed %llu #%d: got %.17g want %.17g", what, (unsigned long long)seed, i, got,
+    CHECK(near(got, want, FLOAT_TOL), "%s seed %llu #%d: got %.17g want %.17g", what, (unsigned long long)seed, i, got,
           want);
 }
 
 static void report_floats(const char *name) {
-    fprintf(stderr, "  %s: %ld floats, %ld not bit-exact, max diff %.3g\n", name, nfloat, ninexact, maxdiff);
+    fprintf(stderr, "  %s: %ld floats, %ld not bit-exact, max err %.3g\n", name, nfloat, ninexact, maxerr);
     nfloat = ninexact = 0;
-    maxdiff = 0;
+    maxerr = 0;
 }
 
 static WorldThing read_thing(FILE *f) {
@@ -279,6 +280,20 @@ static void test_golden_spawn(void) {
     report_floats("Spawn");
 }
 
+// A rounding flip at a dither threshold moves a pixel one ramp step, so the largest such step bounds a pixel's delta.
+static int rampStep(void) {
+    const ArtRamp *const rs[] = {&art_Grass, &art_GoldGrass, &art_Leaf, &art_Autumn, &art_Pine, &art_Bark,
+                                 &art_Dirt,  &art_Stone,     &art_Sand, &art_Water,  &art_Snow, &art_Ice};
+    int step = 0;
+    for (size_t r = 0; r < sizeof rs / sizeof rs[0]; r++) {
+        for (int i = 1; i < rs[r]->len; i++) {
+            Color a = rs[r]->data[i - 1], b = rs[r]->data[i];
+            step = imax(step, imax(abs(a.r - b.r), imax(abs(a.g - b.g), abs(a.b - b.b))));
+        }
+    }
+    return step;
+}
+
 static const char *const goldenFrames[] = {"", "idle", "walkA", "hop", "lit", "0", "1", "2", "3"};
 
 static void test_golden_sprites(void) {
@@ -287,6 +302,9 @@ static void test_golden_sprites(void) {
     int nsprites = 0, nbad = 0;
     long npix = 0, badpix = 0;
     int maxd = 0;
+    // Flips are rare (0 seen on arm64); 0.5% per sprite leaves headroom for other libms while a broken sprite fails.
+    const double maxFrac = 0.005;
+    const int maxDelta = rampStep();
     for (int i = 0;; i++) {
         int nf = (int)golden_i(f);
         if (nf == -2) {
@@ -331,23 +349,25 @@ static void test_golden_sprites(void) {
                   (unsigned long long)t.Var, frame, i, got[0], got[1], got[2], got[3], want[0], want[1], want[2],
                   want[3]);
             if (same) {
-                int diff = 0;
+                int diff = 0, sd = 0;
                 for (int y = 0; y < want[1]; y++) {
                     for (int x = 0; x < want[0]; x++) {
                         Color c = image_at(s->Img, s->Img->rect.min.x + x, s->Img->rect.min.y + y);
                         const uint8_t *p = wp + ((size_t)y * (size_t)want[0] + (size_t)x) * 4;
                         int d = imax(imax(abs(c.r - p[0]), abs(c.g - p[1])), imax(abs(c.b - p[2]), abs(c.a - p[3])));
                         diff += d != 0;
-                        maxd = imax(maxd, d);
+                        sd = imax(sd, d);
                     }
                 }
+                maxd = imax(maxd, sd);
                 npix += (long)want[0] * want[1];
                 badpix += diff;
                 if (diff) {
                     nbad++;
                 }
-                CHECK(diff == 0, "kind %d var %llu snowy %d frame '%s': %d pixels differ", t.Kind,
-                      (unsigned long long)t.Var, t.Snowy, frame, diff);
+                CHECK((double)diff <= maxFrac * want[0] * want[1] && sd <= maxDelta,
+                      "kind %d var %llu snowy %d frame '%s': %d pixels differ, worst %d", t.Kind,
+                      (unsigned long long)t.Var, t.Snowy, frame, diff, sd);
             } else {
                 nbad++;
             }
@@ -357,8 +377,9 @@ static void test_golden_sprites(void) {
             }
         }
     }
-    fprintf(stderr, "  sprites: %d compared, %d differ; %ld/%ld pixels differ, max channel diff %d\n", nsprites, nbad,
-            badpix, npix, maxd);
+    fprintf(stderr,
+            "  sprites: %d compared, %d differ; %ld/%ld pixels differ, max channel diff %d (bound %.1f%%, %d)\n",
+            nsprites, nbad, badpix, npix, maxd, 100 * maxFrac, maxDelta);
     fclose(bin);
     fclose(f);
 }

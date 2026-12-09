@@ -5,20 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Each fma() is a fusion read off Go's arm64 assembly; clang's own contraction picks different products.
-#pragma clang fp contract(off)
-
 typedef struct {
     double x, y, r;
     double edge[12];
 } clump;
 
 static double clump_radius(const clump *c, double px, double py) {
-    double a = art_atan2(py - c->y, px - c->x) / (2 * M_PI) + 0.5;
+    double a = atan2(py - c->y, px - c->x) / (2 * M_PI) + 0.5;
     double f = a * 12;
     int i = (int)f % 12;
-    double t = fma(a, 12, -floor(f));
-    return c->r * fma(c->edge[(i + 1) % 12], t, fma(c->edge[i], 1 - t, 1));
+    double t = a * 12 - floor(f);
+    return c->r * (c->edge[(i + 1) % 12] * t + c->edge[i] * (1 - t) + 1);
 }
 
 typedef struct {
@@ -43,13 +40,13 @@ static void paintClumps(ArtSprite *s, const clump *cl, int ncl, const ArtRamp *r
     }
     for (int k = 0; k < ncl; k++) {
         const clump *c = &cl[k];
-        for (int y = (int)fma(-c->r, 1.4, c->y); y <= (int)fma(c->r, 1.4, c->y); y++) {
-            for (int x = (int)fma(-c->r, 1.4, c->x); x <= (int)fma(c->r, 1.4, c->x); x++) {
+        for (int y = (int)(c->y - c->r * 1.4); y <= (int)(c->r * 1.4 + c->y); y++) {
+            for (int x = (int)(c->x - c->r * 1.4); x <= (int)(c->r * 1.4 + c->x); x++) {
                 if (x < 0 || y < 0 || x >= w || y >= h) {
                     continue;
                 }
                 double dx = (double)x + 0.5 - c->x, dy = (double)y + 0.5 - c->y;
-                if (art_hypot(dx, dy) <= clump_radius(c, (double)x + 0.5, (double)y + 0.5)) {
+                if (hypot(dx, dy) <= clump_radius(c, (double)x + 0.5, (double)y + 0.5)) {
                     owner[y * w + x] = k;
                 }
             }
@@ -64,12 +61,12 @@ static void paintClumps(ArtSprite *s, const clump *cl, int ncl, const ArtRamp *r
             }
             const clump *c = &cl[k];
             double nx = ((double)x + 0.5 - c->x) / c->r, ny = ((double)y + 0.5 - c->y) / c->r;
-            double nz = sqrt(fmax(0, fma(-ny, ny, fma(-nx, nx, 1))));
-            double l = fma(nz, art_lz, -fma(ny, art_ly, nx * art_lx));
-            double v = fma(l, 0.42, 0.38);
-            v = fma(-(((double)y - top) / (bottom - top)), 0.32, v); // canopy underside sits in its own shade
+            double nz = sqrt(fmax(0, 1 - nx * nx - ny * ny));
+            double l = nz * art_lz - (ny * art_ly + nx * art_lx);
+            double v = l * 0.42 + 0.38;
+            v -= ((double)y - top) / (bottom - top) * 0.32; // canopy underside sits in its own shade
             // leaf grain: 2px clusters
-            v = fma(art_Rand01(seed, x / 2 + y % 2, y / 2) - 0.5, 0.22, v);
+            v += (art_Rand01(seed, x / 2 + y % 2, y / 2) - 0.5) * 0.22;
             // a clump stacked above casts a gap shadow onto this one
             for (int d = 1; d <= 2; d++) {
                 int o = owner_at(&m, x + d / 2, y - d);
@@ -93,9 +90,9 @@ static void paintClumps(ArtSprite *s, const clump *cl, int ncl, const ArtRamp *r
     for (int k = 0; k < ncl; k++) {
         const clump *c = &cl[k];
         for (int j = 0; j < (int)c->r / 2; j++) {
-            double a = fma(rand_float64(&rng), 1.1, -2.3);
-            double d = c->r * fma(rand_float64(&rng), 0.4, 0.45);
-            int x = (int)fma(art_cos(a), d, c->x), y = (int)fma(art_sin(a), d, c->y);
+            double a = rand_float64(&rng) * 1.1 - 2.3;
+            double d = c->r * (rand_float64(&rng) * 0.4 + 0.45);
+            int x = (int)(cos(a) * d + c->x), y = (int)(sin(a) * d + c->y);
             if (owner_at(&m, x, y) == k && owner_at(&m, x, y + 1) >= 0) {
                 art_Sprite_set(s, x, y, r->data[r->len - 1]);
             }
@@ -109,14 +106,13 @@ static void trunkW(ArtSprite *s, int cx, int base, int height, double k, Rand *r
         double t = (double)(base - y) / (double)height;
         double hw = (2.6 - t) * k;
         if (base - y < 3) {
-            hw =
-                fma(k, 2.6 - t, (double)(3 - (base - y)) * 0.9); // root flare; Go fuses the product above into this add
+            hw += (double)(3 - (base - y)) * 0.9; // root flare
         }
-        int lean = (int)round(art_sin(t * 2.2) * 0.8);
+        int lean = (int)round(sin(t * 2.2) * 0.8);
         int x0 = cx - (int)hw + lean, x1 = cx + (int)ceil(hw) + lean;
         for (int x = x0; x <= x1; x++) {
             double u = (double)(x - x0) / fmax(1, (double)(x1 - x0));
-            double v = fma(-u, 0.75, 0.85);
+            double v = 0.85 - u * 0.75;
             if (art_Rand01(7, x, y / 3) < 0.18) {
                 v -= 0.3; // bark furrows
             }
@@ -134,7 +130,7 @@ static void trunkW(ArtSprite *s, int cx, int base, int height, double k, Rand *r
         double x = (double)cx, y = (double)(base - height + 2);
         // Go re-rolls the bound every iteration, so the rng call stays in the condition.
         for (int i = 0; i < 7 + rand_intn(rng, 4); i++) {
-            x = fma(dir, 0.8, x);
+            x += dir * 0.8;
             y -= 1;
             art_Sprite_set(s, (int)x, (int)y, art_Bark.data[1]);
             art_Sprite_set(s, (int)x + 1, (int)y, art_Bark.data[2]);
@@ -163,9 +159,9 @@ static ArtSprite *broadleaf(uint64_t seed, ArtRamp leaves, double k) {
     int th = (int)((double)(12 + rand_intn(&rng, 6)) * k);
     trunkW(s, w / 2, base, th, k, &rng);
     double cx = (double)(w / 2); // NOLINT(bugprone-integer-division): Go centres on float64(w/2)
-    double cy = fma(-12, k, (double)(base - th));
-    double rx = fma(rand_float64(&rng), 5, 18) * k;
-    double ry0 = fma(rand_float64(&rng), 3, 13), ry = ry0 * k;
+    double cy = (double)(base - th) - 12 * k;
+    double rx = (rand_float64(&rng) * 5 + 18) * k;
+    double ry = (rand_float64(&rng) * 3 + 13) * k;
     int n = (int)((double)(18 + rand_intn(&rng, 6)) * k * k);
     clump *cl = xcalloc((size_t)n, sizeof *cl);
     for (int i = 0; i < n; i++) {
@@ -175,16 +171,16 @@ static ArtSprite *broadleaf(uint64_t seed, ArtRamp leaves, double k) {
             d = 0.15;
         }
         clump c = {0};
-        c.x = fma(art_cos(a) * rx, d, cx);
-        c.y = fma(art_sin(a) * ry, d, cy);
-        c.r = fma(rand_float64(&rng), 3, 5) * fma(k - 1, 0.5, 1);
+        c.x = cx + cos(a) * rx * d;
+        c.y = cy + sin(a) * ry * d;
+        c.r = (rand_float64(&rng) * 3 + 5) * ((k - 1) * 0.5 + 1);
         for (int j = 0; j < 12; j++) {
             c.edge[j] = (rand_float64(&rng) - 0.5) * 0.3;
         }
         cl[i] = c;
     }
     sortClumps(cl, n);
-    paintClumps(s, cl, n, &leaves, seed, fma(-ry0, k, cy) - 8, fma(ry0, k, cy) + 8); // Go fuses ry's product here
+    paintClumps(s, cl, n, &leaves, seed, cy - ry - 8, cy + ry + 8);
     free(cl);
     s->ShadowRX = (int)rx + 1;
     s->ShadowRY = (int)(5 * k);
@@ -203,8 +199,8 @@ ArtSprite *art_Bush(uint64_t seed, ArtRamp leaves) {
     int n = 2 + rand_intn(&rng, 3);
     for (int i = 0; i < n; i++) {
         clump c = {0};
-        c.x = fma(rand_float64(&rng) - 0.5, 9, 12);
-        c.y = fma(rand_float64(&rng) - 0.5, 3, 11);
+        c.x = (rand_float64(&rng) - 0.5) * 9 + 12;
+        c.y = (rand_float64(&rng) - 0.5) * 3 + 11;
         c.r = 3.5 + rand_float64(&rng) * 2;
         for (int j = 0; j < 12; j++) {
             c.edge[j] = (rand_float64(&rng) - 0.5) * 0.35;
@@ -248,36 +244,36 @@ ArtSprite *art_Conifer(uint64_t seed, bool snowy) {
     for (int i = 0; i < tiers; i++) {
         double f = (double)(i + 1) / (double)tiers;
         int y1 = top + (int)(f * (double)(height - 7));
-        int y0 = y1 - (int)fma(f, 7, 9);
+        int y0 = y1 - (int)(f * 7 + 9);
         if (i == 0) {
             y0 = top;
         }
-        ts[i] = (tier){y0, y1, fma(rand_float64(&rng), 1.5, fma(f, 13, 4))};
+        ts[i] = (tier){y0, y1, rand_float64(&rng) * 1.5 + f * 13 + 4};
     }
     // bottom tier first; upper tiers overlap it
     for (int i = tiers - 1; i >= 0; i--) {
         tier t = ts[i];
         for (int y = t.y0; y <= t.y1 + 2; y++) {
             double p = (double)(y - t.y0) / (double)(t.y1 - t.y0);
-            double pw = art_pow(fmin(p, 1), 0.85), hw = t.hw * pw; // Go also fuses this product into two compares below
+            double hw = t.hw * pow(fmin(p, 1), 0.85);
             for (int x = 20 - (int)hw - 1; x <= 20 + (int)hw + 1; x++) {
                 double dx = (double)x + 0.5 - 20;
                 // drooping, needle-ragged hem
-                double hem = fma(fabs(dx) / t.hw, 2.5, (double)t.y1) + (double)(art_Hash(seed, x, i) % 3);
-                if (fabs(dx) > fma(t.hw, pw, art_Rand01(seed, x, y) * 1.2) || (double)y > hem) {
+                double hem = (double)t.y1 + fabs(dx) / t.hw * 2.5 + (double)(art_Hash(seed, x, i) % 3);
+                if (fabs(dx) > hw + art_Rand01(seed, x, y) * 1.2 || (double)y > hem) {
                     continue;
                 }
                 double u = dx / fmax(hw, 1);
-                double v = fma(art_Rand01(seed + 1, x / 2, y) - 0.5, 0.2, fma(-(p * p), 0.25, fma(-u, 0.38, 0.62)));
+                double v = (art_Rand01(seed + 1, x / 2, y) - 0.5) * 0.2 + 0.62 - u * 0.38 - p * p * 0.25;
                 if ((double)y > hem - 1.5) {
                     v -= 0.35; // underside of each tier
                 }
                 Color c = art_Ramp_Pick(&art_Pine, v, x, y, 0.8);
                 if (snowy && (double)y > hem - 4.5 && (double)y < hem - 1 && u < 0.5 &&
                     art_Rand01(seed + 2, x, y) < 0.8) {
-                    c = art_Ramp_Pick(&art_Snow, fma(-u, 0.3, 0.7), x, y, 0.6);
+                    c = art_Ramp_Pick(&art_Snow, 0.7 - u * 0.3, x, y, 0.6);
                 }
-                if (fabs(dx) >= fma(t.hw, pw, -0.5) && dx > 0) {
+                if (fabs(dx) >= hw - 0.5 && dx > 0) {
                     c = art_Pine.data[1];
                 }
                 art_Sprite_set(s, x, y, c);
@@ -307,7 +303,7 @@ ArtSprite *art_SnowCap(const ArtSprite *s) {
             }
             for (int d = 1; d <= 3; d++) {
                 if ((y - d < 0 || image_at(s->Img, x, y - d).a == 0) && (d == 1 || art_Bayer(x, y) > 0.4)) {
-                    image_set(out->Img, x, y, art_Ramp_Pick(&art_Snow, fma(-(double)d, 0.15, 0.95), x, y, 0.08));
+                    image_set(out->Img, x, y, art_Ramp_Pick(&art_Snow, 0.95 - (double)d * 0.15, x, y, 0.08));
                     break;
                 }
             }

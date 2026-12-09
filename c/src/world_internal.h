@@ -6,26 +6,6 @@
 
 #include <math.h>
 
-// Go's math.Hypot on arm64 is pure Go rather than libm, and its 1+q*q fuses.
-static inline double world_hypot(double p, double q) {
-    p = fabs(p);
-    q = fabs(q);
-    if (p < q) {
-        double t = p;
-        p = q;
-        q = t;
-    }
-    if (p == 0) {
-        return 0;
-    }
-    q = q / p;
-    return p * sqrt(fma(q, q, 1));
-}
-
-// art_gomath.c's Go-exact Sin/Cos; ponytail: move to core.h or art.h and drop these.
-double art_sin(double x);
-double art_cos(double x);
-
 static inline double world_clamp01(double v) { return fmax(0, fmin(1, v)); }
 
 int world_floorDiv(int a, int b);

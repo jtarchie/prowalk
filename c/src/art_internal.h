@@ -4,6 +4,8 @@
 
 #include "art.h"
 
+#include <math.h>
+
 #define ART_HEX(v) ((Color){(uint8_t)((v) >> 16), (uint8_t)((v) >> 8), (uint8_t)(v), 255})
 #define ART_RGB(v) {(uint8_t)((v) >> 16), (uint8_t)((v) >> 8), (uint8_t)(v), 255}
 #define ART_RAMP_OF(arr) {(arr), (int)(sizeof(arr) / sizeof((arr)[0]))}
@@ -36,13 +38,12 @@ ArtRows art_getFrame(const char *creature, const char *frame);
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
 void art_viewsInit(void);
 
-// Go's math.Hypot on arm64 is pure Go rather than libm, and its 1+q*q fuses.
-double art_hypot(double p, double q);
-// Go's Sin, Cos and Atan2 are pure Go on arm64 and differ from libm in the last bit.
-double art_sin(double x);
-double art_cos(double x);
-double art_atan2(double y, double x);
-double art_pow(double x, double y);
+// ponytail: thin libm aliases kept so game_*.c compiles; a later sweep renames callers to libm directly.
+static inline double art_hypot(double p, double q) { return hypot(p, q); }
+static inline double art_sin(double x) { return sin(x); }
+static inline double art_cos(double x) { return cos(x); }
+static inline double art_atan2(double y, double x) { return atan2(y, x); }
+static inline double art_pow(double x, double y) { return pow(x, y); }
 
 // light direction: from upper-left, toward the viewer
 #define art_lx (-0.55)

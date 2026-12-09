@@ -3,9 +3,6 @@
 
 #include <math.h>
 
-// Each fma() is a fusion read off Go's arm64 assembly; clang's own contraction picks different products.
-#pragma clang fp contract(off)
-
 typedef struct {
     double rx, ry, cx, cy;
     double bump[10];
@@ -16,22 +13,19 @@ static bool boulder_in(const boulderShape *b, int x, int y) {
     if (dy > 0.75) {
         return false; // flat base sits on the ground
     }
-    double a = (art_atan2(dy, dx) / (2 * M_PI) + 0.5) * 10;
-    return fma(dy, dy, dx * dx) <= art_pow(1 + b->bump[(int)a % 10], 2);
+    double a = (atan2(dy, dx) / (2 * M_PI) + 0.5) * 10;
+    return dy * dy + dx * dx <= pow(1 + b->bump[(int)a % 10], 2);
 }
-
-// Go folds math.Pi/3 exactly before rounding once.
-static const double piOver3 = 0x1.0c152382d7366p+0;
 
 ArtSprite *art_Boulder(uint64_t seed, int size, bool mossy) {
     Rand rng = rand_pcg(seed, 4);
     int w = size * 2 + 4, h = size + size / 2 + 4;
     ArtSprite *s = art_newSprite(w, h, w / 2, h - 2);
     boulderShape b = {0};
-    b.rx = (double)size * fma(rand_float64(&rng), 0.2, 0.8);
+    b.rx = (double)size * (rand_float64(&rng) * 0.2 + 0.8);
     b.ry = (double)size * 0.7;
     b.cx = (double)w / 2;
-    b.cy = fma(-(double)size, 0.7, (double)h - 2); // Go fuses ry's product here
+    b.cy = (double)h - 2 - b.ry;
     for (int i = 0; i < 10; i++) {
         b.bump[i] = (rand_float64(&rng) - 0.5) * 0.25;
     }
@@ -41,17 +35,17 @@ ArtSprite *art_Boulder(uint64_t seed, int size, bool mossy) {
                 continue;
             }
             double nx = ((double)x + 0.5 - b.cx) / b.rx, ny = ((double)y + 0.5 - b.cy) / b.ry;
-            double nz = sqrt(fmax(0, fma(-ny, ny, fma(-nx, nx, 1))));
-            double a = round(art_atan2(ny, nx) / piOver3); // six facets
-            double fx = art_cos(a * M_PI / 3) * 0.7, fy = art_sin(a * M_PI / 3) * 0.7;
+            double nz = sqrt(fmax(0, 1 - nx * nx - ny * ny));
+            double a = round(atan2(ny, nx) / (M_PI / 3)); // six facets
+            double fx = cos(a * M_PI / 3) * 0.7, fy = sin(a * M_PI / 3) * 0.7;
             if (nz > 0.75) {
                 fx = 0; // flat lit crown
                 fy = -0.3;
             }
-            double v = fma(art_Rand01(seed, x / 2, y) - 0.5, 0.12, fma(-fma(fy, art_ly, fx * art_lx), 0.5, 0.5));
+            double v = (art_Rand01(seed, x / 2, y) - 0.5) * 0.12 + 0.5 - (fy * art_ly + fx * art_lx) * 0.5;
             Color c = art_Ramp_Pick(&art_Stone, v, x, y, 0.3);
             if (mossy && ny < -0.35 && art_Noise(seed, (double)x / 3, (double)y / 2) > 0.45) {
-                c = art_Ramp_Pick(&art_Grass, fma(-nx, 0.2, 0.55), x, y, 0.5);
+                c = art_Ramp_Pick(&art_Grass, 0.55 - nx * 0.2, x, y, 0.5);
             }
             if (!boulder_in(&b, x, y + 1) || !boulder_in(&b, x + 1, y)) {
                 c = art_Stone.data[1];
@@ -60,7 +54,7 @@ ArtSprite *art_Boulder(uint64_t seed, int size, bool mossy) {
         }
     }
     // one hairline crack
-    int x = (int)b.cx + rand_intn(&rng, 3) - 1, y = (int)fma(-b.ry, 0.5, b.cy);
+    int x = (int)b.cx + rand_intn(&rng, 3) - 1, y = (int)(b.cy - b.ry * 0.5);
     for (int i = 0; i < size / 2; i++) {
         if (boulder_in(&b, x, y) && boulder_in(&b, x, y + 1)) {
             art_Sprite_set(s, x, y, art_Stone.data[1]);
@@ -104,7 +98,7 @@ ArtSprite *art_Tuft(uint64_t seed, ArtRamp r, int sway) {
     for (int i = 0; i < n; i++) {
         int bx = 2 + i * 10 / n + rand_intn(&rng, 2);
         int hgt = 5 + rand_intn(&rng, 6) - iabs(i - n / 2) / 2;
-        double lean = fma((double)sway, 0.3, (double)(rand_intn(&rng, 3) - 1) * 0.25);
+        double lean = (double)sway * 0.3 + (double)(rand_intn(&rng, 3) - 1) * 0.25;
         for (int j = 0; j < hgt; j++) {
             double t = (double)j / (double)hgt;
             int x = bx + (int)round(lean * (double)j * t * 1.6);
@@ -143,7 +137,7 @@ ArtSprite *art_LilyPad(uint64_t seed) {
     for (int y = 0; y < 6; y++) {
         for (int x = 0; x < 10; x++) {
             double dx = ((double)x + 0.5 - 5) / 4.2, dy = ((double)y + 0.5 - 3) / 2.2;
-            if (fma(dy, dy, dx * dx) > 1 || (dy < 0 && fabs(dx) < 0.15)) {
+            if (dy * dy + dx * dx > 1 || (dy < 0 && fabs(dx) < 0.15)) {
                 continue;
             }
             Color c = art_Ramp_At(&art_Leaf, 4);
@@ -240,7 +234,7 @@ ArtSprite *art_Stump(uint64_t seed) {
     for (int y = 3; y <= 10; y++) {
         for (int x = 3; x <= 12; x++) {
             double u = (double)(x - 3) / 9;
-            Color c = art_Ramp_Pick(&art_Bark, fma(-u, 0.7, 0.8), x, y, 0.5);
+            Color c = art_Ramp_Pick(&art_Bark, 0.8 - u * 0.7, x, y, 0.5);
             if (x == 12) {
                 c = art_Bark.data[0];
             }
@@ -252,7 +246,7 @@ ArtSprite *art_Stump(uint64_t seed) {
     for (int y = 1; y <= 4; y++) {
         for (int x = 3; x <= 12; x++) {
             double dx = ((double)x + 0.5 - 8) / 5, dy = ((double)y + 0.5 - 3) / 2;
-            double d = art_hypot(dx, dy);
+            double d = hypot(dx, dy);
             if (d > 1) {
                 continue;
             }

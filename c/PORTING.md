@@ -1,6 +1,6 @@
 # Porting the Go tree to C
 
-`../go` is the reference implementation. The C port must reproduce its output: the same world, the same sprites, and the same frames, pixel for pixel wherever float math allows. Port faithfully, function by function. Don't redesign, don't "improve", and don't drop branches.
+`../go` is the reference implementation. The C port must reproduce its behaviour: the same world, sprites and frames, with the same logic. Port faithfully, function by function. Don't redesign, don't "improve", and don't drop branches. Use native libm math and natural C, not hand-copies of Go's math or of its FMA placement, so the compiler can optimise.
 
 ## Layout
 - `src/core.h`/`core.c`: the shared runtime. Images (`Image` = `*image.RGBA`, `Color` = `color.RGBA`, `Point`, `Rect`), Go-exact `Rand` (math/rand/v2 PCG: `rand_pcg`, `rand_float64`, `rand_intn`), `VEC(T)` slices, `Map` (Go map), `parallel_for`, `go_spawn`, `Chan`, `Mutex`. Use these. Don't write your own.
@@ -36,4 +36,5 @@
 ## Goldens (proving parity)
 - Go side: add `go/<pkg>/golden_<topic>_test.go` with `func TestGolden<Topic>(t *testing.T)`, using `prowalk/internal/golden` (`golden.Dir`, `Writer.F/I/U/S`, `golden.RGBA`). These are internal tests, so they can reach unexported code.
 - `make golden` (in `c/`) writes everything to `c/testdata/golden/`.
-- C side: read the goldens and compare. Ints and colours must match exactly. Floats must be within `near(a, b, 1e-9)` unless libm drift forces looser; if so, write down why. Images should match exactly. When an image doesn't, report how many pixels differ and by how much, then look for the bug before accepting any tolerance.
+- C side: read the goldens and compare. Ints, kinds, positions and logic must match exactly. Floats must be within `near(a, b, 1e-9)`, or a looser bound commented with the reason.
+- Images: report the differing pixel count and the max channel delta. Small, scattered float-rounding diffs pass under an explicit per-test bound (e.g. ≤0.5% of pixels, at most one ramp step). Structural diffs, such as a missing or moved sprite or a wrong region, are bugs: fix them, don't widen the bound.

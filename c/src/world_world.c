@@ -49,10 +49,8 @@ static void node(World *w, int gx, int gy, double out[6]) {
     if (rv < 0.045) {
         // a flat bed in the middle, so even a river in a tight ravine shows a ribbon of water, not a 1 px line
         double t = fmin(1, (0.045 - rv) / 0.03);
-        double tt = t * t, ease = 3 - 2 * t;
-        t = tt * ease;
-        // Go fuses 1-t with the product that made t, and h*(1-t) + riverFloor*t on its second product
-        h = fma(riverFloor, t, h * fma(-tt, ease, 1));
+        t = t * t * (3 - 2 * t);
+        h = h * (1 - t) + riverFloor * t;
     }
     double m = art_FBM(s + 1, fx / 500, fy / 400, 3);
     // themes: huge, slow fields so a region lasts a minute or two of walking and fades into the next
@@ -101,7 +99,7 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
     }
     ArtSample s = {.H = h,
                    .WaterH = world_SeaLevel,
-                   .Lush = world_clamp01(fma(th.Wood, 0.15, (m - 0.35) * 2.5)),
+                   .Lush = world_clamp01(th.Wood * 0.15 + (m - 0.35) * 2.5),
                    .Gold = th.Gold,
                    .Kind = art_KGrass};
     int ix = (int)floor(fx), iy = (int)floor(fy);
@@ -121,7 +119,7 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
         return s;
     }
     // the snowline drops from the highest peaks to ordinary hilltops as the cold deepens
-    double line = fma(art_Noise(w->Seed + 24, fx / 50, fy / 50) - 0.5, 14, 95 - 75 * th.Cold);
+    double line = (art_Noise(w->Seed + 24, fx / 50, fy / 50) - 0.5) * 14 + 95 - 75 * th.Cold;
     s.Snow =
         world_clamp01((h - line) / 2 + 0.5); // a narrow dithered band: wider read as speckle where snow meets grass
     if (s.Snow > art_Bayer(ix, iy) && s.Kind != art_KSand) {
@@ -210,7 +208,7 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
     while (r < 20000) {
         double a = 0;
         while (a < 2 * M_PI) {
-            double x = r * art_cos(a), y = r * art_sin(a);
+            double x = r * cos(a), y = r * sin(a);
             if (world_World_Depth(w, x, y) < -3 &&
                 fabs(world_World_Surface(w, x + 8, y) - world_World_Surface(w, x - 8, y)) < 4 &&
                 !underCanopy(w, x, y, &none)) {

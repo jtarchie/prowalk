@@ -3,9 +3,6 @@
 
 #include <math.h>
 
-// Each fma() is a fusion read off Go's arm64 assembly; clang's own contraction picks different products.
-#pragma clang fp contract(off)
-
 ArtSprite *art_StandingStone(uint64_t seed) {
     Rand rng = rand_pcg(seed, 20);
     int w = 7 + rand_intn(&rng, 3);
@@ -14,15 +11,15 @@ ArtSprite *art_StandingStone(uint64_t seed) {
     double lean = (rand_float64(&rng) - 0.5) * 0.25;
     for (int y = 0; y < h + 1; y++) {
         double t = (double)y / (double)h;
-        double hw = fma((double)w / 2, fma(0.25, t, 0.75), -0.5);
-        double cx = fma((double)(w + 4), 0.5, lean * (double)(h - y));
+        double hw = (double)w / 2 * (0.25 * t + 0.75) - 0.5;
+        double cx = (double)(w + 4) * 0.5 + lean * (double)(h - y);
         int top = 2 + (int)(art_Rand01(seed, 0, 0) * 2);
         for (int x = (int)(cx - hw); x <= (int)(cx + hw); x++) {
             if (y < top && (x == (int)(cx - hw) || x == (int)(cx + hw))) {
                 continue; // rounded crown
             }
             double u = ((double)x - cx) / fmax(hw, 1);
-            double v = fma(art_Rand01(seed + 1, x / 2, y / 2) - 0.5, 0.14, fma(-t, 0.12, fma(-u, 0.32, 0.62)));
+            double v = (art_Rand01(seed + 1, x / 2, y / 2) - 0.5) * 0.14 + 0.62 - u * 0.32 - t * 0.12;
             if (y < top + 1) {
                 v += 0.15;
             }
@@ -56,11 +53,11 @@ ArtSprite *art_Tower(uint64_t seed) {
         if (x % 5 == 0) {
             top += 2;
         }
-        int curve = (int)round(sqrt(fma(-u, u, 1)) * 3); // the round base bulges toward the viewer
+        int curve = (int)round(sqrt(1 - u * u) * 3); // the round base bulges toward the viewer
         for (int y = top; y <= base + curve; y++) {
             int row = (y - top) / 4;
             bool joint = (x + row * 3) % 7 == 0;
-            double v = fma(art_Rand01(seed + 1, x / 3, row) - 0.5, 0.1, fma(-u, 0.36, 0.54));
+            double v = (art_Rand01(seed + 1, x / 3, row) - 0.5) * 0.1 + 0.54 - u * 0.36;
             if ((y - top) % 4 == 0 || joint) {
                 v -= 0.18; // mortar
             }
@@ -70,7 +67,7 @@ ArtSprite *art_Tower(uint64_t seed) {
             Color c = art_Ramp_Pick(&art_Stone, v, x, y, 0.25);
             if (art_Noise(seed + 3, (double)x / 4, (double)y / 5) > 0.62 && (double)y > (double)base * 0.45 &&
                 u < 0.2) {
-                c = art_Ramp_Pick(&art_Leaf, fma(art_Rand01(seed + 4, x, y), 0.2, fma(-u, 0.3, 0.35)), x, y,
+                c = art_Ramp_Pick(&art_Leaf, art_Rand01(seed + 4, x, y) * 0.2 + 0.35 - u * 0.3, x, y,
                                   0.4); // ivy
             }
             if (fabs(u) > 0.96 && u > 0) {
@@ -137,7 +134,7 @@ static void shrineBox(ArtSprite *s, uint64_t seed, int x0, int y0, int x1, int y
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
             double u = (double)(x - x0) / (double)imax(1, x1 - x0);
-            Color c = art_Ramp_Pick(&art_Stone, fma(-u, 0.3, v), x, y, 0.3);
+            Color c = art_Ramp_Pick(&art_Stone, v - u * 0.3, x, y, 0.3);
             if (mossy && y == y0 && art_Hash(seed, x, y) % 3 != 0) {
                 c = art_Ramp_At(&art_Grass, 4);
             }
@@ -203,8 +200,7 @@ ArtSprite *art_Cairn(uint64_t seed) {
         for (int yy = y - h + 1; yy <= y; yy++) {
             for (int x = x0; x < x0 + w; x++) {
                 double u = (double)(x - x0) / (double)imax(1, w - 1);
-                Color c =
-                    art_Ramp_Pick(&art_Stone, fma(-(double)(yy - (y - h + 1)), 0.1, fma(-u, 0.35, 0.75)), x, yy, 0.3);
+                Color c = art_Ramp_Pick(&art_Stone, 0.75 - u * 0.35 - (double)(yy - (y - h + 1)) * 0.1, x, yy, 0.3);
                 if (yy == y || x == x0 + w - 1) {
                     c = art_Stone.data[1];
                 }
@@ -224,13 +220,13 @@ ArtSprite *art_HollowLog(uint64_t seed) {
     ArtSprite *s = art_newSprite(w, h, w / 2, h - 1);
     for (int x = 2; x < w - 6; x++) {
         for (int y = 2; y < h - 1; y++) {
-            double v = fma(-((double)(y - 2) / (double)(h - 3)), 0.75, 0.85);
+            double v = 0.85 - (double)(y - 2) / (double)(h - 3) * 0.75;
             Color c = art_Ramp_Pick(&art_Bark, v, x, y, 0.3);
             if ((x * 5 + y * 3) % 11 == 0) {
                 c = art_Bark.data[1]; // furrows in the bark
             }
             if (y <= 4 && art_Noise(seed, (double)x / 4, (double)y) > 0.45) {
-                c = art_Ramp_Pick(&art_Grass, fma((double)(4 - y), 0.1, 0.55), x, y, 0.3); // moss along the top
+                c = art_Ramp_Pick(&art_Grass, (double)(4 - y) * 0.1 + 0.55, x, y, 0.3); // moss along the top
             }
             if (y == h - 2) {
                 c = art_Bark.data[0];
@@ -241,7 +237,7 @@ ArtSprite *art_HollowLog(uint64_t seed) {
     int cx = w - 7, cy = h / 2 + 1;
     for (int y = 1; y < h; y++) {
         for (int x = w - 12; x < w; x++) {
-            double d = art_hypot((double)(x - cx) / 5.5, (double)(y - cy) / 5.5);
+            double d = hypot((double)(x - cx) / 5.5, (double)(y - cy) / 5.5);
             if (d < 0.55) {
                 art_Sprite_set(s, x, y, (Color){0x2a, 0x1e, 0x2a, 255});
             } else if (d < 0.8) {

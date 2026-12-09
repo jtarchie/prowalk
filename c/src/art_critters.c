@@ -5,9 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Each fma() is a fusion read off Go's arm64 assembly; clang's own contraction picks different products.
-#pragma clang fp contract(off)
-
 static const Color fur_fox_[] = {ART_RGB(0x6a2e36), ART_RGB(0xa8483a), ART_RGB(0xd46e3c), ART_RGB(0xee9a4e),
                                  ART_RGB(0xf8c27a)};
 static const ArtRamp fur_fox = ART_RAMP_OF(fur_fox_);
@@ -237,7 +234,7 @@ static ArtSprite *shadeRegions(const ArtRows *rows, const creature *c) {
                     v -= 0.2 / (double)d;
                 }
             }
-            v = fma(-((double)y / (double)h), 0.12, v);
+            v -= (double)y / (double)h * 0.12;
             Color col = art_Ramp_Pick(r, v, x, y, 0.25);
             // soft outline: only where the silhouette meets empty space below or right
             if (region(rows, x, y + 1) == '.' || region(rows, x + 1, y) == '.') {

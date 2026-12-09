@@ -7,7 +7,7 @@ OPT     ?= -O2
 WARN    := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wdouble-promotion -Wstrict-prototypes \
            -Wmissing-prototypes -Wvla -Wimplicit-fallthrough -Wcast-qual -Wundef -Wnull-dereference \
            -Wno-gnu-zero-variadic-macro-arguments
-# fp-contract=fast matches Go on arm64, which fuses x*y+z across statements
+# fp-contract=fast lets clang fuse multiply-adds where the hardware has them; parity with Go is by tolerance, not bits
 CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -D_DEFAULT_SOURCE
 LDLIBS  += -lm -lpthread
 
@@ -22,7 +22,7 @@ TESTS   := $(wildcard tests/*_test.c)
 BUILD   := build
 endif
 
-.PHONY: all test golden fmt fmt-check lint tidy cppcheck clean asan
+.PHONY: all test golden fmt fmt-check lint tidy cppcheck clean asan prowalk
 
 all: $(BUILD)/prowalk
 
@@ -57,7 +57,10 @@ fmt-check:
 	$(LLVM)/clang-format --dry-run -Werror src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
 
 tidy:
-	$(LLVM)/clang-tidy --quiet $(SRC) -- $(CFLAGS)
+	$(LLVM)/clang-tidy --quiet $(SRC) $(wildcard tools/*.c) -- $(CFLAGS)
+ifndef PKGS
+	$(LLVM)/clang-tidy --quiet src/main.c -- $(CFLAGS) -Ivendor/raylib/src
+endif
 
 cppcheck:
 	cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --inline-suppr \
@@ -66,4 +69,47 @@ cppcheck:
 lint: fmt-check tidy cppcheck
 
 clean:
-	rm -rf build build-asan
+	rm -rf build build-asan build-web
+
+# ---------- the game itself: native via brew's raylib for quick runs, web via raylib built from vendor/ with emcc ----------
+
+RAYLIB_NATIVE ?= /opt/homebrew/opt/raylib
+NATIVE_LIBS   := $(RAYLIB_NATIVE)/lib/libraylib.a -framework Cocoa -framework IOKit -framework CoreVideo \
+                 -framework OpenGL -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+APP_SRC       := src/main.c
+
+$(BUILD)/prowalk: $(APP_SRC) $(BUILD)/libprowalk.a
+	$(CC) $(CFLAGS) -I$(RAYLIB_NATIVE)/include $(APP_SRC) $(BUILD)/libprowalk.a -o $@ $(NATIVE_LIBS) $(LDLIBS)
+
+WEB      := build-web
+RL       := vendor/raylib/src
+RL_OBJS  := $(patsubst %,$(WEB)/raylib/%.o,rcore rshapes rtextures rtext raudio)
+WEB_OPT  ?= -O3
+WEB_CF   := -std=c17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -I$(RL) -D_DEFAULT_SOURCE -msimd128
+
+$(WEB)/raylib/%.o: $(RL)/%.c
+	@mkdir -p $(@D)
+	emcc -O2 -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 -c $< -o $@
+
+$(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
+	@mkdir -p $(@D)
+	emcc $(WEB_CF) -c $< -o $@
+
+WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(filter-out src/platform_raylib.c,$(wildcard src/*.c)))
+
+$(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
+	emcc $(WEB_OPT) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
+	  -sEXPORTED_RUNTIME_METHODS=callMain -sINITIAL_MEMORY=128MB -lidbfs.js --shell-file web/shell.html
+
+.PHONY: web serve
+web: $(WEB)/index.html
+
+serve: web
+	python3 tools/serve.py 8642 $(WEB)
+
+$(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
+	$(CC) $(CFLAGS) $< $(BUILD)/libprowalk.a -o $@ $(LDLIBS)
+
+# The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
+.PHONY: check
+check: fmt-check tidy cppcheck test asan

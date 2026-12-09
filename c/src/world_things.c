@@ -30,7 +30,7 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
     t.Autumn = th.Autumn + (art_Rand01(s + 12, cx, cy) - 0.5) * 0.6 > 0.5;
     double depth = sm.WaterH - sm.H;
     WorldLandmark l = world_World_Landmark(w, world_floorDiv(wx, world_LmW), world_floorDiv(wy, world_LmH));
-    if (world_hypot((double)wx - l.X, (double)wy - l.Y) < world_Landmark_clearing(&l) ||
+    if (hypot((double)wx - l.X, (double)wy - l.Y) < world_Landmark_clearing(&l) ||
         world_World_PathDist(w, (double)wx, (double)wy) < 7) {
         return (WorldThing){0}; // keep trails and landmark clearings open
     }

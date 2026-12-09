@@ -139,7 +139,7 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         }
         for (int i = 0; i < n; i++) {
             double a = (double)i / (double)n * 2 * M_PI + 0.3;
-            vec_push(&out, at(l, k, art_cos(a) * rx, art_sin(a) * ry, l->Var + (uint64_t)i));
+            vec_push(&out, at(l, k, cos(a) * rx, sin(a) * ry, l->Var + (uint64_t)i));
         }
         if (l->Kind == world_LStones) {
             vec_push(&out, at(l, world_Campfire, 0, 0, l->Var));
@@ -159,20 +159,18 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
 static WorldSeg *trail(World *w, const WorldLandmark *a, const WorldLandmark *b) {
     enum { n = 28 };
     double dx = b->X - a->X, dy = b->Y - a->Y;
-    double l = world_hypot(dx, dy);
+    double l = hypot(dx, dy);
     double px = -dy / l, py = dx / l;
     double bend = ((double)(art_Hash(w->Seed + 32, (int)a->X, (int)b->Y) % 1000) / 1000 - 0.5) * 0.5 * l;
-    // Go turns /2 into *0.5 and fuses that product, leaving px*bend rounded
-    double cx = fma(a->X + b->X, 0.5, px * bend), cy = fma(a->Y + b->Y, 0.5, py * bend);
+    double cx = (a->X + b->X) / 2 + px * bend, cy = (a->Y + b->Y) / 2 + py * bend;
     double pts[n + 1][2];
     for (int i = 0; i < n + 1; i++) {
         double t = (double)i / (double)n;
         double u = 1 - t;
-        // fusion order read from Go's arm64 output, so the curve matches bit for bit
-        double x = fma(t * t, b->X, fma(2 * u * t, cx, u * u * a->X));
-        double y = fma(t * t, b->Y, fma(2 * u * t, cy, u * u * a->Y));
+        double x = u * u * a->X + 2 * u * t * cx + t * t * b->X;
+        double y = u * u * a->Y + 2 * u * t * cy + t * t * b->Y;
         // a gentle meander so trails wander like they were walked, not drawn
-        double m = art_sin(t * M_PI * 3 + (double)(a->Var % 7)) * 14 * art_sin(t * M_PI);
+        double m = sin(t * M_PI * 3 + (double)(a->Var % 7)) * 14 * sin(t * M_PI);
         x = x + px * m;
         y = y + py * m;
         if (world_World_Depth(w, x, y) >= world_WadeDepth) {
@@ -262,8 +260,8 @@ double world_SegDist(const WorldSeg *segs, int n, double x, double y) {
     for (int i = 0; i < n; i++) {
         const WorldSeg *s = &segs[i];
         double dx = s->BX - s->AX, dy = s->BY - s->AY;
-        double t = fmax(0, fmin(1, fma(x - s->AX, dx, (y - s->AY) * dy) / fma(dy, dy, dx * dx)));
-        best = fmin(best, world_hypot(x - (s->AX + t * dx), y - (s->AY + t * dy)));
+        double t = fmax(0, fmin(1, ((x - s->AX) * dx + (y - s->AY) * dy) / (dy * dy + dx * dx)));
+        best = fmin(best, hypot(x - (s->AX + t * dx), y - (s->AY + t * dy)));
     }
     return best;
 }
@@ -291,10 +289,10 @@ bool world_World_NearestOnTrail(World *w, double x, double y, double r, double *
     for (int i = 0; i < segs.len; i++) {
         const WorldSeg *s = &segs.data[i];
         double sx = s->BX - s->AX, sy = s->BY - s->AY;
-        double l2 = fma(sy, sy, sx * sx);
-        double t = fmax(0, fmin(1, fma(x - s->AX, sx, (y - s->AY) * sy) / l2));
+        double l2 = sy * sy + sx * sx;
+        double t = fmax(0, fmin(1, ((x - s->AX) * sx + (y - s->AY) * sy) / l2));
         double qx = s->AX + t * sx, qy = s->AY + t * sy;
-        double d = world_hypot(x - qx, y - qy);
+        double d = hypot(x - qx, y - qy);
         if (d < best) {
             double l = sqrt(l2);
             best = d;
@@ -315,7 +313,7 @@ WorldPuddles world_World_Puddles(World *w, double x0, double y0, double x1, doub
     WorldSegs segs = world_World_Segments(w, x0, y0, x1, y1);
     for (int i = 0; i < segs.len; i++) {
         WorldSeg s = segs.data[i];
-        uint64_t h = art_Hash(w->Seed + 34, (int)fma(s.AX, 7, s.BX), (int)fma(s.AY, 7, s.BY));
+        uint64_t h = art_Hash(w->Seed + 34, (int)(s.AX * 7 + s.BX), (int)(s.AY * 7 + s.BY));
         if (h % 100 >= 30) {
             continue;
         }

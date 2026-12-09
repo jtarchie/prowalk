@@ -69,7 +69,7 @@ bool world_World_nearDock(World *w, double x, double y, double r) {
             }
             double ax = (double)dk.WX, ay = (double)dk.WY, bx = (double)bt.WX, by = (double)bt.WY;
             double dx = bx - ax, dy = by - ay;
-            double k = fmax(0, fmin(1, fma(x - ax, dx, (y - ay) * dy) / fma(dy, dy, dx * dx)));
+            double k = fmax(0, fmin(1, ((x - ax) * dx + (y - ay) * dy) / (dy * dy + dx * dx)));
             // a canopy rises up-screen from its trunk, so a tree up to 55 rows in front (south) hides the dock too
             double px = ax + dx * k, py = ay + dy * k;
             if (fabs(px - x) < r && y - py > -r && y - py < 55) {
