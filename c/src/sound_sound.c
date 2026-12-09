@@ -1,0 +1,378 @@
+#include "sound.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { vStep, vDrop, vBird };
+
+static const double dt = 1.0 / sound_Rate;
+
+static double synth_rand(SoundSynth *s) {
+    s->rng ^= s->rng << 13;
+    s->rng ^= s->rng >> 7;
+    s->rng ^= s->rng << 17;
+    return (double)(s->rng >> 11) / (double)(1ULL << 53);
+}
+
+static double noise(SoundSynth *s) { return synth_rand(s) * 2 - 1; }
+
+SoundSynth *sound_New(uint64_t seed) {
+    SoundSynth *s = xcalloc(1, sizeof *s);
+    s->mu = mutex_new();
+    s->rng = seed | 1;
+    for (int i = 0; i < 3; i++) {
+        s->crickets[i].f = 3200 + synth_rand(s) * 600;
+        s->crickets[i].period = 0.7 + synth_rand(s) * 0.6;
+        s->crickets[i].off = synth_rand(s) * 2;
+    }
+    return s;
+}
+
+// ponytail: the Mutex leaks because core has no mutex_free; add one if synths are ever made per scene.
+void sound_Synth_free(SoundSynth *s) {
+    if (!s) {
+        return;
+    }
+    vec_free(&s->queued);
+    vec_free(&s->voices);
+    free(s);
+}
+
+// bird picks one of three song shapes so the chorus has a few distinct voices rather than one random beeper.
+static soundVoice bird(SoundSynth *s) {
+    double f = 2000 + synth_rand(s) * 2200;
+    soundVoice v = {.kind = vBird, .f0 = f};
+    v.amp = 0.03 + 0.04 * synth_rand(s);
+    v.pan = synth_rand(s);
+    v.song = (uint8_t)(synth_rand(s) * 3);
+    switch (v.song) {
+    case 0: // chip-chip-chip: quick falling notes
+        v.dur = 0.025 + synth_rand(s) * 0.02;
+        v.f1 = f * 0.6;
+        v.notes = 3 + (int)(synth_rand(s) * 6);
+        v.gap = 0.04 + synth_rand(s) * 0.05;
+        break;
+    case 1: // trill: one long warble
+        v.dur = 0.4 + synth_rand(s) * 0.5;
+        v.f1 = f * (0.85 + synth_rand(s) * 0.3);
+        v.notes = 1;
+        v.vib = 20 + synth_rand(s) * 15;
+        v.vd = 0.08 + synth_rand(s) * 0.07;
+        break;
+    default: // whistle: a few slow sliding notes
+        v.f0 = f * 0.6;
+        v.dur = 0.12 + synth_rand(s) * 0.15;
+        v.f1 = v.f0 * (0.8 + synth_rand(s) * 0.5);
+        v.notes = 2 + (int)(synth_rand(s) * 2);
+        v.gap = 0.08 + synth_rand(s) * 0.1;
+        v.vib = 6;
+        v.vd = 0.02;
+        break;
+    }
+    return v;
+}
+
+static double boolF(bool b) { return b ? 1 : 0; }
+
+void sound_Synth_Set(SoundSynth *s, SoundParams p) {
+    mutex_lock(s->mu);
+    s->want = p;
+    mutex_unlock(s->mu);
+}
+
+void sound_Synth_Step(SoundSynth *s, SoundGround g) {
+    mutex_lock(s->mu);
+    vec_push(&s->queued, g);
+    mutex_unlock(s->mu);
+}
+
+// Go looks this up in a map literal, so an unknown ground gets the zero duration.
+static double step_dur(SoundGround g) {
+    switch (g) {
+    case sound_Grass:
+        return 0.07;
+    case sound_Path:
+        return 0.09;
+    case sound_Sand:
+        return 0.08;
+    case sound_Splash:
+        return 0.22;
+    case sound_Oar:
+        return 0.45;
+    case sound_Crunch:
+        return 0.13;
+    default:
+        return 0;
+    }
+}
+
+static void voice_push(SoundSynth *s, soundVoice v) { vec_push(&s->voices, v); }
+
+static void sample(SoundSynth *s, double *lo, double *ro) {
+    SoundParams c = s->cur;
+    double l = 0, r = 0;
+
+    // wind: low-passed noise whose brightness and loudness follow the wind in the world
+    double gust = 1.0; // the game's Wind already carries the gusts you see in the grass
+    double a = 0.004 + 0.02 * gust * c.Wind;
+    s->wl += (noise(s) - s->wl) * a;
+    s->wr += (noise(s) - s->wr) * a;
+    s->wl2 += (s->wl - s->wl2) * a;
+    double wamp = (0.3 + 1.6 * c.Wind * gust) * 3;
+    l += s->wl2 * wamp;
+    r += (s->wr * 0.6 + s->wl2 * 0.4) * wamp;
+
+    // rain: bright hiss plus scattered drops
+    if (c.Rain > 0.01) {
+        double n = noise(s);
+        s->rainLP += (n - s->rainLP) * 0.3;
+        double h = (n - s->rainLP) * 0.07 * c.Rain;
+        l = l + h;
+        r = r + h * 0.9;
+        if (synth_rand(s) < c.Rain * 0.0015) {
+            soundVoice v = {.kind = vDrop};
+            v.dur = 0.004 + synth_rand(s) * 0.01;
+            v.amp = 0.1 + 0.2 * synth_rand(s);
+            v.pan = synth_rand(s);
+            voice_push(s, v);
+        }
+    }
+
+    // water: band-passed noise, its loudness bubbling on a few uneven wobbles
+    if (c.Water > 0.01) {
+        double n = noise(s);
+        s->waterA += (n - s->waterA) * 0.12;
+        s->waterB += (s->waterA - s->waterB) * 0.03;
+        double bp = s->waterA - s->waterB;
+        double bub = fabs(sin(s->t * 5.3) + sin(s->t * 7.9 + 2) + sin(s->t * 3.1 + 4));
+        double w = bp * c.Water * (0.25 + 0.25 * bub);
+        l = l + w * (1 - 0.6 * c.WaterPan);
+        r = r + w * (1 + 0.6 * c.WaterPan);
+    }
+
+    // birds sing by day when it's dry
+    if (c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && synth_rand(s) < (1 - c.Night) / (sound_Rate * 2.5)) {
+        voice_push(s, bird(s));
+    }
+
+    // a waterfall: a steady bright rush, louder as you near, from its side
+    if (c.Falls > 0.01) {
+        double n = noise(s);
+        s->fallsLP += (n - s->fallsLP) * 0.35;
+        double f = (s->fallsLP * 0.7 + (n - s->fallsLP) * 0.3) * 0.35 * c.Falls;
+        l = l + f * (1 - 0.7 * c.FallsPan);
+        r = r + f * (1 + 0.7 * c.FallsPan);
+    }
+
+    // a torch: soft pops and snaps, more of them the closer you stand
+    if (c.Fire > 0.01 && synth_rand(s) < c.Fire * 0.0004) {
+        soundVoice v = {.kind = vDrop};
+        v.dur = 0.002 + synth_rand(s) * 0.006;
+        v.amp = 0.04 + 0.1 * synth_rand(s) * c.Fire;
+        v.pan = synth_rand(s);
+        voice_push(s, v);
+    }
+
+    // an owl now and then in the dark
+    if (c.Night > 0.6 && c.Rain < 0.3 && synth_rand(s) < 1 / (sound_Rate * 30.0)) {
+        soundVoice v = {.kind = vBird,
+                        .song = 3,
+                        .dur = 0.38,
+                        .f0 = 390,
+                        .f1 = 340,
+                        .gap = 0.22,
+                        .vib = 5,
+                        .vd = 0.01,
+                        .amp = 0.05};
+        v.notes = 2 + (int)(synth_rand(s) * 2);
+        v.pan = synth_rand(s);
+        voice_push(s, v);
+    }
+
+    // a very quiet low drone underneath, a fifth that swells slowly, lower at night, for warmth
+    double root = 110 - 23 * c.Night;
+    double pad =
+        (sin(2 * M_PI * root * s->t) + 0.6 * sin(2 * M_PI * root * 1.5 * s->t)) * (0.012 + 0.006 * sin(s->t * 0.13));
+    l = l + pad;
+    r = r + pad;
+
+    // crickets at night: short trains of pulses on a high carrier
+    if (c.Night > 0.05) {
+        for (int i = 0; i < 3; i++) {
+            soundCricket k = s->crickets[i];
+            double ph = fmod(s->t + k.off, k.period);
+            if (ph < 0.12) {
+                double pulse = sin(M_PI * fmod(ph * 30, 1));
+                double v = sin(2 * M_PI * k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain);
+                l = l + v * (0.3 + k.off / 2);
+                r = r + v * (1.3 - k.off / 2);
+            }
+        }
+    }
+
+    int live = 0;
+    for (int i = 0; i < s->voices.len; i++) {
+        soundVoice v = s->voices.data[i];
+        double x = 0.0;
+        if (v.t >= 0) {
+            double e = v.t / v.dur;
+            switch (v.kind) {
+            case vStep: {
+                double env = exp(-e * 5) * fmin2(1, v.t * 800);
+                double n = noise(s);
+                switch (v.ground) {
+                case sound_Grass:
+                    v.lp += (n - v.lp) * v.f0 * 0.15;
+                    x = v.lp * 0.7;
+                    break;
+                case sound_Path:
+                    v.lp += (n - v.lp) * v.f0 * 0.5;
+                    if (synth_rand(s) < 0.05) {
+                        v.lp += noise(s) * 2; // grit
+                    }
+                    x = v.lp * 0.25;
+                    break;
+                case sound_Sand:
+                    v.lp += (n - v.lp) * v.f0 * 0.35;
+                    x = (n - v.lp) * 0.3;
+                    break;
+                case sound_Splash:
+                    v.lp += (n - v.lp) * (0.4 - 0.35 * e);
+                    x = v.lp * 0.4;
+                    break;
+                case sound_Crunch:
+                    // packed snow: soft body with a crackle of tiny grains
+                    v.lp += (n - v.lp) * v.f0 * 0.25;
+                    if (synth_rand(s) < 0.15) {
+                        v.lp += noise(s) * 0.8;
+                    }
+                    x = v.lp * 0.4;
+                    break;
+                case sound_Oar:
+                    // a slow dip and pull: soft, low water swelling then fading
+                    v.lp += (n - v.lp) * (0.08 + 0.1 * sin(M_PI * e));
+                    x = v.lp * 0.35;
+                    env = sin(M_PI * e);
+                    break;
+                default:
+                    break;
+                }
+                x *= env * v.amp * 1.75;
+                break;
+            }
+            case vDrop:
+                x = noise(s) * v.amp * (1 - e);
+                break;
+            case vBird: {
+                double f = (v.f0 + (v.f1 - v.f0) * e * e) * (1 + v.vd * sin(2 * M_PI * v.vib * v.t));
+                v.phase += 2 * M_PI * f * dt;
+                double env = sin(M_PI * e);
+                if (v.song == 0) {
+                    env = fmin2(1, e * 10) * (1 - e) * (1 - e); // chips snap on and die away
+                }
+                // a touch of second harmonic so it sounds like a throat, not a test tone
+                x = (sin(v.phase) + 0.25 * sin(2 * v.phase)) * env * v.amp;
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        v.t += dt;
+        if (v.t >= v.dur) {
+            if (v.kind != vBird || v.notes <= 1) {
+                l = l + x * (1 - v.pan);
+                r = r + x * v.pan;
+                continue;
+            }
+            v.notes--;
+            v.t = -v.gap; // rest before the next note of the phrase
+            if (v.song == 2) {
+                double f0 = v.f1 * (0.9 + 0.25 * synth_rand(s));
+                v.f1 = v.f0;
+                v.f0 = f0;
+            }
+        }
+        l = l + x * (1 - v.pan);
+        r = r + x * v.pan;
+        s->voices.data[live++] = v;
+    }
+    s->voices.len = live;
+    double hush = 0.8 * (1 - 0.3 * c.Snow);
+    lo[0] = l * hush;
+    ro[0] = r * hush;
+}
+
+// begin drains queued steps into voices under the lock, the only state the game loop shares with the audio thread.
+static void begin(SoundSynth *s, SoundParams *want, bool *muted) {
+    mutex_lock(s->mu);
+    want[0] = s->want;
+    muted[0] = s->Muted;
+    for (int i = 0; i < s->queued.len; i++) {
+        SoundGround g = s->queued.data[i];
+        // feet alternate left and right, and no two land quite alike, so steps read as walking rather than a metronome
+        s->foot = -s->foot + boolF(s->foot == 0);
+        soundVoice v = {.kind = vStep, .ground = g, .dur = step_dur(g), .pan = 0.5 + 0.12 * s->foot};
+        v.amp = 0.5 + 0.3 * synth_rand(s);
+        v.f0 = 0.8 + 0.4 * synth_rand(s);
+        voice_push(s, v);
+    }
+    vec_clear(&s->queued);
+    mutex_unlock(s->mu);
+}
+
+static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out) {
+    // glide toward the game's values so weather changes swell instead of switching
+    double k = 0.00005;
+    s->cur.Wind += (want->Wind - s->cur.Wind) * k;
+    s->cur.Rain += (want->Rain - s->cur.Rain) * k;
+    s->cur.Night += (want->Night - s->cur.Night) * k;
+    s->cur.Water += (want->Water - s->cur.Water) * k;
+    s->cur.Snow += (want->Snow - s->cur.Snow) * k;
+    s->cur.WaterPan += (want->WaterPan - s->cur.WaterPan) * k;
+    s->cur.Falls += (want->Falls - s->cur.Falls) * k;
+    s->cur.FallsPan += (want->FallsPan - s->cur.FallsPan) * k;
+    s->cur.Fire += (want->Fire - s->cur.Fire) * k;
+    double l, r;
+    sample(s, &l, &r);
+    s->t += dt;
+    if (muted) {
+        l = 0;
+        r = 0;
+    }
+    out[0] = (float)tanh(l);
+    out[1] = (float)tanh(r);
+}
+
+static void put_f32le(uint8_t *p, float v) {
+    uint32_t b;
+    memcpy(&b, &v, sizeof b);
+    p[0] = (uint8_t)b;
+    p[1] = (uint8_t)(b >> 8);
+    p[2] = (uint8_t)(b >> 16);
+    p[3] = (uint8_t)(b >> 24);
+}
+
+int sound_Synth_Read(SoundSynth *s, uint8_t *buf, int len) {
+    SoundParams want;
+    bool muted;
+    begin(s, &want, &muted);
+    int n = len / 8;
+    for (int i = 0; i < n; i++) {
+        float lr[2];
+        frame(s, &want, muted, lr);
+        put_f32le(buf + (size_t)i * 8, lr[0]);
+        put_f32le(buf + (size_t)i * 8 + 4, lr[1]);
+    }
+    return n * 8;
+}
+
+void sound_Synth_ReadF32(SoundSynth *s, float *out, int frames) {
+    SoundParams want;
+    bool muted;
+    begin(s, &want, &muted);
+    for (int i = 0; i < frames; i++) {
+        frame(s, &want, muted, out + (size_t)i * 2);
+    }
+}

@@ -1,0 +1,77 @@
+// Package sound synthesises the soundscape from noise and sines: no audio assets, and it never repeats.
+#ifndef PROWALK_SOUND_H
+#define PROWALK_SOUND_H
+
+#include "core.h"
+
+#define sound_Rate 44100
+
+// SoundParams is the state of the world as the ear cares about it; all values 0..1.
+typedef struct {
+    double Wind, Rain, Night, Water;
+    double Snow;            // falling snow: hushes everything a little
+    double WaterPan;        // -1 water to the left … +1 to the right
+    double Falls, FallsPan; // a waterfall's nearness and side
+    double Fire;            // a lit torch's nearness
+} SoundParams;
+
+// SoundGround is what a footstep lands on.
+typedef uint8_t SoundGround;
+enum {
+    sound_Grass,
+    sound_Path,
+    sound_Sand,
+    sound_Splash,
+    sound_Oar,
+    sound_Crunch, // a boot in snow
+};
+
+typedef struct {
+    uint8_t kind;
+    SoundGround ground;
+    double t, dur; // seconds
+    double f0, f1;
+    double amp, pan;
+    int notes;
+    double gap;
+    double phase;
+    double lp;
+    uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl
+    double vib, vd; // bird vibrato rate (Hz) and depth (fraction of pitch)
+} soundVoice;
+
+typedef struct {
+    double f, period, off;
+} soundCricket;
+
+// SoundSynth yields float32 stereo samples; Set and Step are safe to call from the game loop.
+typedef struct {
+    Mutex *mu;
+    SoundParams want;
+    VEC(SoundGround) queued;
+    // ponytail: unsynchronised like Go's, a missed toggle frame is harmless; make it _Atomic if TSan complains
+    bool Muted;
+    SoundParams cur;
+    uint64_t rng;
+    double t;
+    double wl, wr; // wind filters
+    double wl2;
+    double rainLP;
+    double waterA;
+    double waterB;
+    VEC(soundVoice) voices;
+    soundCricket crickets[3];
+    double foot;
+    double fallsLP;
+} SoundSynth;
+
+SoundSynth *sound_New(uint64_t seed);
+void sound_Synth_free(SoundSynth *s);
+void sound_Synth_Set(SoundSynth *s, SoundParams p);
+void sound_Synth_Step(SoundSynth *s, SoundGround g);
+// Read fills buf like Go's io.Reader: little-endian float32 stereo frames, 8 bytes each; returns bytes written.
+int sound_Synth_Read(SoundSynth *s, uint8_t *buf, int len);
+// ReadF32 fills frames interleaved L,R floats from the same generator, for a raylib AudioStream callback.
+void sound_Synth_ReadF32(SoundSynth *s, float *out, int frames);
+
+#endif
