@@ -169,7 +169,7 @@ pack: web
 	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
 	python3 tools/pngpack.py $(WEB)/prowalk-mt.png $(WEB_MT)/index.js $(WEB_MT)/index.wasm
 	python3 tools/packpage.py web/shell.html web/pack.js $(WEB)/prowalk.png $(WEB)/prowalk-mt.png \
-	  $(WEB)/pack.html $(WEB)/prowalk-boot.js $(WEB)/prowalk-fn.js
+	  $(WEB)/pack.html $(WEB)/prowalk-fn.js
 	mkdir -p $(WEB)/assets
 	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/prowalk-mt.png $(WEB)/assets/
 	cp web/prowalk-manifest.json $(WEB)/
