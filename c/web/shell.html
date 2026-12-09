@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>prowalk</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="prowalk: a calm pixel-art walk through rolling hills, with a dog. WASD to walk, H for info.">
@@ -16,10 +16,12 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#2e2632;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
+#safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#faeccc;font:14px monospace}
 </style>
 </head>
 <body>
+<div id="safe"></div>
 <div id="status">loading…</div>
 <main><canvas id="canvas" tabindex="0" aria-label="prowalk game" oncontextmenu="event.preventDefault()"></canvas></main>
 <script>

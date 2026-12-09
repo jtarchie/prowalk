@@ -4,7 +4,7 @@
   "description": "A calm pixel-art walk through rolling hills, with a dog.",
   "start_url": "prowalk.html",
   "display": "fullscreen",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#2e2632",
   "theme_color": "#2e2632",
   "icons": [

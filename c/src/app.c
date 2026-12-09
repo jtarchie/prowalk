@@ -40,7 +40,7 @@ static const char *const touch_hint[] = {
     "? more",
 };
 
-enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_CLOSE, T_ROWS };
+enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_ROWS };
 enum { TOUCH_ROW = 28, BUTTON = 30, UI_MARGIN = 6 }; // touch rows and the ? button are bigger than text, for thumbs
 
 struct App {
@@ -76,6 +76,9 @@ struct App {
     bool fs_supported, fs_on;
     char row_text[T_ROWS][32];
     char act_text[64];
+    bool fill;       // the view takes the screen's shape (phones) instead of the fixed 480x270
+    int inset[4];    // top, right, bottom, left in screen pixels: the notch and the home bar
+    int ui_inset[4]; // the same in card-layer pixels, from the last draw
     char version[48];
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
     Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
@@ -170,7 +173,6 @@ static int touch_rows(App *a, const char *rows[T_ROWS], int acts[T_ROWS]) {
             snprintf(b, cap, "%-13s%s", "full screen", on_off[a->fs_on]);
             break;
         default:
-            snprintf(b, cap, "close");
             break;
         }
         rows[n] = b;
@@ -187,6 +189,22 @@ static int card_w(const char *const *lines, int n) {
     return w + 12;
 }
 
+enum { IN_TOP, IN_RIGHT, IN_BOTTOM, IN_LEFT };
+
+// help_button is the ? box: bottom right, where a thumb rests, clear of the home bar.
+static Rect help_button(const App *a) {
+    int x1 = rect_dx(a->ui->rect) - UI_MARGIN - a->ui_inset[IN_RIGHT];
+    int y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM];
+    return rect(x1 - BUTTON, y1 - BUTTON, x1, y1);
+}
+
+// touch_card is where the touch card of n rows sits: opening upward from the ? button.
+static Rect touch_card(const App *a, const char *const *rows, int n) {
+    Rect b = help_button(a);
+    int w = card_w(rows, n), h = n * TOUCH_ROW + 6;
+    return rect(b.max.x - w, b.min.y - 4 - h, b.max.x, b.min.y - 4);
+}
+
 // touch_act_at is the T_* of the open touch card's row under a card-layer pixel: 0 for its first line, -1 off it.
 static int touch_act_at(App *a, int ux, int uy) {
     if (!a->help || !a->touch_seen) {
@@ -195,8 +213,9 @@ static int touch_act_at(App *a, int ux, int uy) {
     const char *rows[T_ROWS];
     int acts[T_ROWS];
     int n = touch_rows(a, rows, acts);
-    int row = (uy - UI_MARGIN - 3) / TOUCH_ROW;
-    if (ux < UI_MARGIN || ux >= UI_MARGIN + card_w(rows, n) || uy < UI_MARGIN || row >= n) {
+    Rect c = touch_card(a, rows, n);
+    int row = (uy - c.min.y - 3) / TOUCH_ROW;
+    if (!pt_in(pt(ux, uy), c) || row < 0 || row >= n) {
         return -1;
     }
     return acts[row];
@@ -225,7 +244,8 @@ static const char *touch_action(App *a, Rect *at) {
     snprintf(a->act_text, sizeof a->act_text, "  %s  ", p);
     const char *label = a->act_text;
     int w = card_w(&label, 1), h = BUTTON;
-    at[0] = rect((APP_W - w) / 2, APP_H - h - 8, (APP_W - w) / 2 + w, APP_H - 8);
+    int x = (rect_dx(a->ui->rect) - w) / 2, y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM];
+    at[0] = rect(x, y1 - h, x + w, y1);
     return label;
 }
 
@@ -235,7 +255,7 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         return false;
     }
     int ux = (x - a->ui_at.x) / a->ui_k, uy = (y - a->ui_at.y) / a->ui_k;
-    if (ux >= APP_W - UI_MARGIN - BUTTON && ux < APP_W - UI_MARGIN && uy >= UI_MARGIN && uy < UI_MARGIN + BUTTON) {
+    if (pt_in(pt(ux, uy), help_button(a))) {
         a->help = !a->help;
         a->hint_t = 0;
         return true;
@@ -250,7 +270,8 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
     }
     int act = touch_act_at(a, ux, uy);
     if (act < 0) {
-        return false;
+        a->help = false; // a tap anywhere else puts the card away, and is spent doing so
+        return true;
     }
     switch (act) {
     case T_WANDER:
@@ -267,13 +288,9 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         break;
     case T_INFO:
         a->hud = !a->hud;
-        a->help = false; // the info card sits where this one does
         break;
     case T_FULL:
         a->fullscreen_toggle = true;
-        break;
-    case T_CLOSE:
-        a->help = false;
         break;
     default:
         break;
@@ -492,10 +509,11 @@ static int split_lines(const char *s, char *buf, size_t n, const char *lines[16]
 }
 
 Image *app_compose_shot(const Image *game, const Image *ui) {
-    Image *shot = image_new(rect(0, 0, APP_W, APP_H));
-    memcpy(shot->pix, game->pix, (size_t)shot->stride * APP_H);
-    for (int y = 0; y < APP_H; y++) {
-        for (int x = 0; x < APP_W; x++) {
+    int w = rect_dx(ui->rect), h = rect_dy(ui->rect);
+    Image *shot = image_new(rect(0, 0, w, h));
+    memcpy(shot->pix, game->pix, (size_t)shot->stride * (size_t)h);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
             Color c = image_at(ui, x, y);
             over(shot, x, y, c, 255);
         }
@@ -509,12 +527,33 @@ bool app_write_png(const Image *img, const char *path) {
 
 void app_draw(App *a, int sw, int sh) {
     int k = imax(1, imin(sw / APP_W, sh / APP_H)); // whole-number scale only, so every art pixel stays the same size
+    int vw = APP_W, vh = APP_H;
+    if (a->fill) {
+        // the screen's own shape at the art's usual size: the short side stays near 270 game pixels
+        k = imax(1, imin(sw, sh) / APP_H);
+        vw = imax(APP_H, sw / k);
+        vh = imax(APP_H, sh / k);
+    }
+    if (rect_dx(a->r->Img->rect) != vw || rect_dy(a->r->Img->rect) != vh) {
+        game_Renderer_free(a->r);
+        a->r = game_NewRenderer(vw, vh);
+        image_free(a->ui);
+        a->ui = image_new(rect(0, 0, vw, vh));
+        image_free(a->prev); // a dissolve from the old shape would land in the wrong place
+        a->prev = NULL;
+        a->fade = 0;
+    }
+    for (int i = 0; i < 4; i++) {
+        a->ui_inset[i] = (a->inset[i] + k - 1) / k;
+    }
     a->base_k = k;
     GameRenderer *r = a->r;
-    if (a->wide && k >= 3) {
+    int kw = k * 2 / 3;
+    // ponytail: a filled phone screen skips the wide view, whose cost would pass the 720x405 it has on a desktop;
+    // give it a gentler step (k-1) if phones turn out to have the frame time to spare
+    if (a->wide && k >= 3 && (vw * k / kw) * (vh * k / kw) <= APP_W * APP_H * 9 / 4) {
         // one step coarser scale shows ~1.5x more land; below 3x that would cost too many pixels
-        int kw = k * 2 / 3;
-        int ww = APP_W * k / kw, wh = APP_H * k / kw;
+        int ww = vw * k / kw, wh = vh * k / kw;
         if (a->rw == NULL || rect_dx(a->rw->Img->rect) != ww || rect_dy(a->rw->Img->rect) != wh) {
             game_Renderer_free(a->rw);
             a->rw = game_NewRenderer(ww, wh);
@@ -536,42 +575,49 @@ void app_draw(App *a, int sw, int sh) {
     image_clear(a->ui, (Color){0, 0, 0, 0});
     char buf[2048];
     const char *lines[16];
+    int left = UI_MARGIN + a->ui_inset[IN_LEFT], top = UI_MARGIN + a->ui_inset[IN_TOP];
+    int low = 8 + a->ui_inset[IN_BOTTOM];
     if (a->help && a->touch_seen) {
         const char *rows[T_ROWS];
         int acts[T_ROWS];
         int n = touch_rows(a, rows, acts);
-        card(a->ui, rows, n, UI_MARGIN, UI_MARGIN, TOUCH_ROW, 1);
-    } else if (a->help) {
-        app_card(a->ui, hint, 4, UI_MARGIN, false, 1);
+        Rect c = touch_card(a, rows, n);
+        card(a->ui, rows, n, c.min.x, c.min.y, TOUCH_ROW, 1);
+    }
+    if (a->help && !a->touch_seen) {
+        card(a->ui, hint, 4, left, top, 14, 1);
     } else if (a->hud) {
         int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
         if (a->version[0] && n < 16) {
             lines[n++] = a->version;
         }
-        app_card(a->ui, lines, n, UI_MARGIN, false, 1);
-    } else if (a->hint_t > 0) {
+        card(a->ui, lines, n, left, top, 14, 1);
+    } else if (a->hint_t > 0 && !a->help) {
         float alpha = fminf(1, (float)a->hint_t / 60);
         if (a->touch_seen) {
-            app_card(a->ui, touch_hint, 3, UI_MARGIN, false, alpha);
+            card(a->ui, touch_hint, 3, left, top, 14, alpha);
         } else {
-            app_card(a->ui, hint, 4, UI_MARGIN, false, alpha);
+            card(a->ui, hint, 4, left, top, 14, alpha);
         }
     }
     if (a->touch_seen) {
-        const char *q = "?";
-        card(a->ui, &q, 1, APP_W - UI_MARGIN - card_w(&q, 1), UI_MARGIN, BUTTON - 6, a->help ? 1.0f : 0.7f);
+        const char *q = "    "; // BUTTON wide, so the box drawn is the box that answers
+        Rect b = help_button(a);
+        card(a->ui, &q, 1, b.min.x, b.min.y, BUTTON - 6, a->help ? 1.0f : 0.7f);
+        text(a->ui, "?", b.min.x + (BUTTON - FONT_ADVANCE) / 2, b.min.y + (BUTTON - 14) / 2 + 1,
+             (Color){0xfa, 0xec, 0xcc, 0xff});
     }
     const char *note = game_Game_Note(a->g);
     const char *prompt = game_Game_Prompt(a->g);
     Rect at;
     const char *action = touch_action(a, &at);
     if (note[0]) {
-        app_card(a->ui, &note, 1, 8, true, 1);
+        app_card(a->ui, &note, 1, low, true, 1);
     } else if (action) {
         card(a->ui, &action, 1, at.min.x, at.min.y, BUTTON - 6, 1);
     } else if (prompt[0]) {
         // still says what E would do here, without shouting at someone just watching
-        app_card(a->ui, &prompt, 1, 8, true, a->g->Wandering ? 0.55f : 1.0f);
+        app_card(a->ui, &prompt, 1, low, true, a->g->Wandering ? 0.55f : 1.0f);
     }
     a->tex[TEX_UI] = a->ui;
     a->dirty[TEX_UI] = true;
@@ -595,7 +641,7 @@ void app_draw(App *a, int sw, int sh) {
             (AppDraw){TEX_PREV, a->prev_at.x, a->prev_at.y, a->prev_k, (float)a->fade / (float)FADE_FRAMES};
         a->fade--;
     }
-    a->ui_at = pt((sw - APP_W * bk) / 2, (sh - APP_H * bk) / 2);
+    a->ui_at = pt((sw - rect_dx(a->ui->rect) * bk) / 2, (sh - rect_dy(a->ui->rect) * bk) / 2);
     a->ui_k = bk;
     a->draws[a->ndraws++] = (AppDraw){TEX_UI, a->ui_at.x, a->ui_at.y, bk, 1};
     int cx, cy;
@@ -619,6 +665,14 @@ int app_draws(const App *a, const AppDraw **draws) {
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
 
 void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }
+
+void app_set_view(App *a, bool fill, int top, int right, int bottom, int left) {
+    a->fill = fill;
+    a->inset[IN_TOP] = top;
+    a->inset[IN_RIGHT] = right;
+    a->inset[IN_BOTTOM] = bottom;
+    a->inset[IN_LEFT] = left;
+}
 
 void app_set_fullscreen(App *a, bool supported, bool on) {
     a->fs_supported = supported;

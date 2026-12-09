@@ -67,6 +67,9 @@ const Image *app_texture(App *a, int tex, bool *dirty);
 int app_draws(const App *a, const AppDraw **draws);
 bool app_cursor_hidden(const App *a);
 bool app_take_fullscreen_toggle(App *a);
+// app_set_view says how the picture meets the screen. fill gives the view the screen's own shape (a phone, upright or
+// sideways) instead of 480x270 inside bars; the insets, in screen pixels, are edges that cards and buttons keep off.
+void app_set_view(App *a, bool fill, int top, int right, int bottom, int left);
 // app_fullscreen_at is whether screen pixel (x, y) is on the touch menu's full screen row; a page must start full
 // screen inside the tap's own event, so it asks this on the finger's lift.
 bool app_fullscreen_at(App *a, int x, int y);

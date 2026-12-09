@@ -58,6 +58,15 @@ EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devic
 EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
 EM_JS(int, fullscreen_supported, (void), { return (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 1 : 0; })
 EM_JS(int, fullscreen_on, (void), { return (document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0; })
+EM_JS(int, coarse_pointer, (void), { return matchMedia("(pointer: coarse)").matches ? 1 : 0; })
+EM_JS(int, safe_inset, (int side), {
+    // the notch and home bar, in device pixels: read from a probe the page pads with env(safe-area-inset-*)
+    var p = document.getElementById("safe");
+    if (!p) return 0;
+    var cs = getComputedStyle(p);
+    var v = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft][side];
+    return Math.round((parseFloat(v) || 0) * (window.devicePixelRatio || 1));
+})
 EM_JS(void, fit_canvas_css, (void), {
     var c = Module.canvas;
     c.style.width = window.innerWidth + 'px';
@@ -194,6 +203,10 @@ static void frame(void) {
     draws_counted++;
 
     int sw = GetRenderWidth(), sh = GetRenderHeight();
+#ifdef __EMSCRIPTEN__
+    // a phone or tablet gets the screen's own shape; a desktop keeps the 480x270 picture
+    app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
+#endif
     app_draw(app, sw, sh);
 #ifdef __EMSCRIPTEN__
     app_set_fullscreen(app, fullscreen_supported() != 0, fullscreen_on() != 0); // the page's own handlers toggle it
