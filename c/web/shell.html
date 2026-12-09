@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>prowalk</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="prowalk: a calm pixel-art walk through rolling hills, with a dog. WASD to walk, H for info.">
 <link rel="icon" href="data:,">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#2e2632}
@@ -13,7 +15,7 @@ canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
 </head>
 <body>
 <div id="status">loading…</div>
-<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<main><canvas id="canvas" tabindex="0" aria-label="prowalk game" oncontextmenu="event.preventDefault()"></canvas></main>
 <script>
 // ?seed=N&new&frames=N pass through as the native flags, so the web build smoke-tests the same way
 const q = new URLSearchParams(location.search);
@@ -40,6 +42,18 @@ addEventListener("pagehide", () => { if (Module._prowalk_save) Module._prowalk_s
 ["keydown", "pointerdown", "touchstart"].forEach(e => addEventListener(e, () => {
   for (const c of (window.__audioContexts || [])) if (c.state === "suspended") c.resume();
 }, { once: false, passive: true }));
+// full screen only starts inside the user's own event, so the page toggles it: on F, or a lift on the menu's row
+const fsToggle = () => {
+  const d = document.documentElement, on = document.fullscreenElement || document.webkitFullscreenElement;
+  const r = on ? (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+               : (d.requestFullscreen || d.webkitRequestFullscreen).call(d);
+  Promise.resolve(r).catch(err => console.warn("full screen refused", err));
+};
+addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat) fsToggle(); });
+addEventListener("touchend", e => {
+  const t = e.changedTouches[0], b = Module.canvas.getBoundingClientRect();
+  if (t && Module._prowalk_fullscreen_at && Module._prowalk_fullscreen_at(t.clientX - b.left, t.clientY - b.top)) fsToggle();
+}, { passive: true });
 const AC = window.AudioContext || window.webkitAudioContext;
 if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this); } };
 </script>

@@ -11,7 +11,11 @@ enum {
     followEdge =
         6, // px from the frame's edge where following stops, so leaving for the browser doesn't drag the walker
 };
-#define actReach 12.0 // px from a thing that counts as there, before doing its action
+#define actReach 12.0
+#define hurryNear 40.0 // px from a pointer goal within which the walker just walks
+#define hurryFar                                                                                                       \
+    160.0 // px from it at which the walker goes at shift's pace // px from a thing that counts as there, before doing
+          // its action
 
 // actionable reports what a click on a thing would do, as the bottom card words it.
 static const char *actionable(WorldThing t) {
@@ -184,6 +188,10 @@ static void towardGoal(Game *g, GameInput *in) {
     if (d > 0) {
         in->DX = (tx - p->X) / d;
         in->DY = (ty - p->Y) / d;
+        // a far goal is hurried to, a near one walked to, so the walker also slows as it arrives
+        if (in->HurryFar) {
+            in->Hurry = fmin(1, fmax(0, (d - hurryNear) / (hurryFar - hurryNear)));
+        }
     }
 }
 

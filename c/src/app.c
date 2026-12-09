@@ -41,7 +41,7 @@ static const char *const touch_hint[] = {
 };
 
 enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_CLOSE, T_ROWS };
-enum { TOUCH_ROW = 20, BUTTON = 24, UI_MARGIN = 6 }; // touch rows and the ? button are bigger than text, for thumbs
+enum { TOUCH_ROW = 28, BUTTON = 30, UI_MARGIN = 6 }; // touch rows and the ? button are bigger than text, for thumbs
 
 struct App {
     Game *g;
@@ -72,7 +72,9 @@ struct App {
     bool help;       // the controls card, held open by ? until ? again
     bool touch_seen; // a finger has been used: the touch card and the ? button replace the keyboard card
     bool first_touch;
-    bool finger;   // a finger is down right now; touch above means the pointer was last a finger
+    bool finger; // a finger is down right now; touch above means the pointer was last a finger
+    bool fs_supported, fs_on;
+    char row_text[T_ROWS][32];
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
     Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
@@ -134,17 +136,45 @@ static int cmp_double(const void *x, const void *y) {
     return (a > b) - (a < b);
 }
 
-// touch_rows are the touch card's lines, with the sound row saying what a tap would do.
-static int touch_rows(const App *a, const char *rows[T_ROWS]) {
-    rows[0] = "tap to go   hold to steer";
-    rows[T_WANDER] = a->g->Wandering ? "stop wandering" : "wander";
-    rows[T_TIME] = "time faster";
-    rows[T_WEATHER] = "weather";
-    rows[T_SOUND] = a->synth->Muted ? "sound on" : "sound off";
-    rows[T_INFO] = a->hud ? "hide info" : "info";
-    rows[T_FULL] = "full screen";
-    rows[T_CLOSE] = "close";
-    return T_ROWS;
+// touch_rows are the touch card's lines, each saying what it is now, and acts which of T_* a tap on each one does.
+static int touch_rows(App *a, const char *rows[T_ROWS], int acts[T_ROWS]) {
+    const char *on_off[2] = {"off", "on"};
+    int n = 0;
+    rows[n] = "tap to go   hold to steer";
+    acts[n++] = 0;
+    for (int t = T_WANDER; t < T_ROWS; t++) {
+        char *b = a->row_text[t];
+        size_t cap = sizeof a->row_text[t];
+        switch (t) {
+        case T_WANDER:
+            snprintf(b, cap, "%-13s%s", "wander", on_off[a->g->Wandering]);
+            break;
+        case T_TIME:
+            snprintf(b, cap, "%-13s%.0fx", "time", a->g->Sky->Speed);
+            break;
+        case T_WEATHER:
+            snprintf(b, cap, "%-13s%s", "weather", game_weathers[a->g->Sky->Target].Name);
+            break;
+        case T_SOUND:
+            snprintf(b, cap, "%-13s%s", "sound", on_off[!a->synth->Muted]);
+            break;
+        case T_INFO:
+            snprintf(b, cap, "%-13s%s", "info", on_off[a->hud]);
+            break;
+        case T_FULL:
+            if (!a->fs_supported) {
+                continue; // iPhones have no full screen for pages; a row that does nothing is worse than none
+            }
+            snprintf(b, cap, "%-13s%s", "full screen", on_off[a->fs_on]);
+            break;
+        default:
+            snprintf(b, cap, "close");
+            break;
+        }
+        rows[n] = b;
+        acts[n++] = t;
+    }
+    return n;
 }
 
 static int card_w(const char *const *lines, int n) {
@@ -153,6 +183,25 @@ static int card_w(const char *const *lines, int n) {
         w = imax(w, (int)strlen(lines[i]) * FONT_ADVANCE);
     }
     return w + 12;
+}
+
+// touch_act_at is the T_* of the open touch card's row under a card-layer pixel: 0 for its first line, -1 off it.
+static int touch_act_at(App *a, int ux, int uy) {
+    if (!a->help || !a->touch_seen) {
+        return -1;
+    }
+    const char *rows[T_ROWS];
+    int acts[T_ROWS];
+    int n = touch_rows(a, rows, acts);
+    int row = (uy - UI_MARGIN - 3) / TOUCH_ROW;
+    if (ux < UI_MARGIN || ux >= UI_MARGIN + card_w(rows, n) || uy < UI_MARGIN || row >= n) {
+        return -1;
+    }
+    return acts[row];
+}
+
+bool app_fullscreen_at(App *a, int x, int y) {
+    return a->ui_k > 0 && touch_act_at(a, (x - a->ui_at.x) / a->ui_k, (y - a->ui_at.y) / a->ui_k) == T_FULL;
 }
 
 // touch_ui acts on a finger landing on the ? button or a row of the open touch card; true means it did.
@@ -169,13 +218,11 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
     if (!a->help) {
         return false;
     }
-    const char *rows[T_ROWS];
-    int n = touch_rows(a, rows);
-    int row = (uy - UI_MARGIN - 3) / TOUCH_ROW;
-    if (ux < UI_MARGIN || ux >= UI_MARGIN + card_w(rows, n) || uy < UI_MARGIN || row >= n) {
+    int act = touch_act_at(a, ux, uy);
+    if (act < 0) {
         return false;
     }
-    switch (row) {
+    switch (act) {
     case T_WANDER:
         gi->ToggleWander = true;
         break;
@@ -206,6 +253,7 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
 
 // pointer reads the mouse, or the first touch, in frame pixels; outside the frame it is absent.
 static void pointer(App *a, const AppInput *in, GameInput *gi) {
+    gi->HurryFar = true; // before any early return: a tapped goal keeps hurrying after the finger lifts
     a->cursor_hidden = false;
     if (a->fit_k == 0) {
         return;
@@ -460,7 +508,8 @@ void app_draw(App *a, int sw, int sh) {
     const char *lines[16];
     if (a->help && a->touch_seen) {
         const char *rows[T_ROWS];
-        int n = touch_rows(a, rows);
+        int acts[T_ROWS];
+        int n = touch_rows(a, rows, acts);
         card(a->ui, rows, n, UI_MARGIN, UI_MARGIN, TOUCH_ROW, 1);
     } else if (a->help) {
         app_card(a->ui, hint, 4, UI_MARGIN, false, 1);
@@ -531,6 +580,11 @@ int app_draws(const App *a, const AppDraw **draws) {
 }
 
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
+
+void app_set_fullscreen(App *a, bool supported, bool on) {
+    a->fs_supported = supported;
+    a->fs_on = on;
+}
 
 bool app_take_fullscreen_toggle(App *a) {
     bool t = a->fullscreen_toggle;

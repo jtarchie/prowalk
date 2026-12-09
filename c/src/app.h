@@ -65,6 +65,11 @@ const Image *app_texture(App *a, int tex, bool *dirty);
 int app_draws(const App *a, const AppDraw **draws);
 bool app_cursor_hidden(const App *a);
 bool app_take_fullscreen_toggle(App *a);
+// app_fullscreen_at is whether screen pixel (x, y) is on the touch menu's full screen row; a page must start full
+// screen inside the tap's own event, so it asks this on the finger's lift.
+bool app_fullscreen_at(App *a, int x, int y);
+// app_set_fullscreen says whether full screen exists here (not on iPhones) and is on, for the touch menu.
+void app_set_fullscreen(App *a, bool supported, bool on);
 
 // app_card and app_compose are exposed for tests and screenshots.
 void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha);

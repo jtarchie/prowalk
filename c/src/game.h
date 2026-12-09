@@ -17,10 +17,12 @@ typedef struct {
     bool CycleTime;
     bool NextWeather;
     bool Sit;
-    bool Pointer; // the mouse or a touch is over the frame, and mouse play is on
-    int PX, PY;   // where, in frame pixels
-    bool Down;    // the button (or a finger) is down
-    bool Follow;  // a mouse, not a finger: the walker heads for it whenever it moves, no click needed
+    bool Pointer;  // the mouse or a touch is over the frame, and mouse play is on
+    int PX, PY;    // where, in frame pixels
+    bool Down;     // the button (or a finger) is down
+    bool Follow;   // a mouse, not a finger: the walker heads for it whenever it moves, no click needed
+    bool HurryFar; // pointer goals far away are hurried to, near ones walked to; the app's choice, not Go's
+    double Hurry;  // set by the game from HurryFar: 0 walks, 1 is shift's pace
 } GameInput;
 
 // ---------- player.go ----------
@@ -38,6 +40,7 @@ enum {
 typedef struct {
     double X, Y;
     double pace;
+    double hurry;  // this tick's Hurry; 0 walks, 1 is shift's pace
     double dist;   // distance walked, drives the walk cycle
     double Facing; // -1 left, +1 right
     bool Moving;

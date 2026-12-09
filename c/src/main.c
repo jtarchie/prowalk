@@ -56,6 +56,8 @@ static const int keymap[PK_COUNT] = {
 // clang-format off: these bodies are JavaScript, and the canvas tracks the page in device pixels so scaling stays crisp
 EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); })
 EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
+EM_JS(int, fullscreen_supported, (void), { return (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 1 : 0; })
+EM_JS(int, fullscreen_on, (void), { return (document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0; })
 EM_JS(void, fit_canvas_css, (void), {
     var c = Module.canvas;
     c.style.width = window.innerWidth + 'px';
@@ -193,9 +195,14 @@ static void frame(void) {
 
     int sw = GetRenderWidth(), sh = GetRenderHeight();
     app_draw(app, sw, sh);
+#ifdef __EMSCRIPTEN__
+    app_set_fullscreen(app, fullscreen_supported() != 0, fullscreen_on() != 0); // the page's own handlers toggle it
+#else
     if (app_take_fullscreen_toggle(app)) {
         ToggleBorderlessWindowed();
     }
+    app_set_fullscreen(app, true, IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE));
+#endif
     if (app_cursor_hidden(app)) {
         HideCursor();
     } else {
@@ -228,6 +235,10 @@ static void frame(void) {
 
 #ifdef __EMSCRIPTEN__
 // The page calls this when it is hidden or closed, since a tab can be killed without warning after that.
+EMSCRIPTEN_KEEPALIVE int prowalk_fullscreen_at(int x, int y);
+EMSCRIPTEN_KEEPALIVE int prowalk_fullscreen_at(int x, int y) {
+    return app && app_fullscreen_at(app, (int)(x * touch_scale()), (int)(y * touch_scale())) ? 1 : 0;
+}
 EMSCRIPTEN_KEEPALIVE void prowalk_save(void);
 EMSCRIPTEN_KEEPALIVE void prowalk_save(void) {
     if (app) {

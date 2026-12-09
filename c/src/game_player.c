@@ -110,6 +110,8 @@ void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run) {
     }
     if (run) {
         target *= 2;
+    } else {
+        target *= 1 + p->hurry;
     }
     // ease toward the target so pace changes feel like breathing, not gear shifts
     if (!gliding) {

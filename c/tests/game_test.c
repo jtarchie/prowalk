@@ -400,6 +400,30 @@ static void test_mouse_follow(void) {
     }
 }
 
+// test_far_goal_hurries: a goal far across the frame is approached faster than a plain walk the same way.
+static void test_far_goal_hurries(void) {
+    double went[2];
+    for (int mouse = 0; mouse < 2; mouse++) {
+        Game *g = game_New(7);
+        GameRenderer *r = game_NewRenderer(480, 270);
+        g->Wandering = false;
+        pinDraw(g, r);
+        double x0 = g->Player.X;
+        for (int i = 0; i < 90; i++) {
+            GameInput in = {.DX = 1};
+            if (mouse) {
+                in = (GameInput){.Pointer = true, .PX = 470 - (i & 1), .PY = 135, .Follow = true, .HurryFar = true};
+            }
+            game_Game_Update(g, in);
+            game_Game_Draw(g, r);
+        }
+        went[mouse] = g->Player.X - x0;
+        game_Renderer_free(r);
+        game_Game_free(g);
+    }
+    CHECK(went[1] > went[0] * 1.3, "far goal went %.1f px, walking went %.1f", went[1], went[0]);
+}
+
 static void test_long_walk_memory_bounded(void) {
     Game *g = game_New(7);
     GameRenderer *r = game_NewRenderer(480, 270);
@@ -1668,6 +1692,7 @@ int main(void) {
     RUN(test_bake_independent_of_order);
     RUN(test_single_threaded_chunks);
     RUN(test_mouse_follow);
+    RUN(test_far_goal_hurries);
     RUN(test_long_walk_memory_bounded);
     RUN(test_wander_never_stuck);
     RUN(test_walker_faces_travel_direction);

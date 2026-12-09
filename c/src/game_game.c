@@ -116,6 +116,7 @@ void game_Game_Update(Game *g, GameInput in) {
         game_Game_updateRest(g, in, manual);
         double dx = in.DX, dy = in.DY;
         bool run = in.Run;
+        g->Player.hurry = in.Hurry;
         if (g->Wandering && !manual) {
             game_Wander_Dir(&g->Wander, g->World, &g->Player, &dx, &dy);
             if (g->Wander.Stalled) {
