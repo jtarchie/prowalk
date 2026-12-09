@@ -84,9 +84,14 @@ RAYLIB_NATIVE ?= /opt/homebrew/opt/raylib
 NATIVE_LIBS   := $(RAYLIB_NATIVE)/lib/libraylib.a -framework Cocoa -framework IOKit -framework CoreVideo \
                  -framework OpenGL -framework QuartzCore -framework Metal -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
 APP_SRC       := src/main.c
+# The commit, with + when the tree has uncommitted changes; main.c rebuilds every time so it is never stale.
+VERSION       := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)$(shell git diff --quiet HEAD 2>/dev/null || echo +)
+VERSION_DEF   := -DPROWALK_VERSION='"$(VERSION)"'
+.PHONY: FORCE
+FORCE:
 
-$(BUILD)/prowalk: $(APP_SRC) $(BUILD)/libprowalk.a
-	$(CC) $(CFLAGS) -isystem $(RAYLIB_NATIVE)/include $(APP_SRC) $(BUILD)/libprowalk.a -o $@ $(NATIVE_LIBS) $(LDLIBS)
+$(BUILD)/prowalk: $(APP_SRC) $(BUILD)/libprowalk.a FORCE
+	$(CC) $(CFLAGS) $(VERSION_DEF) -isystem $(RAYLIB_NATIVE)/include $(APP_SRC) $(BUILD)/libprowalk.a -o $@ $(NATIVE_LIBS) $(LDLIBS)
 
 WEB      := build-web
 RL       := vendor/raylib/src
@@ -102,6 +107,10 @@ $(WEB)/raylib/%.o: $(RL)/%.c
 $(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
 	@mkdir -p $(@D)
 	emcc $(WEB_CF) -c $< -o $@
+
+$(WEB)/obj/main.o: src/main.c $(wildcard src/*.h) FORCE
+	@mkdir -p $(@D)
+	emcc $(WEB_CF) $(VERSION_DEF) -c $< -o $@
 
 $(WEB)/obj/stb_impl.o: vendor/stb/stb_impl.c
 	@mkdir -p $(@D)
@@ -148,3 +157,6 @@ compare: $(BUILD)/shot
 pack: web
 	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
 	python3 tools/packpage.py web/shell.html web/pack.js $(WEB)/prowalk.png $(WEB)/pack.html
+	mkdir -p $(WEB)/assets
+	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/assets/
+	cp web/prowalk-manifest.json $(WEB)/

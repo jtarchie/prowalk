@@ -1,0 +1,14 @@
+{
+  "name": "prowalk",
+  "short_name": "prowalk",
+  "description": "A calm pixel-art walk through rolling hills, with a dog.",
+  "start_url": "prowalk.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#2e2632",
+  "theme_color": "#2e2632",
+  "icons": [
+    { "src": "assets/prowalk-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/prowalk-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

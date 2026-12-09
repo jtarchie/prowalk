@@ -75,6 +75,8 @@ struct App {
     bool finger; // a finger is down right now; touch above means the pointer was last a finger
     bool fs_supported, fs_on;
     char row_text[T_ROWS][32];
+    char act_text[64];
+    char version[48];
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
     Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
@@ -204,6 +206,29 @@ bool app_fullscreen_at(App *a, int x, int y) {
     return a->ui_k > 0 && touch_act_at(a, (x - a->ui_at.x) / a->ui_k, (y - a->ui_at.y) / a->ui_k) == T_FULL;
 }
 
+// touch_action is the bottom card as a button, for fingers that have no E key: its label and place, or NULL when none.
+static const char *touch_action(App *a, Rect *at) {
+    if (!a->touch_seen || game_Game_Note(a->g)[0]) {
+        return NULL;
+    }
+    const char *p = game_Game_Prompt(a->g);
+    if (strncmp(p, "E  ", 3) == 0) {
+        p += 3;
+    } else if (strncmp(p, "click  ", 7) == 0) {
+        p += 7;
+    } else if (a->g->Player.Sitting) {
+        p = "stand up";
+    }
+    if (p[0] == 0) {
+        return NULL;
+    }
+    snprintf(a->act_text, sizeof a->act_text, "  %s  ", p);
+    const char *label = a->act_text;
+    int w = card_w(&label, 1), h = BUTTON;
+    at[0] = rect((APP_W - w) / 2, APP_H - h - 8, (APP_W - w) / 2 + w, APP_H - 8);
+    return label;
+}
+
 // touch_ui acts on a finger landing on the ? button or a row of the open touch card; true means it did.
 static bool touch_ui(App *a, int x, int y, GameInput *gi) {
     if (a->ui_k == 0) {
@@ -213,6 +238,11 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
     if (ux >= APP_W - UI_MARGIN - BUTTON && ux < APP_W - UI_MARGIN && uy >= UI_MARGIN && uy < UI_MARGIN + BUTTON) {
         a->help = !a->help;
         a->hint_t = 0;
+        return true;
+    }
+    Rect at;
+    if (touch_action(a, &at) && pt_in(pt(ux, uy), at)) {
+        gi->Sit = true;
         return true;
     }
     if (!a->help) {
@@ -515,6 +545,9 @@ void app_draw(App *a, int sw, int sh) {
         app_card(a->ui, hint, 4, UI_MARGIN, false, 1);
     } else if (a->hud) {
         int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
+        if (a->version[0] && n < 16) {
+            lines[n++] = a->version;
+        }
         app_card(a->ui, lines, n, UI_MARGIN, false, 1);
     } else if (a->hint_t > 0) {
         float alpha = fminf(1, (float)a->hint_t / 60);
@@ -530,8 +563,12 @@ void app_draw(App *a, int sw, int sh) {
     }
     const char *note = game_Game_Note(a->g);
     const char *prompt = game_Game_Prompt(a->g);
+    Rect at;
+    const char *action = touch_action(a, &at);
     if (note[0]) {
         app_card(a->ui, &note, 1, 8, true, 1);
+    } else if (action) {
+        card(a->ui, &action, 1, at.min.x, at.min.y, BUTTON - 6, 1);
     } else if (prompt[0]) {
         // still says what E would do here, without shouting at someone just watching
         app_card(a->ui, &prompt, 1, 8, true, a->g->Wandering ? 0.55f : 1.0f);
@@ -580,6 +617,8 @@ int app_draws(const App *a, const AppDraw **draws) {
 }
 
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
+
+void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }
 
 void app_set_fullscreen(App *a, bool supported, bool on) {
     a->fs_supported = supported;

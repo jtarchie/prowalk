@@ -53,6 +53,8 @@ typedef struct App App;
 
 App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const char *save_path, bool resumed);
 void app_free(App *a);
+// app_set_version names the build on the info card, so a stale cached page can be told from a fresh one.
+void app_set_version(App *a, const char *version);
 // app_update is one 60 Hz tick; false means quit (closing, or a smoke test is done).
 bool app_update(App *a, const AppInput *in);
 // app_draw composes a frame for a screen of sw x sh device pixels, filling the texture and draw lists below.

@@ -6,9 +6,15 @@
 <title>prowalk</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="prowalk: a calm pixel-art walk through rolling hills, with a dog. WASD to walk, H for info.">
-<link rel="icon" href="data:,">
+<link rel="icon" href="assets/prowalk-icon-192.png">
+<link rel="manifest" href="prowalk-manifest.json">
+<link rel="apple-touch-icon" href="assets/prowalk-icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#2e2632">
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#2e2632}
+html,body{margin:0;height:100%;overflow:hidden;background:#2e2632;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
 #status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#faeccc;font:14px monospace}
 </style>
@@ -54,6 +60,8 @@ addEventListener("touchend", e => {
   const t = e.changedTouches[0], b = Module.canvas.getBoundingClientRect();
   if (t && Module._prowalk_fullscreen_at && Module._prowalk_fullscreen_at(t.clientX - b.left, t.clientY - b.top)) fsToggle();
 }, { passive: true });
+// iPhones mute "ambient" web audio with the silent switch; this is a game people chose to hear
+if (navigator.audioSession) navigator.audioSession.type = "playback";
 const AC = window.AudioContext || window.webkitAudioContext;
 if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this); } };
 </script>
