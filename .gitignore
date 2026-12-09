@@ -9,3 +9,7 @@
 /c/.zig-cache/
 /c/build/
 /c/testdata/
+/c/vendor/raylib/
+/c/vendor/raylib-dl/
+/c/build-web/
+/c/build-asan/

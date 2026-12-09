@@ -1,0 +1,701 @@
+#include "game_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define waterCycle 8.0 // seconds per water animation loop
+
+GameRenderer *game_NewRenderer(int w, int h) {
+    GameRenderer *r = xcalloc(1, sizeof *r);
+    r->Img = image_new(rect(0, 0, w, h));
+    r->depth = xcalloc(1, sizeof *r->depth);
+    r->depth->W = w;
+    r->depth->Row = xcalloc((size_t)w * (size_t)h + 1, sizeof(int32_t));
+    return r;
+}
+
+void game_Renderer_free(GameRenderer *r) {
+    if (!r) {
+        return;
+    }
+    image_free(r->Img);
+    art_Depth_free(r->depth);
+    free(r);
+}
+
+// spriteKey is memcmp'd as a map key, so it is zeroed before filling and holds its frame inline.
+typedef struct {
+    uint64_t v;
+    WorldKind kind;
+    bool autumn;
+    bool snowy;
+    char frame[13];
+} spriteKey;
+
+typedef struct {
+    ArtSprite *s;
+    bool shared;
+} cached;
+
+gameSpriteCache *game_newSpriteCache(void) {
+    gameSpriteCache *c = xcalloc(1, sizeof *c);
+    map_init(&c->m, sizeof(spriteKey), sizeof(cached));
+    return c;
+}
+
+static void dropAll(gameSpriteCache *c, bool now) {
+    for (size_t i = 0; i < c->m.cap; i++) {
+        if (!map_used(&c->m, i)) {
+            continue;
+        }
+        cached *v = map_val(&c->m, i);
+        if (v->shared || v->s == NULL) {
+            continue;
+        }
+        if (now) {
+            art_Sprite_free(v->s);
+        } else {
+            vec_push(&c->dead[0], v->s);
+        }
+    }
+    map_clear(&c->m);
+}
+
+// age frees sprites dropped two frames ago; once a Draw, like the chunk graveyard.
+void game_spriteCache_age(gameSpriteCache *c) {
+    for (int i = 0; i < c->dead[1].len; i++) {
+        art_Sprite_free(c->dead[1].data[i]);
+    }
+    ArtSprite **data = c->dead[1].data;
+    int cap = c->dead[1].cap;
+    c->dead[1] = c->dead[0];
+    c->dead[0].data = data;
+    c->dead[0].len = 0;
+    c->dead[0].cap = cap;
+}
+
+void game_spriteCache_free(gameSpriteCache *c) {
+    if (!c) {
+        return;
+    }
+    dropAll(c, true);
+    game_spriteCache_age(c);
+    game_spriteCache_age(c);
+    vec_free(&c->dead[0]);
+    vec_free(&c->dead[1]);
+    map_free(&c->m);
+    free(c);
+}
+
+const ArtSprite *game_spriteCache_get(gameSpriteCache *c, WorldThing t, const char *frame) {
+    spriteKey k;
+    memset(&k, 0, sizeof k);
+    k.kind = t.Kind;
+    k.v = t.Var;
+    k.autumn = t.Autumn;
+    k.snowy = t.Snowy;
+    strncpy(k.frame, frame, sizeof k.frame - 1);
+    if (t.Kind >= world_Deer) {
+        k.v = 0; // creatures share art per frame
+    }
+    cached *v = map_get(&c->m, &k);
+    if (v) {
+        return v->s;
+    }
+    if (c->m.len > 6000) {
+        dropAll(c, false);
+    }
+    cached n = {world_Thing_Sprite(&t, frame), world_Thing_SpriteShared(&t)};
+    ((cached *)map_put(&c->m, &k, NULL))[0] = n;
+    return n.s;
+}
+
+// swayAmp is how much each kind bends: grasses whip, trunks barely move.
+static double swayAmp(WorldKind k) {
+    switch (k) {
+    case world_Broadleaf:
+    case world_Conifer:
+        return 1.6;
+    case world_Bush:
+        return 0.8;
+    case world_Tuft:
+    case world_Flowers:
+    case world_Reeds:
+        return 2.2;
+    default:
+        return 0;
+    }
+}
+
+static int viewOY(const Game *g, int h) { return (int)round(g->camY * art_Squash + (-g->camZ)) - h / 2; }
+
+// Warm bakes every chunk a w×h view around the camera needs, in parallel, so the first frame doesn't stall.
+void game_Game_Warm(Game *g, int w, int h) {
+    int ox = (int)round(g->camX) - w / 2;
+    int oy = viewOY(g, h);
+    int near = (int)((double)(oy + h + game_maxRise) / art_Squash) + 2;
+    game_Chunks_Warm(g->Chunks, game_floorDiv(ox - 40, game_CS), game_floorDiv(ox + w + 40, game_CS),
+                     game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
+                     game_floorDiv(near, game_CS));
+}
+
+// same compares things by kind and place, since flags like Snowy are added when a chunk bakes.
+bool game_same(WorldThing a, WorldThing b) { return a.Kind == b.Kind && a.WX == b.WX && a.WY == b.WY; }
+
+// blitRows draws only rows y0..y1 of the frame, so bands of the frame can be drawn at once on separate cores.
+static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int cut, int y0, int y1) {
+    const ArtSprite *s = e->s;
+    int sw = rect_dx(s->Img->rect), sh = rect_dy(s->Img->rect);
+    int W = rect_dx(dst->rect), H = rect_dy(dst->rect);
+    const uint8_t *src = s->Img->pix;
+    uint8_t *out = dst->pix;
+    double bend = e->sway * sin(e->phase);
+    // straight into the pixel slices: this loop is most of the frame
+    for (int sy = imax(0, y0 - e->y + s->AY); sy < imin(sh, y1 - e->y + s->AY); sy++) {
+        int y = e->y + sy - s->AY;
+        if (y < 0 || y >= H || y >= cut) {
+            continue;
+        }
+        int shear = 0;
+        if (bend != 0 && sy < s->AY) {
+            // shear: the top bends most, the base stays planted
+            double k = (double)(s->AY - sy) / (double)s->AY;
+            shear = (int)round(bend * k * k);
+        }
+        int srow = sy * s->Img->stride;
+        int drow = y * dst->stride;
+        const int32_t *rows = d->Row + (size_t)y * (size_t)W;
+        for (int sx = 0; sx < sw; sx++) {
+            int si = srow + sx * 4;
+            if (src[si + 3] == 0) {
+                continue;
+            }
+            int dx = sx - s->AX;
+            if (e->flip) {
+                dx = s->AX - sx;
+            }
+            int x = e->x + dx + shear;
+            if (x < 0 || x >= W || (int)rows[x] > e->row) {
+                continue;
+            }
+            memcpy(out + drow + x * 4, src + si, 4);
+        }
+    }
+}
+
+// mask is Go's map[image.Point]bool for one sprite's screen footprint.
+typedef struct {
+    int x0, y0, w, h;
+    uint8_t *bits;
+} mask;
+
+static bool maskHas(const mask *m, int x, int y) {
+    if (m == NULL || m->bits == NULL) {
+        return false;
+    }
+    x -= m->x0;
+    y -= m->y0;
+    return x >= 0 && y >= 0 && x < m->w && y < m->h && m->bits[y * m->w + x];
+}
+
+typedef struct {
+    Point p;
+    Color c;
+} hiddenPx;
+
+// silhouette shows the walker (or dog) through trees and hills that cover them: their own colours, faded into the cover
+// and ringed in plum, so facing and stride still read and they are never lost in a wood.
+static mask silhouette(Image *img, const gameDrawable *e, int below, const mask *skip) {
+    const ArtSprite *s = e->s;
+    int bw = rect_dx(s->Img->rect), bh = rect_dy(s->Img->rect);
+    int span = bw + abs(s->AX) + 1;
+    mask mine = {e->x - span, e->y - s->AY - 1, 2 * span + 1, bh + 2, NULL};
+    mine.bits = xcalloc((size_t)mine.w * (size_t)mine.h, 1);
+    hiddenPx *hidden = xmalloc(sizeof(hiddenPx) * (size_t)(bw * bh + 1));
+    int nh = 0;
+    for (int sy = 0; sy < bh; sy++) {
+        for (int sx = 0; sx < bw; sx++) {
+            Color c = image_at(s->Img, sx, sy);
+            if (c.a == 0) {
+                continue;
+            }
+            int dx = sx - s->AX;
+            if (e->flip) {
+                dx = s->AX - sx;
+            }
+            Point p = pt(e->x + dx, e->y + sy - s->AY);
+            mine.bits[(p.y - mine.y0) * mine.w + (p.x - mine.x0)] = 1;
+            if (p.y >= below) {
+                continue;
+            }
+            Color o = image_at(img, p.x, p.y);
+            if (pt_in(p, img->rect) && memcmp(&o, &c, sizeof c) != 0 && !maskHas(skip, p.x, p.y)) {
+                hidden[nh++] = (hiddenPx){p, c};
+            }
+        }
+    }
+    const Color ring = {0x3a, 0x26, 0x3e, 255};
+    // each hidden pixel only touches its own pixel and ring pixels outside the sprite, so Go's map order can't matter
+    for (int i = 0; i < nh; i++) {
+        Point p = hidden[i].p;
+        Color c = hidden[i].c;
+        Color o = image_at(img, p.x, p.y);
+        // lifted a touch toward cream, so a dark cloak still reads against dark leaves
+        c = (Color){game_lerp8(c.r, 0xfc, 0.25), game_lerp8(c.g, 0xec, 0.25), game_lerp8(c.b, 0xc8, 0.25), 255};
+        image_set(img, p.x, p.y,
+                  (Color){game_lerp8(o.r, c.r, 0.7), game_lerp8(o.g, c.g, 0.7), game_lerp8(o.b, c.b, 0.7), 255});
+        static const int n4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int k = 0; k < 4; k++) {
+            Point q = pt(p.x + n4[k][0], p.y + n4[k][1]);
+            if (!maskHas(&mine, q.x, q.y) && pt_in(q, img->rect)) {
+                Color oo = image_at(img, q.x, q.y);
+                image_set(img, q.x, q.y,
+                          (Color){game_lerp8(oo.r, ring.r, 0.7), game_lerp8(oo.g, ring.g, 0.7),
+                                  game_lerp8(oo.b, ring.b, 0.7), 255});
+            }
+        }
+    }
+    free(hidden);
+    return mine;
+}
+
+// ripple rings a waterline with the near half of a slow ring.
+static void ripple(Image *img, int cx, int cy, double r) {
+    const Color ring = {0xf2, 0xf6, 0xea, 255};
+    for (int ai = 0; (double)ai * 0.25 < 2 * M_PI; ai++) {
+        double a = (double)ai * 0.25;
+        int x = cx + (int)(cos(a) * r), y = cy + (int)(sin(a) * r * 0.4);
+        if (pt_in(pt(x, y), img->rect) && y >= cy) {
+            image_set(img, x, y, ring);
+        }
+    }
+}
+
+// drawDogSplash draws a V of foam behind a swimming dog's nose, or droplets flung off as it shakes on the shore.
+static void drawDogSplash(Game *g, Image *img, int ox, int oy) {
+    const GameDog *dg = g->dog;
+    if (dg == NULL || (!dg->Swimming && dg->shake == 0)) {
+        return;
+    }
+    const Color foam = {0xf2, 0xf6, 0xea, 255};
+    int x = (int)round(dg->X) - ox;
+    int y = (int)floor(dg->Y * art_Squash - world_World_Surface(g->World, dg->X, dg->Y)) - oy;
+    if (dg->shake > 0) {
+        for (int i = 0; i < 5; i++) {
+            double a = (double)(g->Tick * 7 + i * 73) * 0.37;
+            double r = 6 + (double)((g->Tick + i * 3) % 5);
+            image_set(img, x + (int)(cos(a) * r), y - 5 + (int)(sin(a) * r * 0.6), foam);
+        }
+        return;
+    }
+    int nose = 7, back = -1;
+    bool left;
+    game_Dog_Frame(dg, g->Tick, &g->Player, &left);
+    if (left) {
+        nose = -7;
+        back = 1;
+    }
+    for (int i = 1; i <= 6; i++) {
+        if ((i + g->Tick / 8) % 3 == 0) {
+            continue; // the wake breaks up as it spreads
+        }
+        int sx = x + nose + back * i * 2;
+        image_set(img, sx, y - 1 - i / 2, foam);
+        image_set(img, sx, y + i / 2, foam);
+    }
+}
+
+// drawFlock flies the birds 60 px above the land and drops their shadows straight down onto it.
+static void drawFlock(Game *g, Image *img, int ox, int oy) {
+    const GameFlock *f = g->flock;
+    if (f == NULL) {
+        return;
+    }
+    const ArtSprite *b = art_Creature("bird", (g->Tick / 8 % 2) ? "down" : "up");
+    double px = -f->VY / 1.6, py = f->VX / 1.6; // perpendicular: wings of the V
+    for (int i = 0; i < f->N; i++) {
+        double side = (double)(i % 2 * 2 - 1);
+        int rank2 = (i + 1) / 2; // birds pair off behind the leader
+        double rank = (double)rank2;
+        double wx = px * side * rank * 9 + -(f->VX / 1.6 * rank) * 10 + f->X;
+        double wy = py * side * rank * 9 + -(f->VY / 1.6 * rank) * 10 + f->Y;
+        double gy = wy * art_Squash - world_World_Surface(g->World, wx, wy);
+        int x = (int)wx - ox, sy = (int)gy - oy, y = (int)(gy - 60) - oy;
+        for (int yy = 0; yy < rect_dy(b->Img->rect); yy++) {
+            for (int xx = 0; xx < rect_dx(b->Img->rect); xx++) {
+                if (image_at(b->Img, xx, yy).a != 0) {
+                    art_Shade(img, x + xx - b->AX, sy + yy - b->AY, 0.3);
+                }
+            }
+        }
+        art_Blit(img, b, x, y, f->VX < 0);
+    }
+}
+
+typedef struct {
+    Game *g;
+    Image *img;
+    ArtDepth *d;
+    int ox, oy, near, cx0, cy0, ncy, W, bands;
+    double t;
+    gameChunk **cols;
+} terrainJob;
+
+static void terrainColumn(const terrainJob *j, int sx, gameChunk **col) {
+    Image *img = j->img;
+    int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    int wx = sx + j->ox;
+    int cx = game_floorDiv(wx, game_CS);
+    int lx = wx - cx * game_CS;
+    int top = H;
+    double dawn = j->g->dawn;
+    for (int wy = j->near; top > 0; wy--) {
+        double base = (double)wy * art_Squash + (-(double)j->oy);
+        if (base < 0) {
+            break; // farther rows project above the frame
+        }
+        if (base - game_maxRise >= (double)top) {
+            continue;
+        }
+        int cy = game_floorDiv(wy, game_CS);
+        if (cy - j->cy0 < 0 || cy - j->cy0 >= j->ncy) {
+            continue;
+        }
+        const gameChunk *ch = col[cy - j->cy0];
+        int i = (wy - cy * game_CS) * game_CS + lx;
+        int y = (int)floor(base - (double)ch->surf[i]);
+        if (y >= top) {
+            continue;
+        }
+        bool water = ch->depth[i] > 0;
+        Color c = ch->col[i];
+        if (water) {
+            c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+        } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
+            c = art_Frosted(c, 0.5);
+        }
+        int span = top - y;
+        for (int py = imax(y, 0); py < top; py++) {
+            Color cc = c;
+            if (water || py <= y + 1) {
+            } else if (span > 8) {
+                cc = art_BankColor(ch->kind[i], wx, py - y, span); // a tall face: exposed earth
+            } else if (span > 2) {
+                // a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched in
+                // stripes
+                cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
+            }
+            uint8_t *o = img->pix + py * img->stride + sx * 4; // straight into the pixels
+            o[0] = cc.r;
+            o[1] = cc.g;
+            o[2] = cc.b;
+            o[3] = 255;
+            j->d->Row[py * W + sx] = (int32_t)wy;
+        }
+        top = y;
+    }
+}
+
+static void terrainBand(void *ctx, int band) {
+    const terrainJob *j = ctx;
+    for (int sx = band * j->W / j->bands; sx < (band + 1) * j->W / j->bands; sx++) {
+        terrainColumn(j, sx, j->cols + (size_t)(game_floorDiv(sx + j->ox, game_CS) - j->cx0) * (size_t)j->ncy);
+    }
+}
+
+typedef struct {
+    Game *g;
+    Image *img;
+    const ArtDepth *d;
+    int H;
+} spriteJob;
+
+static void spriteBand(void *ctx, int y0, int y1) {
+    const spriteJob *j = ctx;
+    const Game *g = j->g;
+    for (int i = 0; i < g->ds.len; i++) {
+        const gameDrawable *e = &g->ds.data[i];
+        if (e->shadow) {
+            art_CastShadowRows(j->img, j->d, e->s, e->x, e->y, e->row, y0, y1);
+        }
+    }
+    for (int i = 0; i < g->ds.len; i++) {
+        const gameDrawable *e = &g->ds.data[i];
+        int cut = j->H;
+        if (e->walker && g->Player.Wading) {
+            cut = e->y - 4; // knee-deep: legs hidden below the waterline
+        } else if (e->wade > 0) {
+            cut = e->y - imin(e->wade, 4);
+        }
+        blitRows(j->img, j->d, e, cut, y0, y1);
+    }
+}
+
+typedef struct {
+    gameDrawable e;
+    int i;
+} tagged;
+
+static int byRowTagged(const void *a, const void *b) {
+    const tagged *x = a, *y = b;
+    if (x->e.row != y->e.row) {
+        return x->e.row < y->e.row ? -1 : 1;
+    }
+    return (x->i > y->i) - (x->i < y->i);
+}
+
+// stableSort is sort.SliceStable by row: insertion order breaks ties, as it does in Go.
+static void stableSort(gameDrawable *ds, int n) {
+    tagged *t = xmalloc(sizeof(tagged) * (size_t)(n ? n : 1));
+    for (int i = 0; i < n; i++) {
+        t[i] = (tagged){ds[i], i};
+    }
+    qsort(t, (size_t)n, sizeof(tagged), byRowTagged);
+    for (int i = 0; i < n; i++) {
+        ds[i] = t[i].e;
+    }
+    free(t);
+}
+
+static int ground(Game *g, double wx, double wy, int oy) {
+    return (int)floor(wy * art_Squash - world_World_Surface(g->World, wx, wy)) - oy;
+}
+
+// Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
+void game_Game_Draw(Game *g, GameRenderer *r) {
+    Image *img = r->Img;
+    ArtDepth *d = r->depth;
+    int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    int ox = (int)round(g->camX) - W / 2;
+    int oy = viewOY(g, H);
+    double t = fmod((double)g->Tick / 60 / waterCycle, 1);
+    int near = (int)((double)(oy + H + game_maxRise) / art_Squash) + 2;
+
+    game_Chunks_ageDead(g->Chunks);
+    game_spriteCache_age(g->sprites);
+    g->dawn = game_Game_dawnFrost(g);
+    game_Chunks_Collect(g->Chunks);
+    if (g->Tick == 0) {
+        game_Game_Warm(g, W,
+                       H); // the very first frame: bake it all at once across cores rather than one chunk at a time
+    }
+    int cx0 = game_floorDiv(ox, game_CS), cx1 = game_floorDiv(ox + W - 1, game_CS);
+    int cy0 = game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
+        cy1 = game_floorDiv(near, game_CS);
+    // a ring around the view bakes in the background before the walker gets there; it reaches as far as the zoomed-out
+    // view, so widening never has to bake on this thread
+    int mx = 2 + (W / 2 + game_CS - 1) / game_CS, my = 2 + (H * 2 / 3 + game_CS - 1) / game_CS;
+    for (int cy = cy0 - my; cy <= cy1 + my; cy++) {
+        for (int cx = cx0 - mx; cx <= cx1 + mx; cx++) {
+            game_Chunks_Prefetch(g->Chunks, cx, cy);
+        }
+    }
+    int ncx = cx1 - cx0 + 1, ncy = cy1 - cy0 + 1;
+    vec_clear(&g->cols);
+    vec_reserve(&g->cols, ncx * ncy);
+    for (int cx = cx0; cx <= cx1; cx++) {
+        for (int cy = cy0; cy <= cy1; cy++) {
+            g->cols.data[(cx - cx0) * ncy + (cy - cy0)] = game_Chunks_get(g->Chunks, cx, cy);
+        }
+    }
+    // columns only read baked chunks, so they can be drawn in parallel; several bands per core so fast cores take the
+    // slack of slow ones
+    terrainJob tj = {g, img, d, ox, oy, near, cx0, cy0, ncy, W, 4 * num_cpu(), t, g->cols.data};
+    parallel_for(tj.bands, terrainBand, &tj);
+    game_Game_drawPrints(g, img, d, ox, oy);
+    game_Game_drawPuddles(g, img, d, ox, oy);
+
+    double wind = game_Sky_Wind(g->Sky);
+    double night;
+    game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
+    bool lit = night > 0.1;
+    vec_clear(&g->lights);
+    vec_push(&g->lights,
+             ((gameLight){0, 0, game_lanternR, 1, game_plain})); // the walker's own lantern, placed once the walker is
+    vec_clear(&g->ds);                                           // reused frame to frame: a few thousand sprites
+    for (int cy = game_floorDiv((int)((double)(oy - 60) / art_Squash), game_CS); cy <= game_floorDiv(near, game_CS);
+         cy++) {
+        for (int cx = game_floorDiv(ox - 40, game_CS); cx <= game_floorDiv(ox + W + 40, game_CS); cx++) {
+            gameChunk *cch = game_Chunks_get(g->Chunks, cx, cy);
+            for (int ti = 0; ti < cch->things.len; ti++) {
+                WorldThing th = cch->things.data[ti];
+                if (th.Kind == world_Waterfall) {
+                    game_Game_drawFalls(g, img, d, th, ox,
+                                        oy); // drawn onto the terrain, before any sprite can stand in front
+                    continue;
+                }
+                if (game_isAnimal(th.Kind) || (g->dog != NULL && game_same(th, g->dog->home)) ||
+                    (g->boat != NULL && game_same(th, g->boat->home))) {
+                    continue; // drawn from live actors, or out walking with us
+                }
+                int i;
+                const gameChunk *ch = game_Chunks_at(g->Chunks, th.WX, th.WY, &i);
+                gameDrawable e = {.s = cch->sprites[ti],
+                                  .x = th.WX - ox,
+                                  .y = (int)floor((double)th.WY * art_Squash + (-(double)ch->surf[i])) - oy,
+                                  .row = th.WY,
+                                  .flip = th.Flip,
+                                  .shadow = th.Shadow};
+                if (lit) {
+                    e.s = game_Game_light(g, th, &e);
+                }
+                if (game_actionable(th)) {
+                    e.thing = th;
+                    e.acts = true;
+                }
+                double a = swayAmp(th.Kind);
+                if (a > 0) {
+                    // gusts roll across the land as travelling waves, so grass ripples rather than pulsing in unison
+                    double gust = 0.8 * art_Noise(g->World->Seed + 57, ((-g->Sky->WindX) * 4 + (double)th.WX) / 140,
+                                                  (double)th.WY / 140) +
+                                  0.6;
+                    e.sway = a * wind * gust;
+                    e.phase = (double)th.WX * 0.045 + ((double)g->Tick * 0.05);
+                }
+                vec_push(&g->ds, e);
+            }
+        }
+    }
+    for (size_t i = 0; i < g->actors.cap; i++) {
+        if (!map_used(&g->actors, i)) {
+            continue;
+        }
+        const GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
+        WorldThing th = a->T;
+        gameDrawable e = {.s = game_spriteCache_get(g->sprites, th, game_Actor_Frame(a)),
+                          .x = (int)round(a->X) - ox,
+                          .y = ground(g, a->X, a->Y, oy),
+                          .row = (int)floor(a->Y),
+                          .flip = a->FacingLeft,
+                          .shadow = th.Shadow};
+        vec_push(&g->ds, e);
+    }
+    GamePlayer *p = &g->Player;
+    bool hasDog = false;
+    gameDrawable dogE = {0};
+    if (g->dog != NULL) {
+        const GameDog *dg = g->dog;
+        bool left;
+        const char *f = game_Dog_Frame(dg, g->Tick, p, &left);
+        gameDrawable e = {.s = art_Creature("dog", f),
+                          .x = (int)round(dg->X) - ox,
+                          .y = ground(g, dg->X, dg->Y, oy),
+                          .row = (int)floor(dg->Y),
+                          .flip = left,
+                          .shadow = !dg->Swimming};
+        double dep = world_World_Depth(g->World, dg->X, dg->Y);
+        if (dep > 0 && !dg->Swimming) {
+            e.wade = 2 + (int)dep; // paddling through the shallows: legs under the water
+            e.shadow = false;
+        }
+        vec_push(&g->ds, e);
+        dogE = e;
+        hasDog = true;
+    }
+    int lift = p->Lift;
+    if (g->boat != NULL) {
+        const GameBoat *b = g->boat;
+        int oar = 0;
+        if (p->Rowing && p->Moving) {
+            oar = ((int)(b->strokes * 2) % 2) ? 1 : -1;
+        }
+        int bob = (int)round(sin(b->X * 0.1 + ((double)g->Tick * 0.05)) * 0.7);
+        WorldThing bt = b->home;
+        bt.WX = (int)b->X; // beached where we left it
+        bt.WY = (int)b->Y;
+        if (g->rowboats[oar + 1] == NULL) {
+            g->rowboats[oar + 1] = art_Rowboat(oar);
+        }
+        gameDrawable e = {.s = g->rowboats[oar + 1],
+                          .x = (int)round(b->X) - ox,
+                          .y = ground(g, b->X, b->Y, oy) + bob,
+                          .row = (int)floor(b->Y),
+                          .flip = b->FacingLeft,
+                          .thing = bt,
+                          .acts = !p->Rowing};
+        vec_push(&g->ds, e);
+        if (p->Rowing) {
+            lift = 1 - bob; // drawn before the boat so the near gunwale hides the legs; rides the same swell
+        }
+    }
+    gameDrawable wk = {.s = art_Creature("walker", game_Player_Frame(p)),
+                       .x = (int)round(p->X) - ox,
+                       .y = ground(g, p->X, p->Y, oy) - lift,
+                       .row = (int)floor(p->Y) - game_boolInt(p->Rowing),
+                       .flip = game_Player_Flip(p),
+                       .shadow = !p->Wading && !p->Rowing,
+                       .walker = true};
+    if (p->Climbing) {
+        // on the rungs: drawn in front of the bank it climbs, rising up the ladder's height on screen
+        wk.y = ground(g, g->ladder.X, g->ladder.Foot, oy) - (int)(g->climbK * (double)(g->ladder.H - 6));
+        wk.row = (int)g->ladder.Foot + 1;
+        wk.shadow = false;
+    }
+    wk.x += (int)round(p->SlideX);
+    wk.y += (int)round(p->SlideY * art_Squash);
+    vec_push(&g->ds, wk);
+    stableSort(g->ds.data, g->ds.len);
+    size_t nrows = (size_t)W * (size_t)H;
+    if (g->view.w * g->view.h != W * H || g->view.rows == NULL) {
+        free(g->view.rows);
+        g->view.rows = xmalloc(sizeof(int32_t) * (nrows ? nrows : 1));
+    }
+    memcpy(g->view.rows, d->Row, sizeof(int32_t) * nrows);
+    g->view.w = W;
+    g->view.h = H;
+    g->view.ox = ox;
+    g->view.oy = oy;
+    vec_clear(&g->view.hits);
+    for (int i = 0; i < g->ds.len; i++) {
+        const gameDrawable *e = &g->ds.data[i];
+        if (e->acts || e->walker) {
+            vec_push(&g->view.hits, ((gameHit){*e, e->thing, e->walker}));
+        }
+    }
+
+    // sprites are most of a frame's cost: draw horizontal bands at once, each casting its shadows and then its sprites
+    // in depth order (one pass, so the cores wake once); the ripples follow
+    spriteJob sj = {g, img, d, H};
+    game_inRows(H, spriteBand, &sj);
+    for (int i = 0; i < g->ds.len; i++) {
+        const gameDrawable *e = &g->ds.data[i];
+        if (e->walker && g->Player.Wading) {
+            ripple(img, e->x, e->y - 4, 5 + (double)(g->Tick / 8 % 4));
+        } else if (e->wade > 0) {
+            ripple(img, e->x, e->y - imin(e->wade, 4), 4 + (double)(g->Tick / 8 % 3));
+        }
+    }
+    mask walker = {0};
+    if (g->Player.Rowing) { // the hull hides the legs on purpose
+    } else if (g->Player.Wading) {
+        walker = silhouette(img, &wk, wk.y - 4, NULL); // above the waterline only
+    } else {
+        walker = silhouette(img, &wk, img->rect.max.y, NULL);
+    }
+    if (hasDog && !g->dog->Swimming) {
+        int below = img->rect.max.y;
+        if (dogE.wade > 0) {
+            below = dogE.y - imin(dogE.wade, 4);
+        }
+        mask m = silhouette(img, &dogE, below, &walker); // never ghosted over the walker standing in front of it
+        free(m.bits);
+    }
+    free(walker.bits);
+    drawDogSplash(g, img, ox, oy);
+    drawFlock(g, img, ox, oy);
+    game_Game_clouds(g, img, d, ox);
+    double sn = game_Game_snowing(g);
+    if (sn > 0.01) {
+        game_Game_snowfall(g, img, sn);
+    } else {
+        game_Game_rain(g, img);
+    }
+    g->lights.data[0].x = wk.x;
+    g->lights.data[0].y = wk.y - 8;
+    game_Game_grade(g, img, g->lights.data, g->lights.len);
+    if (lit) {
+        game_Game_windows(img, g->lights.data + 1, g->lights.len - 1);
+    }
+    game_Game_fireflies(g, img, ox, oy);
+    game_Game_drawPointer(g, img, ox, oy);
+}

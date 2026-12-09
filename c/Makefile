@@ -8,7 +8,7 @@ WARN    := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wdouble-promo
            -Wmissing-prototypes -Wvla -Wimplicit-fallthrough -Wcast-qual -Wundef -Wnull-dereference \
            -Wno-gnu-zero-variadic-macro-arguments
 # fp-contract=fast lets clang fuse multiply-adds where the hardware has them; parity with Go is by tolerance, not bits
-CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -D_DEFAULT_SOURCE
+CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -isystem vendor/stb -D_DEFAULT_SOURCE
 LDLIBS  += -lm -lpthread
 
 # PKGS="art world" limits the build to core plus those packages, in its own build dir, so parallel ports don't collide.
@@ -26,7 +26,13 @@ endif
 
 all: $(BUILD)/prowalk
 
-$(BUILD)/libprowalk.a: $(SRC:%.c=$(BUILD)/%.o)
+# Vendored code builds without our warning set and stays out of format and lint: it isn't ours to restyle.
+VENDOR_OBJ := $(BUILD)/vendor/stb_impl.o
+$(VENDOR_OBJ): vendor/stb/stb_impl.c vendor/stb/stb_image_write.h
+	@mkdir -p $(@D)
+	$(CC) -std=c17 $(OPT) -c $< -o $@
+
+$(BUILD)/libprowalk.a: $(SRC:%.c=$(BUILD)/%.o) $(VENDOR_OBJ)
 	@mkdir -p $(@D)
 	rm -f $@ && ar rcs $@ $^
 
@@ -59,12 +65,12 @@ fmt-check:
 tidy:
 	$(LLVM)/clang-tidy --quiet $(SRC) $(wildcard tools/*.c) -- $(CFLAGS)
 ifndef PKGS
-	$(LLVM)/clang-tidy --quiet src/main.c -- $(CFLAGS) -Ivendor/raylib/src
+	$(LLVM)/clang-tidy --quiet src/main.c -- $(CFLAGS) -isystem vendor/raylib/src
 endif
 
 cppcheck:
 	cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --inline-suppr \
-	  --suppress=missingIncludeSystem -Isrc $(SRC)
+	  --suppress=missingIncludeSystem -U__EMSCRIPTEN__ -Isrc $(SRC)
 
 lint: fmt-check tidy cppcheck
 
@@ -79,13 +85,13 @@ NATIVE_LIBS   := $(RAYLIB_NATIVE)/lib/libraylib.a -framework Cocoa -framework IO
 APP_SRC       := src/main.c
 
 $(BUILD)/prowalk: $(APP_SRC) $(BUILD)/libprowalk.a
-	$(CC) $(CFLAGS) -I$(RAYLIB_NATIVE)/include $(APP_SRC) $(BUILD)/libprowalk.a -o $@ $(NATIVE_LIBS) $(LDLIBS)
+	$(CC) $(CFLAGS) -isystem $(RAYLIB_NATIVE)/include $(APP_SRC) $(BUILD)/libprowalk.a -o $@ $(NATIVE_LIBS) $(LDLIBS)
 
 WEB      := build-web
 RL       := vendor/raylib/src
 RL_OBJS  := $(patsubst %,$(WEB)/raylib/%.o,rcore rshapes rtextures rtext raudio)
 WEB_OPT  ?= -O3
-WEB_CF   := -std=c17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -I$(RL) -D_DEFAULT_SOURCE -msimd128
+WEB_CF   := -std=c17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128
 
 $(WEB)/raylib/%.o: $(RL)/%.c
 	@mkdir -p $(@D)
@@ -95,7 +101,11 @@ $(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
 	@mkdir -p $(@D)
 	emcc $(WEB_CF) -c $< -o $@
 
-WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(filter-out src/platform_raylib.c,$(wildcard src/*.c)))
+$(WEB)/obj/stb_impl.o: vendor/stb/stb_impl.c
+	@mkdir -p $(@D)
+	emcc -std=c17 $(WEB_OPT) -c $< -o $@
+
+WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(wildcard src/*.c)) $(WEB)/obj/stb_impl.o
 
 $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
 	emcc $(WEB_OPT) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
@@ -113,3 +123,14 @@ $(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
 # The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
 check: fmt-check tidy cppcheck test asan
+
+# raylib's source is fetched at a pinned version and checked against its hash rather than committed (14 MB).
+RAYLIB_VERSION := 6.2
+RAYLIB_SHA256  := df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
+$(RL)/raylib.h:
+	@mkdir -p vendor/raylib-dl
+	curl -sSfL -o vendor/raylib-dl/raylib.tar.gz https://github.com/raysan5/raylib/archive/refs/tags/$(RAYLIB_VERSION).tar.gz
+	echo "$(RAYLIB_SHA256)  vendor/raylib-dl/raylib.tar.gz" | shasum -a 256 -c -
+	tar xzf vendor/raylib-dl/raylib.tar.gz -C vendor/raylib-dl raylib-$(RAYLIB_VERSION)/src raylib-$(RAYLIB_VERSION)/LICENSE
+	rm -rf vendor/raylib && mv vendor/raylib-dl/raylib-$(RAYLIB_VERSION) vendor/raylib && rm -rf vendor/raylib-dl
+$(RL_OBJS): $(RL)/raylib.h

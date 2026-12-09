@@ -1,0 +1,146 @@
+// Unexported pieces of package game shared between its files.
+#ifndef PROWALK_GAME_INTERNAL_H
+#define PROWALK_GAME_INTERNAL_H
+
+#include "game.h"
+
+#include <math.h>
+
+static inline double game_copysign1(double x) { return copysign(1, x); }
+
+// gameKey is Go's [2]int map key.
+typedef struct {
+    int x, y;
+} gameKey;
+
+int game_floorDiv(int a, int b);
+static inline int game_boolInt(bool b) { return b ? 1 : 0; }
+static inline uint8_t game_lerp8(uint8_t a, uint8_t b, double k) {
+    return f2u8(((double)b - (double)a) * k + (double)a);
+}
+static inline Color game_lerpC(Color a, Color b, double k) {
+    return (Color){game_lerp8(a.r, b.r, k), game_lerp8(a.g, b.g, k), game_lerp8(a.b, b.b, k), 255};
+}
+uint8_t game_clampByte(double v);
+double game_angDiff(double a, double b);
+
+// ---------- player.go ----------
+
+#define game_stepDeep (world_WadeDepth - 0.3) // the deepest water a step goes into; wander plans to the same limit
+void game_Player_face(GamePlayer *p, double ux, double uy);
+void game_Player_settle(GamePlayer *p, double x, double y);
+void game_Player_easeSlide(GamePlayer *p);
+
+typedef struct {
+    GameView v;
+    double side;
+} gameSectorView;
+extern const gameSectorView game_sectorViews[8];
+
+// ---------- chunks.go ----------
+
+gameChunk *game_Chunks_get(GameChunks *c, int cx, int cy);
+gameChunk *game_Chunks_peek(const GameChunks *c, int cx, int cy);
+gameChunk *game_Chunks_at(GameChunks *c, int wx, int wy, int *i);
+gameChunk *game_bake(World *w, int cx, int cy);
+void game_Chunks_ageDead(GameChunks *c);
+void game_chunk_free(gameChunk *ch);
+
+// ---------- render.go ----------
+
+#define game_maxRise 100 // tallest ground in screen px; bounds how far below the frame terrain can rise into view
+const ArtSprite *game_spriteCache_get(gameSpriteCache *c, WorldThing t, const char *frame);
+gameSpriteCache *game_newSpriteCache(void);
+void game_spriteCache_free(gameSpriteCache *c);
+void game_spriteCache_age(gameSpriteCache *c);
+bool game_same(WorldThing a, WorldThing b);
+void game_inRows(int n, void (*f)(void *ctx, int y0, int y1), void *ctx);
+
+// ---------- the game's own methods, file by file ----------
+
+void game_Game_say(Game *g, const char *s);
+bool game_Game_animalComing(Game *g);
+bool game_isAnimal(WorldKind k);
+void game_Game_updateActors(Game *g);
+void game_Game_updateFlock(Game *g);
+
+bool game_Game_reachableBoat(Game *g, WorldThing *t);
+bool game_Game_board(Game *g);
+void game_Game_row(Game *g, double dx, double dy);
+bool game_Game_updateBoat(Game *g, GameInput in);
+void game_dockShore(WorldThing t, double *x, double *y, double *ux, double *uy);
+bool game_Game_wanderToDock(Game *g, double *dx, double *dy);
+#define game_boatReach 40
+#define game_boatAgain (4 * 60 * 60) // the idle walker waits this long before taking another boat
+#define game_shoreDepth 0.4          // shallower than this and the boat grounds
+
+void game_Game_detour(Game *g, double *dx, double *dy);
+void game_Game_startHug(Game *g, double ang);
+// planDetour returns the path's length, or -1 when the water is too wide; *path is the caller's to free.
+int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path);
+
+bool game_Game_homeDog(Game *g, WorldThing *t);
+bool game_Game_invite(Game *g);
+void game_Game_adopt(Game *g, WorldThing t);
+void game_Game_updateDog(Game *g);
+void game_Dog_free(GameDog *d);
+const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool *left);
+#define game_dogStay (15 * 60 * 60) // how long a dog walks with you before heading home
+#define game_dogBye 90              // ticks it stops, looks back and wags before it goes
+
+double game_Game_nearFalls(Game *g, double *dx, bool *ok);
+void game_Game_drawFalls(Game *g, Image *img, const ArtDepth *d, WorldThing th, int ox, int oy);
+
+bool game_Game_tryLadder(Game *g, double dx, double dy);
+void game_Game_climb(Game *g, double dy);
+bool game_Game_wanderToLadder(Game *g, double *dx, double *dy);
+#define game_ladderReach 6.0 // how close to a ladder's foot or top the walker must be to step on
+#define game_ladderAgain (10 * 60)
+
+const ArtSprite *game_Game_light(Game *g, WorldThing th, const gameDrawable *e);
+void game_Game_windows(Image *img, const gameLight *ls, int n);
+double game_Game_nearFire(Game *g);
+#define game_lanternR 80 // wide enough to light the path a few steps ahead
+#define game_towerWin 42 // a tower's lit window, px above its foot
+
+void game_Game_usePointer(Game *g, GameInput *in);
+const char *game_Game_pointerPrompt(Game *g);
+bool game_actionable(WorldThing t);
+void game_Game_drawPointer(Game *g, Image *img, int ox, int oy);
+bool game_Game_pick(Game *g, int x, int y, double *wx, double *wy);
+#define game_cursorRest (3 * 60) // a still cursor fades after this long
+#define game_arrive 3.0          // px from a spot that counts as there
+
+void game_Game_updateWet(Game *g);
+bool game_Game_inPuddle(Game *g, double x, double y);
+void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int oy);
+#define game_fillTicks (60 * 60)    // a minute of rain fills the puddles
+#define game_dryTicks (3 * 60 * 60) // and they dry over about three minutes after
+
+bool game_Game_nearestSeat(Game *g, double r, WorldThing *t);
+bool game_Game_nearest(Game *g, double r, bool (*ok)(const WorldThing *t), WorldThing *out);
+void game_Game_sit(Game *g);
+void game_Game_stand(Game *g);
+void game_Game_updateRest(Game *g, GameInput in, bool manual);
+void game_Game_footstep(Game *g, double before);
+void game_Game_updateView(Game *g);
+#define game_wanderRest (30 * 60) // how long the idle walker sits when it finds a seat
+
+bool game_Game_stranded(Game *g);
+
+double game_Game_dawnFrost(Game *g);
+
+void game_Game_stamp(Game *g, double x, double y, uint8_t w);
+void game_Game_prunePrints(Game *g, int room);
+void game_Game_walkerPrints(Game *g, double before);
+void game_Game_drawPrints(Game *g, Image *img, const ArtDepth *d, int ox, int oy);
+double game_Game_snowing(Game *g);
+void game_Game_snowfall(Game *g, Image *img, double amount);
+#define game_printLife (3 * 60 * 60) // a print fills back in over about three minutes
+
+void game_Game_clouds(Game *g, Image *img, const ArtDepth *d, int ox);
+void game_Game_rain(Game *g, Image *img);
+void game_Game_grade(Game *g, Image *img, const gameLight *lights, int n);
+void game_Game_fireflies(Game *g, Image *img, int ox, int oy);
+
+#endif

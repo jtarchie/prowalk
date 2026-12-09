@@ -1,0 +1,412 @@
+// The chunk cache: baked terrain pixels and things, filled by background bakers so walking never stalls a frame.
+#include "game_internal.h"
+
+#include <sched.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    GameChunks *c;
+    World *w;
+} baker;
+
+static void bakeLoop(void *ctx) {
+    baker *b = ctx;
+    for (;;) {
+        gameBakeReq r;
+        chan_recv(b->c->req, &r);
+        if (r.quit) {
+            break;
+        }
+        gameBaked out = {{r.k[0], r.k[1]}, game_bake(b->w, r.k[0], r.k[1])};
+        chan_send(b->c->done, &out);
+    }
+    world_World_free(b->w);
+    Chan *exited = b->c->exited;
+    free(b);
+    int one = 1;
+    chan_send(exited, &one);
+}
+
+// NewChunks starts background bakers; each owns a private World, which is safe because the world is a pure function of
+// the seed.
+GameChunks *game_NewChunks(World *w) { return game_NewChunksThreaded(w, threads_available()); }
+
+GameChunks *game_NewChunksThreaded(World *w, bool threaded) {
+    art_init();
+    GameChunks *c = xcalloc(1, sizeof *c);
+    c->w = w;
+    c->threaded = threaded;
+    map_init(&c->m, sizeof(gameKey), sizeof(gameChunk *));
+    map_init(&c->pending, sizeof(gameKey), sizeof(bool));
+    if (threaded) {
+        c->req = chan_new(sizeof(gameBakeReq), 64);
+        c->done = chan_new(sizeof(gameBaked), 64);
+        c->exited = chan_new(sizeof(int), game_bakers);
+        for (int i = 0; i < game_bakers; i++) {
+            baker *b = xmalloc(sizeof *b);
+            b->c = c;
+            b->w = world_New(w->Seed);
+            go_spawn(bakeLoop, b);
+        }
+    }
+    return c;
+}
+
+void game_chunk_free(gameChunk *ch) {
+    if (!ch) {
+        return;
+    }
+    for (int i = 0; i < ch->things.len; i++) {
+        if (ch->sprites[i] && !world_Thing_SpriteShared(&ch->things.data[i])) {
+            art_Sprite_free(ch->sprites[i]);
+        }
+    }
+    free(ch->sprites);
+    vec_free(&ch->things);
+    free(ch);
+}
+
+static void drainDone(GameChunks *c) {
+    gameBaked b;
+    while (chan_try_recv(c->done, &b)) {
+        game_chunk_free(b.ch);
+    }
+}
+
+// free stops the bakers first: each may be mid-bake or blocked handing a chunk back, so keep draining while asking.
+void game_Chunks_free(GameChunks *c) {
+    if (!c) {
+        return;
+    }
+    if (c->threaded) {
+        gameBakeReq quit = {{0, 0}, true};
+        for (int i = 0; i < game_bakers; i++) {
+            while (!chan_try_send(c->req, &quit)) {
+                drainDone(c);
+                sched_yield();
+            }
+        }
+        int n = 0, one;
+        while (n < game_bakers) {
+            if (chan_try_recv(c->exited, &one)) {
+                n++;
+            } else {
+                drainDone(c);
+                sched_yield();
+            }
+        }
+        drainDone(c);
+        // ponytail: core has no chan_free or mutex_free, so the three empty channels stay allocated
+    }
+    for (size_t i = 0; i < c->m.cap; i++) {
+        if (map_used(&c->m, i)) {
+            game_chunk_free(((gameChunk **)map_val(&c->m, i))[0]);
+        }
+    }
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < c->dead[k].len; i++) {
+            game_chunk_free(c->dead[k].data[i]);
+        }
+        vec_free(&c->dead[k]);
+    }
+    map_free(&c->m);
+    map_free(&c->pending);
+    vec_free(&c->queue);
+    free(c);
+}
+
+static gameChunk *lookup(const GameChunks *c, int cx, int cy) {
+    gameKey k = {cx, cy};
+    gameChunk **v = map_get(&c->m, &k);
+    return v ? v[0] : NULL;
+}
+
+static void put(GameChunks *c, int cx, int cy, gameChunk *ch) {
+    gameKey k = {cx, cy};
+    ((gameChunk **)map_put(&c->m, &k, NULL))[0] = ch;
+}
+
+// Prefetch asks a background baker for a chunk; if the queue is full it simply tries again next frame.
+void game_Chunks_Prefetch(GameChunks *c, int cx, int cy) {
+    gameKey k = {cx, cy};
+    gameChunk *ch = lookup(c, cx, cy);
+    if (ch != NULL) {
+        ch->used = c->frame; // the ring counts as in use, or eviction would throw it away and re-bake it forever
+        return;
+    }
+    if (map_get(&c->pending, &k)) {
+        return;
+    }
+    gameBakeReq r = {{cx, cy}, false};
+    if (c->threaded ? chan_try_send(c->req, &r) : c->queue.len < 64) {
+        if (!c->threaded) {
+            vec_push(&c->queue, r);
+        }
+        ((bool *)map_put(&c->pending, &k, NULL))[0] = true;
+    }
+}
+
+// Collect adopts finished background bakes without blocking; with no threads it bakes the oldest two requests itself.
+void game_Chunks_Collect(GameChunks *c) {
+    if (!c->threaded) {
+        int baked = 0, i = 0;
+        for (; i < c->queue.len && baked < 2; i++) {
+            gameBakeReq r = c->queue.data[i];
+            gameKey k = {r.k[0], r.k[1]};
+            map_del(&c->pending, &k);
+            if (lookup(c, r.k[0], r.k[1]) == NULL) {
+                gameChunk *ch = game_bake(c->w, r.k[0], r.k[1]);
+                ch->used = c->frame;
+                put(c, r.k[0], r.k[1], ch);
+                baked++;
+            }
+        }
+        memmove(c->queue.data, c->queue.data + i, sizeof(gameBakeReq) * (size_t)(c->queue.len - i));
+        c->queue.len -= i;
+        return;
+    }
+    gameBaked b;
+    while (chan_try_recv(c->done, &b)) {
+        gameKey k = {b.k[0], b.k[1]};
+        map_del(&c->pending, &k);
+        if (lookup(c, b.k[0], b.k[1]) == NULL) {
+            b.ch->used = c->frame;
+            put(c, b.k[0], b.k[1], b.ch);
+        } else {
+            game_chunk_free(b.ch);
+        }
+    }
+}
+
+gameChunk *game_Chunks_get(GameChunks *c, int cx, int cy) {
+    gameChunk *ch = lookup(c, cx, cy);
+    if (ch == NULL) {
+        ch = game_bake(c->w, cx, cy);
+        put(c, cx, cy, ch);
+        c->SyncBakes++;
+    }
+    ch->used = c->frame;
+    return ch;
+}
+
+// peek returns a chunk only if it is already baked, so background systems never force extra baking.
+gameChunk *game_Chunks_peek(const GameChunks *c, int cx, int cy) { return lookup(c, cx, cy); }
+
+// Evict drops chunks unseen for a while so an endless walk keeps memory flat.
+void game_Chunks_Evict(GameChunks *c) {
+    c->frame++;
+    if (c->m.len < 640) { // the prefetch ring alone is ~400 chunks; at ~60 KB each this stays near 40 MB
+        return;
+    }
+    VEC(gameKey) gone = {0};
+    for (size_t i = 0; i < c->m.cap; i++) {
+        if (map_used(&c->m, i) && c->frame - ((gameChunk **)map_val(&c->m, i))[0]->used > 90) {
+            vec_push(&gone, ((const gameKey *)map_key(&c->m, i))[0]);
+        }
+    }
+    for (int i = 0; i < gone.len; i++) {
+        vec_push(&c->dead[0], lookup(c, gone.data[i].x, gone.data[i].y));
+        map_del(&c->m, &gone.data[i]);
+    }
+    vec_free(&gone);
+}
+
+// ageDead frees chunks evicted two frames ago; called once a Draw, so last frame's hits never point into freed sprites.
+void game_Chunks_ageDead(GameChunks *c) {
+    for (int i = 0; i < c->dead[1].len; i++) {
+        game_chunk_free(c->dead[1].data[i]);
+    }
+    vec_clear(&c->dead[1]);
+    gameChunk **data = c->dead[1].data;
+    int cap = c->dead[1].cap;
+    c->dead[1] = c->dead[0];
+    c->dead[0].data = data;
+    c->dead[0].len = 0;
+    c->dead[0].cap = cap;
+}
+
+int game_Chunks_Len(const GameChunks *c) { return (int)c->m.len; }
+
+// bake reads only the pure world function (with a margin for slopes), so a chunk never depends on its neighbours or on
+// visit order.
+gameChunk *game_bake(World *w, int cx, int cy) {
+    enum { m = 2, side = game_CS + 2 * m, CS = game_CS };
+    int x0 = cx * CS, y0 = cy * CS;
+    // the scratch is ~400 KB: on the heap, since baker and pool threads have small stacks
+    double *gh = xmalloc(sizeof(double) * side * side);
+    ArtSample *smp = xmalloc(sizeof(ArtSample) * CS * CS);
+    WorldTheme *thm = xmalloc(sizeof(WorldTheme) * CS * CS);
+    for (int y = 0; y < side; y++) {
+        for (int x = 0; x < side; x++) {
+            WorldTheme th;
+            ArtSample s = world_World_At(w, x0 + x - m, y0 + y - m, &th);
+            gh[y * side + x] = s.H;
+            if (x >= m && y >= m && x < CS + m && y < CS + m) {
+                smp[(y - m) * CS + (x - m)] = s;
+                thm[(y - m) * CS + (x - m)] = th;
+            }
+        }
+    }
+    WorldSegs segs =
+        world_World_Segments(w, (double)(x0 - 8), (double)(y0 - 8), (double)(x0 + CS + 8), (double)(y0 + CS + 8));
+    gameChunk *ch = xcalloc(1, sizeof *ch);
+    for (int y = 0; y < CS; y++) {
+        for (int x = 0; x < CS; x++) {
+            int i = y * CS + x;
+            ArtSample s = smp[i];
+            ch->surf[i] = (float)fmax(s.H, s.WaterH);
+            ch->depth[i] = (float)(s.WaterH - s.H);
+            ch->kind[i] = s.Kind;
+            if (s.WaterH > s.H) {
+                ch->wn[i] = (float)art_WaterNoise(x0 + x, y0 + y);
+            }
+            if (s.WaterH <= s.H) {
+                if (s.Kind == art_KGrass || s.Kind == art_KMeadow) {
+                    ch->rime[i] = f2u8(255 * fmax(0, fmin(1, (thm[i].Cold - 0.1) / 0.35)));
+                }
+                int gi = (y + m) * side + x + m;
+                double dx = gh[gi + 2] - gh[gi - 2], dy = gh[gi + 2 * side] - gh[gi - 2 * side];
+                ch->col[i] = art_LandColor(s, x0 + x, y0 + y, dx, dy);
+                if (segs.len > 0) {
+                    double fx = (double)(x0 + x), fy = (double)(y0 + y);
+                    double d = world_SegDist(segs.data, segs.len, fx, fy), pw = world_World_PathWidth(w, fx, fy);
+                    if (d < pw && s.Kind == art_KSnow) {
+                        // trampled snow, not bare earth
+                        ch->col[i] = art_Ramp_Pick(&art_Snow, d / pw * 0.15 + 0.42, x0 + x, y0 + y, 0.2);
+                    } else if (d < pw) {
+                        ch->col[i] = art_PathColor(thm[i].Gold, thm[i].Wood, x0 + x, y0 + y, dx, dy, d / pw);
+                    } else if (d < pw + 1.3) {
+                        ch->col[i] = art_Darken(ch->col[i], 0.25); // trodden fringe where grass meets the trail
+                    }
+                }
+            }
+        }
+    }
+    vec_free(&segs);
+    free(gh);
+    free(smp);
+    free(thm);
+#define INSIDE(t) ((t).WX >= x0 && (t).WX < x0 + CS && (t).WY >= y0 && (t).WY < y0 + CS)
+    for (int ly = game_floorDiv(y0, world_LmH) - 1; ly <= game_floorDiv(y0 + CS, world_LmH) + 1; ly++) {
+        for (int lx = game_floorDiv(x0, world_LmW) - 1; lx <= game_floorDiv(x0 + CS, world_LmW) + 1; lx++) {
+            WorldLandmark l = world_World_Landmark(w, lx, ly);
+            WorldThings ts = world_Landmark_Things(&l);
+            for (int i = 0; i < ts.len; i++) {
+                if (INSIDE(ts.data[i])) {
+                    vec_push(&ch->things, ts.data[i]);
+                }
+            }
+            vec_free(&ts);
+        }
+    }
+    for (int dy = game_floorDiv(y0, world_DockH) - 1; dy <= game_floorDiv(y0 + CS, world_DockH) + 1; dy++) {
+        for (int dx = game_floorDiv(x0, world_DockW) - 1; dx <= game_floorDiv(x0 + CS, world_DockW) + 1; dx++) {
+            WorldThing dk, bt;
+            if (world_World_Dock(w, dx, dy, &dk, &bt)) {
+                double x, y, ux, uy;
+                game_dockShore(dk, &x, &y, &ux, &uy);
+                // a lantern on the bank beside the dock, so a boat is easy to find after dark
+                WorldThing lt = {.Kind = world_Lantern,
+                                 .Var = dk.Var,
+                                 .WX = (int)(-uy * 8 + -ux * 3 + x),
+                                 .WY = (int)(ux * 8 + -uy * 3 + y)};
+                const WorldThing three[3] = {dk, bt, lt};
+                for (int i = 0; i < 3; i++) {
+                    if (INSIDE(three[i])) {
+                        vec_push(&ch->things, three[i]);
+                    }
+                }
+            }
+        }
+    }
+    for (int ly = game_floorDiv(y0, world_LadH) - 1; ly <= game_floorDiv(y0 + CS, world_LadH) + 1; ly++) {
+        for (int lx = game_floorDiv(x0, world_LadW) - 1; lx <= game_floorDiv(x0 + CS, world_LadW) + 1; lx++) {
+            WorldLadder ld;
+            if (world_World_Ladder(w, lx, ly, &ld)) {
+                WorldThing t = world_Ladder_Thing(&ld);
+                if (INSIDE(t)) {
+                    vec_push(&ch->things, t);
+                }
+            }
+        }
+    }
+    for (int cy2 = game_floorDiv(y0, world_CellH) - 1; cy2 <= game_floorDiv(y0 + CS, world_CellH) + 1; cy2++) {
+        for (int cx2 = game_floorDiv(x0, world_CellW) - 1; cx2 <= game_floorDiv(x0 + CS, world_CellW) + 1; cx2++) {
+            WorldThing t = world_World_Cell(w, cx2, cy2);
+            if (t.Kind != world_None && INSIDE(t)) {
+                vec_push(&ch->things, t);
+            }
+        }
+    }
+#undef INSIDE
+    for (int i = 0; i < ch->things.len; i++) {
+        WorldThing *t = &ch->things.data[i];
+        if (t->Kind != world_Dock && t->Kind != world_Boat && world_World_Sample(w, t->WX, t->WY).Kind == art_KSnow) {
+            t->Snowy = true; // landmarks in the snow get capped too
+        }
+    }
+    ch->sprites = xcalloc((size_t)(ch->things.len ? ch->things.len : 1), sizeof(ArtSprite *));
+    for (int i = 0; i < ch->things.len; i++) {
+        if (!game_isAnimal(ch->things.data[i].Kind)) {
+            ch->sprites[i] = world_Thing_Sprite(&ch->things.data[i],
+                                                ""); // growing a tree costs ~2 ms, so do it here, off the main thread
+        }
+    }
+    return ch;
+}
+
+// at returns the baked pixel for world coordinates.
+gameChunk *game_Chunks_at(GameChunks *c, int wx, int wy, int *i) {
+    int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+    i[0] = (wy - cy * game_CS) * game_CS + (wx - cx * game_CS);
+    return game_Chunks_get(c, cx, cy);
+}
+
+typedef struct {
+    uint64_t seed;
+    const gameKey *keys;
+    gameChunk **out;
+    int nkeys, n;
+} warmJob;
+
+static void warmWorker(void *ctx, int i) {
+    const warmJob *j = ctx;
+    World *w = world_New(j->seed);
+    for (int k = i; k < j->nkeys; k += j->n) {
+        j->out[k] = game_bake(w, j->keys[k].x, j->keys[k].y);
+    }
+    world_World_free(w);
+}
+
+// Warm bakes every missing chunk in the given ranges at once, across all cores, each baker with its own world.
+void game_Chunks_Warm(GameChunks *c, int cx0, int cx1, int cy0, int cy1) {
+    VEC(gameKey) keys = {0};
+    for (int cy = cy0; cy <= cy1; cy++) {
+        for (int cx = cx0; cx <= cx1; cx++) {
+            if (lookup(c, cx, cy) == NULL) {
+                vec_push(&keys, ((gameKey){cx, cy}));
+            }
+        }
+    }
+    if (keys.len == 0) {
+        return;
+    }
+    gameChunk **out = xcalloc((size_t)keys.len, sizeof(gameChunk *));
+    warmJob j = {c->w->Seed, keys.data, out, keys.len, imax(1, num_cpu())};
+    parallel_for(j.n, warmWorker, &j);
+    for (int k = 0; k < keys.len; k++) {
+        out[k]->used = c->frame;
+        put(c, keys.data[k].x, keys.data[k].y, out[k]);
+    }
+    free(out);
+    vec_free(&keys);
+}
+
+int game_floorDiv(int a, int b) {
+    int q = a / b;
+    if (a % b != 0 && (a < 0) != (b < 0)) {
+        q--;
+    }
+    return q;
+}

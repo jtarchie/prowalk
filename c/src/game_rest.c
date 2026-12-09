@@ -1,0 +1,224 @@
+#include "game_internal.h"
+
+#include <stdio.h>
+
+enum {
+    restBoost = 8,             // time runs this much faster while sitting
+    wanderAgain = 5 * 60 * 60, // and how long before it will sit again, so it walks on
+};
+
+static bool isSeat(const WorldThing *t) { return world_Thing_Seat(t); }
+
+// nearestSeat finds a bench or stone within r of the walker among baked chunks.
+bool game_Game_nearestSeat(Game *g, double r, WorldThing *t) { return game_Game_nearest(g, r, isSeat, t); }
+
+// nearest finds the closest baked thing within r of the walker that matches ok.
+bool game_Game_nearest(Game *g, double r, bool (*ok)(const WorldThing *t), WorldThing *out) {
+    const GamePlayer *p = &g->Player;
+    WorldThing best = {0};
+    double bd = r;
+    for (int cy = game_floorDiv((int)(p->Y - r), game_CS); cy <= game_floorDiv((int)(p->Y + r), game_CS); cy++) {
+        for (int cx = game_floorDiv((int)(p->X - r), game_CS); cx <= game_floorDiv((int)(p->X + r), game_CS); cx++) {
+            const gameChunk *ch = game_Chunks_peek(g->Chunks, cx, cy);
+            if (ch == NULL) {
+                continue;
+            }
+            for (int i = 0; i < ch->things.len; i++) {
+                const WorldThing *t = &ch->things.data[i];
+                double d = hypot((double)t->WX - p->X, (double)t->WY - p->Y);
+                if (ok(t) && d < bd) {
+                    best = *t;
+                    bd = d;
+                }
+            }
+        }
+    }
+    if (out) {
+        out[0] = best;
+    }
+    return bd < r;
+}
+
+// sit settles onto a nearby seat, or the grass where the walker stands.
+void game_Game_sit(Game *g) {
+    GamePlayer *p = &g->Player;
+    p->Sitting = true;
+    p->Lift = 0;
+    p->Moving = false;
+    p->View = game_Side;
+    WorldThing t;
+    if (game_Game_nearestSeat(g, 24, &t)) {
+        double x = (double)t.WX, y = (double)t.WY + 1; // one row nearer so the walker sorts in front of the seat
+        switch (t.Kind) {
+        case world_Bench:
+            p->Lift = 4;
+            break;
+        case world_HollowLog:
+            p->Lift = 4;
+            x = x - 4; // astride the trunk, clear of the hollow end
+            if (t.Flip) {
+                x += 8;
+            }
+            break;
+        default:
+            y += 4; // lean against stones rather than perch on them
+        }
+        game_Player_settle(p, x, y);
+    }
+}
+
+void game_Game_stand(Game *g) {
+    g->Player.Sitting = false;
+    g->Player.Lift = 0;
+    g->rest = 0;
+    g->chose = false;
+}
+
+// updateRest handles sitting: the E key, the idle walker pausing at seats, and time hurrying while at rest.
+void game_Game_updateRest(Game *g, GameInput in, bool manual) {
+    GamePlayer *p = &g->Player;
+    if (g->restCool > 0) {
+        g->restCool--;
+    }
+    if (in.Sit && !p->Sitting && game_Game_invite(g)) {
+        return; // E beside a dozing dog invites it along instead of sitting
+    }
+    if ((in.Sit && p->Sitting) || (manual && p->Sitting)) {
+        game_Game_stand(g);
+    } else if (in.Sit && p->Wading) {
+        // nowhere to sit in the water
+    } else if (in.Sit) {
+        game_Game_sit(g);
+        g->Wandering = false;
+        g->chose = true;
+    } else if (g->Wandering && !p->Sitting && g->restCool == 0) {
+        if (game_Game_nearestSeat(g, 16, NULL)) {
+            game_Game_sit(g);
+            g->rest = game_wanderRest;
+        }
+    } else if (g->rest == 1) {
+        g->rest = 0;
+        game_Game_stand(g);
+        g->restCool = wanderAgain;
+    } else if (g->rest > 1) {
+        g->rest--;
+    }
+    double boost = 1.0;
+    if (p->Sitting && g->chose) {
+        boost = restBoost; // only a rest the player chose hurries time; the idle walker's pauses keep the day steady
+    }
+    if (p->Sitting) {
+        g->still++; // sitting calms animals faster than standing
+    }
+    g->Sky->Boost = (boost - g->Sky->Boost) * 0.01 + g->Sky->Boost;
+}
+
+// footstep reports the ground under a foot each time a foot lands (every other walk frame), for the sound engine.
+void game_Game_footstep(Game *g, double before) {
+    const GamePlayer *p = &g->Player;
+    if (!p->Moving || floor(p->dist / 18) == floor(before / 18)) {
+        return;
+    }
+    SoundGround gr = sound_Grass;
+    ArtSample s = world_World_AtF(g->World, p->X, p->Y, NULL);
+    bool puddle = !p->Wading && game_Game_inPuddle(g, p->X, p->Y);
+    if (p->Wading || puddle) {
+        gr = sound_Splash;
+        if (puddle) {
+            vec_push(&g->splashes, ((gameSplash){p->X, p->Y, g->Tick}));
+        }
+    } else if (s.Kind == art_KIce ||
+               world_World_PathDist(g->World, p->X, p->Y) < world_World_PathWidth(g->World, p->X, p->Y) + 1) {
+        gr = sound_Path;
+    } else if (s.Kind == art_KSand) {
+        gr = sound_Sand;
+    } else if (s.Kind == art_KSnow) {
+        gr = sound_Crunch;
+    }
+    vec_push(&g->Steps, gr);
+}
+
+// Audio is the world as the sound engine hears it.
+SoundParams game_Game_Audio(Game *g) {
+    double night;
+    game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
+    if (g->Tick % 10 == 0) {
+        // how much of a small ring around the walker is water
+        int n = 0;
+        double side = 0.0;
+        for (int ai = 0; (double)ai * (M_PI / 6) < 2 * M_PI; ai++) {
+            double a = (double)ai * (M_PI / 6);
+            static const double rs[2] = {20, 50};
+            for (int i = 0; i < 2; i++) {
+                if (world_World_Depth(g->World, cos(a) * rs[i] + g->Player.X, sin(a) * rs[i] + g->Player.Y) > 0) {
+                    n++;
+                    side += cos(a);
+                }
+            }
+        }
+        g->water = (double)n / 24;
+        g->waterPan = side / fmax(1, (double)n);
+        g->falls = 0;
+        g->fallsPan = 0;
+        g->fire = 0;
+        if (night > 0.1) {
+            g->fire = game_Game_nearFire(g);
+        }
+        double dx;
+        bool ok;
+        double d = game_Game_nearFalls(g, &dx, &ok);
+        if (ok) {
+            g->falls = pow(1 - d / 300, 2);
+            g->fallsPan = fmax(-1, fmin(1, dx / 150));
+        }
+    }
+    double sn = game_Game_snowing(g);
+    return (SoundParams){.Wind = fmin(1, game_Sky_Wind(g->Sky) / 2),
+                         .Rain = g->Sky->Now.Rain - sn,
+                         .Night = night,
+                         .Water = g->water,
+                         .Snow = sn,
+                         .WaterPan = g->waterPan,
+                         .Falls = g->falls,
+                         .FallsPan = g->fallsPan,
+                         .Fire = g->fire};
+}
+
+// prominence is how far the walker stands above the land around them; high means a view worth widening for.
+static double prominence(Game *g) {
+    const GamePlayer *p = &g->Player;
+    double here = world_World_Surface(g->World, p->X, p->Y), sum = 0.0;
+    for (int i = 0; i < 8; i++) {
+        double a = (double)i * M_PI / 4;
+        sum += world_World_Surface(g->World, cos(a) * 140 + p->X, sin(a) * 110 + p->Y);
+    }
+    return here - sum / 8;
+}
+
+// updateView widens the view on hilltops and while resting; a zoom is a big change on screen, so it needs a smoothed
+// reading, a wish that lasts a few seconds, and a long hold after each switch, or rolling hills make it pump.
+void game_Game_updateView(Game *g) {
+    g->viewHold++;
+    if (g->Tick % 15 != 0) {
+        return;
+    }
+    g->prom = (prominence(g) - g->prom) * 0.1 + g->prom;
+    bool want = g->Wide;
+    if ((g->Player.Sitting && g->chose) || g->Player.Rowing || g->prom > 12) {
+        want = true; // a hilltop, out on the water, or a rest you chose (the idle walker's pauses don't zoom)
+    } else if (g->prom < 4) {
+        want = false;
+    }
+    if (want == g->Wide) {
+        g->viewWant = 0;
+        return;
+    }
+    // sitting down zooms promptly; hills must persuade for 6 s and wait 30 s after the last switch, so it rarely pumps
+    bool sat = g->Player.Sitting && g->chose;
+    g->viewWant += 15;
+    if ((sat && g->viewHold >= 300) || (g->viewWant >= 360 && g->viewHold >= 1800)) {
+        g->Wide = want;
+        g->viewWant = 0;
+        g->viewHold = 0;
+    }
+}

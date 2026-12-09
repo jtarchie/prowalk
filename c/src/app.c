@@ -1,0 +1,407 @@
+#include "app.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "font7x13.h"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
+#include "stb_image_write.h"
+
+enum { FADE_FRAMES = 45, HINT_FRAMES = 12 * 60, MAX_WORK = 1 << 16 };
+
+const Color app_letterbox = {0x2e, 0x26, 0x32, 0xff};
+
+static const char *const hint[] = {
+    "WASD walk   shift hurry   space wander",
+    "E sit, row, invite   click go   hold steer",
+    "T time  N weather  M sound  H info  F full",
+};
+
+struct App {
+    Game *g;
+    GameRenderer *r, *rw; // rw is the wide view, made at whatever size the window needs
+    int frames, max_frames;
+    bool hud;
+    double *work; // per-frame update+draw seconds, for the smoke-test report
+    int nwork;
+    double upd;
+    SoundSynth *synth;
+    Image *prev; // the last game frame at the old zoom, kept for the dissolve
+    Point prev_at;
+    int prev_k;
+    bool wide;
+    int fade;
+    char shot[1024];
+    char save_path[1024];
+    Point fit, fit_size; // where the frame sits in the window, and its scale, from the last draw
+    int fit_k;
+    bool touch;
+    int base_k;
+    Image *ui; // the cards, drawn at the normal view's scale
+    Image *cursor;
+    Image *last; // the game image shown last frame, for the dissolve
+    int hint_t;
+    Point last_cursor;
+    bool cursor_hidden, fullscreen_toggle;
+    const Image *tex[TEX_COUNT];
+    bool dirty[TEX_COUNT];
+    AppDraw draws[TEX_COUNT];
+    int ndraws;
+};
+
+App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const char *save_path, bool resumed) {
+    App *a = xcalloc(1, sizeof *a);
+    a->g = g;
+    a->r = game_NewRenderer(APP_W, APP_H);
+    a->max_frames = max_frames;
+    a->synth = synth;
+    snprintf(a->shot, sizeof a->shot, "%s", shot ? shot : "");
+    snprintf(a->save_path, sizeof a->save_path, "%s", save_path ? save_path : "");
+    a->hint_t = resumed ? 5 * 60 : HINT_FRAMES; // a fresh walk; a resumed one gets a short reminder
+    a->ui = image_new(rect(0, 0, APP_W, APP_H));
+    a->cursor = game_CursorImage();
+    if (max_frames > 0) {
+        a->work = xcalloc((size_t)max_frames + 1, sizeof(double));
+    }
+    a->tex[TEX_CURSOR] = a->cursor;
+    a->dirty[TEX_CURSOR] = true;
+    return a;
+}
+
+void app_free(App *a) {
+    if (!a) {
+        return;
+    }
+    game_Renderer_free(a->r);
+    game_Renderer_free(a->rw);
+    image_free(a->prev);
+    image_free(a->ui);
+    image_free(a->cursor);
+    free(a->work);
+    free(a);
+}
+
+// A failed save is reported but never stops the game.
+void app_save(App *a) {
+    if (a->save_path[0] == 0) {
+        return;
+    }
+    if (!game_WriteSave(a->save_path, game_Game_Snapshot(a->g))) {
+        fprintf(stderr, "could not save the walk to %s\n", a->save_path);
+    }
+#ifdef __EMSCRIPTEN__
+    EM_ASM(FS.syncfs(
+        false, function(e) {
+            if (e)
+                console.warn("save sync failed", e);
+        }););
+#endif
+}
+
+static bool pressed2(const AppInput *in, AppKey k1, AppKey k2) { return in->down[k1] || in->down[k2]; }
+
+static int cmp_double(const void *x, const void *y) {
+    double a = ((const double *)x)[0], b = ((const double *)y)[0];
+    return (a > b) - (a < b);
+}
+
+// pointer reads the mouse, or the first touch, in frame pixels; outside the frame it is absent.
+static void pointer(App *a, const AppInput *in, GameInput *gi) {
+    a->cursor_hidden = false;
+    if (a->fit_k == 0) {
+        return;
+    }
+    int x = in->cx, y = in->cy;
+    bool down = in->mouse_down;
+    bool moved = x != a->last_cursor.x || y != a->last_cursor.y;
+    a->last_cursor = pt(x, y);
+    if (in->touch) {
+        x = in->tx;
+        y = in->ty;
+        down = true;
+        a->touch = true;
+    } else if (a->touch && !moved) {
+        return; // a finger lifted: no hover, and no cursor left behind where it was
+    } else {
+        a->touch = false;
+    }
+    int px = (x - a->fit.x) / a->fit_k, py = (y - a->fit.y) / a->fit_k;
+    if (x < a->fit.x || y < a->fit.y || px >= a->fit_size.x || py >= a->fit_size.y) {
+        return; // over the letterbox
+    }
+    a->cursor_hidden = true; // the game draws its own pixel cursor
+    gi->Pointer = true;
+    gi->PX = px;
+    gi->PY = py;
+    gi->Down = down;
+}
+
+bool app_update(App *a, const AppInput *in) {
+    if (in->closing) {
+        return false; // main saves on the way out
+    }
+    if (a->frames % (60 * 60) == 0 && a->frames > 0) {
+        app_save(a); // every minute too, in case of a crash
+    }
+    if (a->max_frames > 0 && a->frames >= a->max_frames) {
+        int n = a->nwork;
+        qsort(a->work, (size_t)n, sizeof(double), cmp_double);
+        if (n > 0) {
+            printf("tps %.1f fps %.1f  work p50 %.3fms p99 %.3fms max %.3fms  sync bakes %d\n", in->tps, in->fps,
+                   a->work[n / 2] * 1e3, a->work[n * 99 / 100] * 1e3, a->work[n - 1] * 1e3, a->g->Chunks->SyncBakes);
+        }
+        return false;
+    }
+    a->frames++;
+    GameInput gi = {0};
+    if (pressed2(in, PK_LEFT, PK_A)) {
+        gi.DX--;
+    }
+    if (pressed2(in, PK_RIGHT, PK_D)) {
+        gi.DX++;
+    }
+    if (pressed2(in, PK_UP, PK_W)) {
+        gi.DY--;
+    }
+    if (pressed2(in, PK_DOWN, PK_S)) {
+        gi.DY++;
+    }
+    gi.Run = pressed2(in, PK_SHIFT_L, PK_SHIFT_R);
+    gi.ToggleWander = in->pressed[PK_SPACE];
+    gi.CycleTime = in->pressed[PK_T];
+    gi.NextWeather = in->pressed[PK_N];
+    gi.Sit = in->pressed[PK_E];
+    if (in->pressed[PK_M]) {
+        a->synth->Muted = !a->synth->Muted; // ponytail: unsynchronised bool; a missed toggle frame is harmless
+    }
+    if (in->pressed[PK_H]) {
+        a->hud = !a->hud;
+    }
+    if (in->pressed[PK_F]) {
+        a->fullscreen_toggle = true;
+    }
+    pointer(a, in, &gi);
+    if (a->hint_t > 0) {
+        a->hint_t--;
+        if (a->frames > 60 && (gi.DX != 0 || gi.DY != 0 || gi.Sit || gi.ToggleWander || gi.Down)) {
+            a->hint_t = imin(a->hint_t, 60); // got it: fade out
+        }
+    }
+    double t0 = now_seconds();
+    game_Game_Update(a->g, gi);
+    a->upd = now_seconds() - t0;
+    if (a->g->Wide != a->wide && a->last != NULL) {
+        a->wide = a->g->Wide;
+        if (a->base_k >= 3) { // below 3x the wide view isn't drawn, so there is nothing to dissolve between
+            image_free(a->prev);
+            a->prev = image_new(a->last->rect);
+            memcpy(a->prev->pix, a->last->pix, (size_t)a->last->stride * (size_t)rect_dy(a->last->rect));
+            a->prev_at = a->fit;
+            a->prev_k = a->fit_k;
+            a->fade = FADE_FRAMES;
+            a->tex[TEX_PREV] = a->prev;
+            a->dirty[TEX_PREV] = true;
+        }
+    }
+    sound_Synth_Set(a->synth, game_Game_Audio(a->g));
+    for (int i = 0; i < a->g->Steps.len; i++) {
+        sound_Synth_Step(a->synth, a->g->Steps.data[i]);
+    }
+    return true;
+}
+
+static uint8_t mul8(uint8_t c, float k) { return (uint8_t)lroundf((float)c * k); }
+
+// Porter-Duff source-over of a premultiplied colour scaled by coverage, as Ebitengine blends.
+static void over(Image *dst, int x, int y, Color src, uint8_t cov) {
+    if (!pt_in(pt(x, y), dst->rect) || cov == 0) {
+        return;
+    }
+    uint8_t *p = dst->pix + image_off(dst, x, y);
+    float m = (float)cov / 255.0f;
+    float sa = (float)src.a / 255.0f * m;
+    const uint8_t s[4] = {src.r, src.g, src.b, src.a};
+    for (int i = 0; i < 4; i++) {
+        float v = (float)s[i] * m + (float)p[i] * (1 - sa);
+        p[i] = (uint8_t)fminf(255.0f, lroundf(v) < 0 ? 0.0f : (float)lroundf(v));
+    }
+}
+
+static Color premul(Color c, float alpha) {
+    float a = (float)c.a / 255.0f * alpha;
+    return (Color){mul8(c.r, a), mul8(c.g, a), mul8(c.b, a), mul8(255, a)};
+}
+
+static void text(Image *dst, const char *s, int x, int y, Color ink) {
+    for (int i = 0; s[i]; i++) {
+        int ch = (unsigned char)s[i];
+        if (ch < FONT_FIRST || ch > FONT_LAST) {
+            ch = '?';
+        }
+        for (int gy = 0; gy < FONT_HEIGHT; gy++) {
+            for (int gx = 0; gx < FONT_WIDTH; gx++) {
+                over(dst, x + i * FONT_ADVANCE + gx, y + gy, ink, font7x13[ch - FONT_FIRST][gy][gx]);
+            }
+        }
+    }
+}
+
+// app_card is a soft plum panel of cream text; bottom centres it above the lower edge, otherwise it sits top-left.
+void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha) {
+    const Color ink = {0xfa, 0xec, 0xcc, 0xff};
+    const Color panel = {0x2e, 0x26, 0x32, 0xc8};
+    int w = 0;
+    for (int i = 0; i < n; i++) {
+        w = imax(w, (int)strlen(lines[i]) * 7);
+    }
+    w += 12;
+    int h = n * 14 + 6;
+    int x = margin, y = margin;
+    if (bottom) {
+        x = (rect_dx(dst->rect) - w) / 2;
+        y = rect_dy(dst->rect) - h - margin;
+    }
+    Color bg = panel;
+    bg.a = (uint8_t)((float)bg.a * alpha);
+    bg = premul((Color){bg.r, bg.g, bg.b, 255}, (float)bg.a / 255.0f);
+    for (int py = y; py < y + h; py++) {
+        for (int px = x; px < x + w; px++) {
+            over(dst, px, py, bg, 255);
+        }
+    }
+    Color in = premul(ink, alpha);
+    for (int i = 0; i < n; i++) {
+        text(dst, lines[i], x + 6, y + 3 + i * 14, in);
+    }
+}
+
+// Splits on newlines into at most 16 lines that point into buf.
+static int split_lines(const char *s, char *buf, size_t n, const char *lines[16]) {
+    snprintf(buf, n, "%s", s);
+    int count = 0;
+    char *p = buf;
+    while (count < 16) {
+        lines[count++] = p;
+        char *nl = strchr(p, '\n');
+        if (!nl) {
+            break;
+        }
+        nl[0] = 0;
+        p = nl + 1;
+    }
+    return count;
+}
+
+Image *app_compose_shot(const Image *game, const Image *ui) {
+    Image *shot = image_new(rect(0, 0, APP_W, APP_H));
+    memcpy(shot->pix, game->pix, (size_t)shot->stride * APP_H);
+    for (int y = 0; y < APP_H; y++) {
+        for (int x = 0; x < APP_W; x++) {
+            Color c = image_at(ui, x, y);
+            over(shot, x, y, c, 255);
+        }
+    }
+    return shot;
+}
+
+bool app_write_png(const Image *img, const char *path) {
+    return stbi_write_png(path, rect_dx(img->rect), rect_dy(img->rect), 4, img->pix, img->stride) != 0;
+}
+
+void app_draw(App *a, int sw, int sh) {
+    int k = imax(1, imin(sw / APP_W, sh / APP_H)); // whole-number scale only, so every art pixel stays the same size
+    a->base_k = k;
+    GameRenderer *r = a->r;
+    if (a->wide && k >= 3) {
+        // one step coarser scale shows ~1.5x more land; below 3x that would cost too many pixels
+        int kw = k * 2 / 3;
+        int ww = APP_W * k / kw, wh = APP_H * k / kw;
+        if (a->rw == NULL || rect_dx(a->rw->Img->rect) != ww || rect_dy(a->rw->Img->rect) != wh) {
+            game_Renderer_free(a->rw);
+            a->rw = game_NewRenderer(ww, wh);
+        }
+        r = a->rw;
+        k = kw;
+    }
+    double t0 = now_seconds();
+    game_Game_Draw(a->g, r);
+    if (a->max_frames > 0 && a->nwork <= a->max_frames) {
+        a->work[a->nwork++] = a->upd + now_seconds() - t0;
+    }
+    const Image *img = r->Img;
+    a->last = r->Img;
+    a->tex[TEX_GAME] = img;
+    a->dirty[TEX_GAME] = true;
+
+    // cards go on their own layer at the normal view's scale, so their text keeps its size when the view widens
+    image_clear(a->ui, (Color){0, 0, 0, 0});
+    char buf[2048];
+    const char *lines[16];
+    if (a->hud) {
+        int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
+        app_card(a->ui, lines, n, 6, false, 1);
+    } else if (a->hint_t > 0) {
+        app_card(a->ui, hint, 3, 6, false, fminf(1, (float)a->hint_t / 60));
+    }
+    const char *note = game_Game_Note(a->g);
+    const char *prompt = game_Game_Prompt(a->g);
+    if (note[0]) {
+        app_card(a->ui, &note, 1, 8, true, 1);
+    } else if (prompt[0]) {
+        // still says what E would do here, without shouting at someone just watching
+        app_card(a->ui, &prompt, 1, 8, true, a->g->Wandering ? 0.55f : 1.0f);
+    }
+    a->tex[TEX_UI] = a->ui;
+    a->dirty[TEX_UI] = true;
+    if (a->shot[0] && a->frames == a->max_frames && !a->wide) {
+        Image *shot = app_compose_shot(img, a->ui);
+        if (!app_write_png(shot, a->shot)) {
+            fprintf(stderr, "could not write %s\n", a->shot);
+        }
+        image_free(shot);
+    }
+
+    int iw = rect_dx(img->rect), ih = rect_dy(img->rect);
+    a->fit = pt((sw - iw * k) / 2, (sh - ih * k) / 2);
+    a->fit_k = k;
+    a->fit_size = pt(iw, ih);
+    int bk = a->base_k;
+    a->ndraws = 0;
+    a->draws[a->ndraws++] = (AppDraw){TEX_GAME, a->fit.x, a->fit.y, k, 1};
+    if (a->fade > 0 && a->prev) {
+        a->draws[a->ndraws++] =
+            (AppDraw){TEX_PREV, a->prev_at.x, a->prev_at.y, a->prev_k, (float)a->fade / (float)FADE_FRAMES};
+        a->fade--;
+    }
+    a->draws[a->ndraws++] = (AppDraw){TEX_UI, (sw - APP_W * bk) / 2, (sh - APP_H * bk) / 2, bk, 1};
+    int cx, cy;
+    if (game_Game_Cursor(a->g, &cx, &cy)) {
+        // the cursor last of all, above the cards and the dissolve, at the normal view's pixel size
+        a->draws[a->ndraws++] = (AppDraw){TEX_CURSOR, a->fit.x + cx * a->fit_k, a->fit.y + cy * a->fit_k, bk, 1};
+    }
+}
+
+const Image *app_texture(App *a, int tex, bool *dirty) {
+    dirty[0] = a->dirty[tex];
+    a->dirty[tex] = false; // uploading is the one read that consumes the flag
+    return a->tex[tex];
+}
+
+int app_draws(const App *a, const AppDraw **draws) {
+    draws[0] = a->draws;
+    return a->ndraws;
+}
+
+bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
+
+bool app_take_fullscreen_toggle(App *a) {
+    bool t = a->fullscreen_toggle;
+    a->fullscreen_toggle = false;
+    return t;
+}

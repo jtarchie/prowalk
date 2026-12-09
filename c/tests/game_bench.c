@@ -1,0 +1,81 @@
+// Hot-path timings to set beside `go test ./game -bench .`; build with `make build/pkg-<pkgs>/tests/game_bench`.
+#include "../src/game_internal.h"
+#include "test.h"
+
+#include <time.h>
+#include <unistd.h>
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+// warmGame walks a little so actors and the chunk ring are set up, then lets the background bakers drain.
+static Game *warmGame(GameRenderer **r, int w, int h, double day, int weather) {
+    Game *g = game_New(7);
+    r[0] = game_NewRenderer(w, h);
+    for (int i = 0; i < 300; i++) {
+        game_Game_Update(g, (GameInput){0});
+        game_Game_Draw(g, r[0]);
+    }
+    g->Sky->Day = day;
+    g->Sky->Target = weather;
+    g->Sky->Now = game_weathers[weather];
+    for (int i = 0; i < 200 && g->Chunks->pending.len > 0; i++) {
+        game_Game_Draw(g, r[0]);
+        usleep(20000);
+    }
+    return g;
+}
+
+// timeIt runs f for about a second and prints ms per call.
+static void timeIt(const char *name, Game *g, GameRenderer *r, void (*f)(Game *g, GameRenderer *r)) {
+    int n = 0;
+    double t0 = now(), t = t0;
+    while (t - t0 < 1.0) {
+        f(g, r);
+        n++;
+        t = now();
+    }
+    printf("%-18s %8.3f ms/op  (%d ops)\n", name, (t - t0) * 1000 / n, n);
+}
+
+static void draw(Game *g, GameRenderer *r) { game_Game_Draw(g, r); }
+static void update(Game *g, GameRenderer *r) {
+    (void)r;
+    game_Game_Update(g, (GameInput){0});
+}
+static void walk(Game *g, GameRenderer *r) {
+    game_Game_Update(g, (GameInput){.DX = 1, .DY = 0.3});
+    game_Game_Draw(g, r);
+}
+
+static void bench(const char *name, int w, int h, double day, int weather, void (*f)(Game *g, GameRenderer *r)) {
+    GameRenderer *r;
+    Game *g = warmGame(&r, w, h, day, weather);
+    int before = g->Chunks->SyncBakes;
+    timeIt(name, g, r, f);
+    if (g->Chunks->SyncBakes != before) {
+        printf("%-18s %d sync bakes\n", "", g->Chunks->SyncBakes - before);
+    }
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+int main(void) {
+    bench("Draw480Day", 480, 270, 0.45, 1, draw);
+    bench("Draw480Night", 480, 270, 0.95, 0, draw);
+    bench("Draw960NightRain", 960, 540, 0.95, 4, draw);
+    bench("Update", 480, 270, 0.45, 1, update);
+    bench("Walk", 480, 270, 0.45, 1, walk);
+    World *w = world_New(7);
+    int i = 0;
+    double t0 = now();
+    for (; now() - t0 < 1.0; i++) {
+        game_chunk_free(game_bake(w, i % 64, i / 64));
+    }
+    printf("%-18s %8.3f ms/op  (%d ops)\n", "Bake", (now() - t0) * 1000 / i, i);
+    world_World_free(w);
+    return 0;
+}

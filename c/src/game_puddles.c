@@ -1,0 +1,119 @@
+#include "game_internal.h"
+
+#include <stdlib.h>
+
+// updateWet tracks how full the puddles are: they fill in rain (not snow) and dry slowly after.
+void game_Game_updateWet(Game *g) {
+    double rain = g->Sky->Now.Rain - game_Game_snowing(g);
+    if (rain > 0.2) {
+        g->wet = fmin(1, g->wet + rain / game_fillTicks);
+    } else {
+        g->wet = fmax(0, g->wet - 1.0 / game_dryTicks);
+    }
+    for (int i = 0; i < g->splashes.len;) {
+        if (g->Tick - g->splashes.data[i].t > 24) {
+            for (int j = i + 1; j < g->splashes.len; j++) {
+                g->splashes.data[j - 1] = g->splashes.data[j];
+            }
+            g->splashes.len--;
+            continue;
+        }
+        i++;
+    }
+}
+
+// inPuddle reports whether a point is in a puddle that currently holds water.
+bool game_Game_inPuddle(Game *g, double x, double y) {
+    if (g->wet < 0.15) {
+        return false;
+    }
+    WorldPuddles ps = world_World_Puddles(g->World, x - 8, y - 8, x + 8, y + 8);
+    bool in = false;
+    for (int i = 0; i < ps.len && !in; i++) {
+        WorldPuddle p = ps.data[i];
+        in = hypot((x - p.X) / (p.RX * g->wet), (y - p.Y) / (p.RY * g->wet)) < 1;
+    }
+    vec_free(&ps);
+    return in;
+}
+
+static const Color puddleSky = {0xc8, 0xd4, 0xe2, 255};
+static const Color puddleDeep = {0x7a, 0x86, 0xa6, 255};
+static const Color puddleRim = {0x4a, 0x34, 0x40, 255};
+static const Color ringCol = {0xf4, 0xf6, 0xf8, 255};
+
+static void blend(Image *img, int x, int y, Color c, double k) {
+    image_set(img, x, y, game_lerpC(image_at(img, x, y), c, k));
+}
+
+typedef struct {
+    int cx, cy;
+    double rx, ry;
+} keepIn;
+
+// ring draws a fading ripple ellipse, optionally clipped.
+static void ring(Image *img, int cx, int cy, double r, const keepIn *keep) {
+    double k = 0.75 * (-r * 0.125 + 1);
+    if (k <= 0) {
+        return;
+    }
+    for (int ai = 0; (double)ai * (0.35 / r) < 2 * M_PI; ai++) {
+        double a = (double)ai * (0.35 / r);
+        int x = cx + (int)round(cos(a) * r), y = cy + (int)round(sin(a) * r * 0.45);
+        if (pt_in(pt(x, y), img->rect) &&
+            (keep == NULL || hypot((double)(x - keep->cx) / keep->rx, (double)(y - keep->cy) / keep->ry) < 0.8)) {
+            image_set(img, x, y, game_lerpC(image_at(img, x, y), ringCol, k));
+        }
+    }
+}
+
+// drawPuddles paints the visible puddles as little mirrors of the sky, shrinking as they dry, with drop rings while it
+// rains.
+void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int oy) {
+    if (g->wet < 0.1) {
+        return;
+    }
+    int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    double x0 = (double)(ox - 10), y0 = (double)oy / art_Squash - 80;
+    bool raining = g->Sky->Now.Rain - game_Game_snowing(g) > 0.2;
+    WorldPuddles ps = world_World_Puddles(g->World, x0, y0, x0 + (double)W + 20, y0 + (double)H / art_Squash + 200);
+    for (int pi = 0; pi < ps.len; pi++) {
+        WorldPuddle p = ps.data[pi];
+        double rx = p.RX * g->wet, ry = p.RY * g->wet;
+        int cx = (int)p.X - ox;
+        int cy = (int)floor(p.Y * art_Squash - world_World_Surface(g->World, p.X, p.Y)) - oy;
+        int ix = (int)ceil(rx) + 1, iy = (int)ceil(ry) + 1;
+        for (int y = cy - iy; y <= cy + iy; y++) {
+            for (int x = cx - ix; x <= cx + ix; x++) {
+                if (!pt_in(pt(x, y), img->rect) || fabs((double)d->Row[y * W + x] - p.Y) > 4) {
+                    continue;
+                }
+                double dd = hypot((double)(x - cx) / rx, (double)(y - cy) / ry);
+                if (dd < 0.75) {
+                    // brighter toward the near edge, as a reflection of the sky would be
+                    image_set(
+                        img, x, y,
+                        game_lerpC(puddleDeep, puddleSky, 0.45 + 0.5 * (double)(y - cy + iy) / (double)(2 * iy + 1)));
+                } else if (dd < 1) {
+                    blend(img, x, y, puddleSky, 0.5);
+                } else if (dd < 1.3 && y >= cy) {
+                    blend(img, x, y, puddleRim, 0.4);
+                }
+            }
+        }
+        if (raining && rx > 2) {
+            uint64_t h = art_Hash((uint64_t)pi + g->World->Seed, (int)p.X, g->Tick / 10);
+            int rcx = cx + (int)(h % (uint64_t)(2 * rx - 1)) - (int)rx + 1;
+            int rcy = cy + (int)((h >> 8) % (uint64_t)fmax(1, 2 * ry - 1)) - (int)ry + 1;
+            keepIn keep = {cx, cy, rx, ry};
+            ring(img, rcx, rcy, (double)(g->Tick % 10) / 10 * 3 + 1, &keep);
+        }
+    }
+    vec_free(&ps);
+    for (int i = 0; i < g->splashes.len; i++) {
+        gameSplash s = g->splashes.data[i];
+        int sx = (int)s.x - ox;
+        int sy = (int)floor(s.y * art_Squash - world_World_Surface(g->World, s.x, s.y)) - oy;
+        ring(img, sx, sy, (double)(g->Tick - s.t) / 24 * 6 + 1, NULL);
+    }
+}

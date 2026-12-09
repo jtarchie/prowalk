@@ -1,0 +1,307 @@
+// Command prowalk is an endless, calm walk through procedurally generated land; this file is the raylib window.
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "app.h"
+#define Color RlColor // raylib and core both name a Color and an Image
+#define Image RlImage
+#include "raylib.h"
+#include "rlgl.h"
+#undef Color
+#undef Image
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
+#ifndef PROWALK_VERSION
+#define PROWALK_VERSION "dev"
+#endif
+
+static App *app;
+static SoundSynth *synth;
+static Texture2D tex[TEX_COUNT];
+static double acc, last_time;
+static int ticks, draws_counted;
+static double stat_since, tps, fps;
+static bool done;
+
+static void audio_cb(void *buf, unsigned int frames) { sound_Synth_ReadF32(synth, buf, (int)frames); }
+
+static const int keymap[PK_COUNT] = {
+    [PK_LEFT] = KEY_LEFT,
+    [PK_RIGHT] = KEY_RIGHT,
+    [PK_UP] = KEY_UP,
+    [PK_DOWN] = KEY_DOWN,
+    [PK_A] = KEY_A,
+    [PK_D] = KEY_D,
+    [PK_W] = KEY_W,
+    [PK_S] = KEY_S,
+    [PK_SHIFT_L] = KEY_LEFT_SHIFT,
+    [PK_SHIFT_R] = KEY_RIGHT_SHIFT,
+    [PK_SPACE] = KEY_SPACE,
+    [PK_T] = KEY_T,
+    [PK_N] = KEY_N,
+    [PK_E] = KEY_E,
+    [PK_M] = KEY_M,
+    [PK_H] = KEY_H,
+    [PK_F] = KEY_F,
+};
+
+#ifdef __EMSCRIPTEN__
+// The canvas tracks the page at device-pixel resolution so integer scaling stays crisp on high-DPI screens.
+EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); });
+EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); });
+EM_JS(void, fit_canvas_css, (void), {
+    var c = Module.canvas;
+    c.style.width = window.innerWidth + 'px';
+    c.style.height = window.innerHeight + 'px';
+});
+#endif
+
+static double input_scale(void) {
+#ifdef __EMSCRIPTEN__
+    return 1; // raylib's web backend already reports mouse and touch in canvas (device) pixels
+#else
+    return (double)GetRenderWidth() / (double)(GetScreenWidth() ? GetScreenWidth() : 1);
+#endif
+}
+
+static void read_input(AppInput *in) {
+    memset(in, 0, sizeof *in);
+    for (int k = 0; k < PK_COUNT; k++) {
+        in->down[k] = IsKeyDown(keymap[k]);
+        in->pressed[k] = IsKeyPressed(keymap[k]);
+    }
+    double s = input_scale();
+    Vector2 m = GetMousePosition();
+    in->cx = (int)((double)m.x * s);
+    in->cy = (int)((double)m.y * s);
+    in->mouse_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    if (GetTouchPointCount() > 0) {
+        Vector2 t = GetTouchPosition(0);
+        in->touch = true;
+        in->tx = (int)((double)t.x * s);
+        in->ty = (int)((double)t.y * s);
+    }
+#ifndef __EMSCRIPTEN__
+    in->closing = WindowShouldClose();
+#endif
+    in->tps = tps;
+    in->fps = fps;
+}
+
+static void upload(int i) {
+    bool dirty;
+    const Image *img = app_texture(app, i, &dirty);
+    if (!img) {
+        return;
+    }
+    int w = rect_dx(img->rect), h = rect_dy(img->rect);
+    if (tex[i].id == 0 || tex[i].width != w || tex[i].height != h) {
+        if (tex[i].id) {
+            UnloadTexture(tex[i]);
+        }
+        RlImage rl = {
+            .data = img->pix, .width = w, .height = h, .mipmaps = 1, .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        tex[i] = LoadTextureFromImage(rl);
+        SetTextureFilter(tex[i], TEXTURE_FILTER_POINT);
+        SetTextureWrap(tex[i], TEXTURE_WRAP_CLAMP); // WebGL 1 only samples non-power-of-two textures when clamped
+        return;
+    }
+    if (dirty) {
+        UpdateTexture(tex[i], img->pix);
+    }
+}
+
+static void frame(void) {
+    if (done) {
+        return;
+    }
+#ifdef __EMSCRIPTEN__
+    int pw = page_w(), ph = page_h();
+    if (pw != GetScreenWidth() || ph != GetScreenHeight()) {
+        SetWindowSize(pw, ph);
+        fit_canvas_css();
+    }
+#endif
+    double t = GetTime();
+    acc += t - last_time;
+    last_time = t;
+    if (acc > 0.25) {
+        acc = 0.25; // a hidden tab or a hitch shouldn't fast-forward the walk
+    }
+    // the simulation runs at a fixed 60 Hz, like Ebitengine's TPS, whatever the display's refresh
+    while (acc >= 1.0 / 60 || ticks == 0) {
+        AppInput in;
+        read_input(&in);
+        if (!app_update(app, &in)) {
+            done = true;
+#ifdef __EMSCRIPTEN__
+            app_save(app);
+            emscripten_cancel_main_loop();
+#endif
+            return;
+        }
+        acc -= 1.0 / 60;
+        if (acc < 0) {
+            acc = 0;
+        }
+        ticks++;
+        PollInputEvents(); // so a second tick in one frame doesn't see the same key press again
+    }
+    if (t - stat_since >= 1) {
+        tps = ticks / (t - stat_since);
+        fps = draws_counted / (t - stat_since);
+        ticks = 1;
+        draws_counted = 0;
+        stat_since = t;
+    }
+    draws_counted++;
+
+    int sw = GetRenderWidth(), sh = GetRenderHeight();
+    app_draw(app, sw, sh);
+    if (app_take_fullscreen_toggle(app)) {
+        ToggleBorderlessWindowed();
+    }
+    if (app_cursor_hidden(app)) {
+        HideCursor();
+    } else {
+        ShowCursor();
+    }
+    for (int i = 0; i < TEX_COUNT; i++) {
+        upload(i);
+    }
+    BeginDrawing();
+    ClearBackground((RlColor){app_letterbox.r, app_letterbox.g, app_letterbox.b, 255});
+    // draw in device pixels, whatever scale raylib applied for high-DPI
+    rlDrawRenderBatchActive();
+    rlViewport(0, 0, sw, sh);
+    rlMatrixMode(RL_PROJECTION);
+    rlLoadIdentity();
+    rlOrtho(0, sw, sh, 0, 0, 1);
+    rlMatrixMode(RL_MODELVIEW);
+    rlLoadIdentity();
+    BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
+    const AppDraw *d;
+    int n = app_draws(app, &d);
+    for (int i = 0; i < n; i++) {
+        Texture2D tx = tex[d[i].tex];
+        unsigned char a = (unsigned char)(d[i].alpha * 255.0f + 0.5f);
+        DrawTextureEx(tx, (Vector2){(float)d[i].x, (float)d[i].y}, 0, (float)d[i].k, (RlColor){a, a, a, a});
+    }
+    EndBlendMode();
+    EndDrawing();
+}
+
+#ifdef __EMSCRIPTEN__
+// The page calls this when it is hidden or closed, since a tab can be killed without warning after that.
+EMSCRIPTEN_KEEPALIVE void prowalk_save(void) {
+    if (app) {
+        app_save(app);
+    }
+}
+#endif
+
+// Flags are a trust boundary: reject trailing junk and overflow rather than silently reading 0.
+static uint64_t parse_u64(const char *s, uint64_t max) {
+    char *end;
+    errno = 0;
+    unsigned long long v = strtoull(s, &end, 10);
+    if (errno != 0 || end == s || end[0] != 0 || v > max) {
+        fprintf(stderr, "prowalk: bad number %s\n", s);
+        exit(2);
+    }
+    return v;
+}
+
+static void usage(void) {
+    fputs("usage: prowalk [-seed N] [-new] [-frames N] [-shot file.png] [-version]\n", stderr);
+    exit(2);
+}
+
+int main(int argc, char **argv) {
+    uint64_t seed = 0;
+    bool fresh = false;
+    int frames = 0;
+    const char *shot = NULL;
+    for (int i = 1; i < argc; i++) {
+        const char *f = argv[i];
+        if (f[0] == '-' && f[1] == '-') {
+            f++; // Go's flag package takes -x and --x alike
+        }
+        if (strcmp(f, "-version") == 0) {
+            puts(PROWALK_VERSION);
+            return 0;
+        } else if (strcmp(f, "-new") == 0) {
+            fresh = true;
+        } else if (strcmp(f, "-seed") == 0 && i + 1 < argc) {
+            seed = parse_u64(argv[++i], UINT64_MAX);
+        } else if (strcmp(f, "-frames") == 0 && i + 1 < argc) {
+            frames = (int)parse_u64(argv[++i], 1000000);
+        } else if (strcmp(f, "-shot") == 0 && i + 1 < argc) {
+            shot = argv[++i];
+        } else {
+            usage();
+        }
+    }
+    // smoke tests never touch the save; an explicit seed or -new starts fresh, otherwise pick up where we left off
+    char save_path[1024] = "";
+    if (frames == 0 && !game_SavePath(save_path, sizeof save_path)) {
+        fputs("no save location\n", stderr);
+        save_path[0] = 0;
+    }
+    Game *g;
+    bool resumed = false;
+    GameSave s;
+    bool saved = save_path[0] && game_ReadSave(save_path, &s);
+    if (saved && !fresh && (seed == 0 || seed == s.Seed)) {
+        g = game_Resume(s);
+        seed = s.Seed;
+        resumed = true;
+        printf("prowalk seed %llu, resuming at %.0f, %.0f\n", (unsigned long long)s.Seed, s.X, s.Y);
+    } else if (saved && !fresh) {
+        // trying another seed shouldn't cost the walk you were on: only -new replaces a save
+        printf("prowalk seed %llu (not saved; your walk on seed %llu is kept, -new replaces it)\n",
+               (unsigned long long)seed, (unsigned long long)s.Seed);
+        save_path[0] = 0;
+        g = game_New(seed);
+    } else {
+        if (seed == 0) {
+            seed = (uint64_t)(time(NULL) % 1000000) + 1;
+        }
+        g = game_New(seed);
+        printf("prowalk seed %llu\n", (unsigned long long)seed);
+    }
+    synth = sound_New(seed);
+    app = app_new(g, synth, frames, shot, save_path, resumed);
+    game_Game_Warm(g, APP_W * 2, APP_H * 2); // bake the first view (wide enough for the zoomed-out one) first
+
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
+    InitWindow(APP_W * 3, APP_H * 3, "prowalk");
+    SetExitKey(KEY_NULL); // Escape shouldn't end a walk
+    InitAudioDevice();
+    SetAudioStreamBufferSizeDefault(4096); // ~100 ms at 44.1 kHz, like the Go build's buffer
+    AudioStream stream = LoadAudioStream(sound_Rate, 32, 2);
+    SetAudioStreamCallback(stream, audio_cb);
+    PlayAudioStream(stream);
+    last_time = stat_since = GetTime();
+#ifdef __EMSCRIPTEN__
+    fit_canvas_css();
+    emscripten_set_main_loop(frame, 0, true);
+#else
+    while (!done) {
+        frame();
+    }
+    app_save(app);
+    StopAudioStream(stream);
+    UnloadAudioStream(stream);
+    CloseAudioDevice();
+    CloseWindow();
+#endif
+    return 0;
+}

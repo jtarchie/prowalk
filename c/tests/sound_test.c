@@ -160,7 +160,8 @@ static void golden_case(const char *name, uint64_t seed, const Op *ops, int nops
         }
     }
     fprintf(stderr, "  %-6s %ld samples, %ld differ, max diff %g\n", name, size / 4, diff, maxd);
-    CHECK(diff == 0, "%s: %ld samples differ, max %g", name, diff, maxd);
+    // inaudible float drift is fine (optimisation levels fuse differently); 1e-6 is ~120 dB below full scale
+    CHECK(maxd <= 1e-6, "%s: %ld samples differ, max %g", name, diff, maxd);
     free(want);
     free(got);
 }

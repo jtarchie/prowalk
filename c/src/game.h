@@ -1,0 +1,450 @@
+// Package game holds the simulation and a pure CPU renderer; it never touches a window, so it runs headless.
+#ifndef PROWALK_GAME_H
+#define PROWALK_GAME_H
+
+#include "art.h"
+#include "core.h"
+#include "sound.h"
+#include "world.h"
+
+// ---------- game.go ----------
+
+// GameInput is one tick of player intent, decoupled from any keyboard library.
+typedef struct {
+    double DX, DY;
+    bool Run;
+    bool ToggleWander;
+    bool CycleTime;
+    bool NextWeather;
+    bool Sit;
+    bool Pointer; // the mouse or a touch is over the frame, and mouse play is on
+    int PX, PY;   // where, in frame pixels
+    bool Down;    // the button (or a finger) is down
+} GameInput;
+
+// ---------- player.go ----------
+
+// GameView is which way the walker's sprite faces; the side and three-quarter views are mirrored by Facing.
+typedef uint8_t GameView;
+enum {
+    game_Front,
+    game_Back,
+    game_Side,
+    game_FrontSide, // three-quarter, walking down and across
+    game_BackSide,  // three-quarter, walking up and across
+};
+
+typedef struct {
+    double X, Y;
+    double pace;
+    double dist;   // distance walked, drives the walk cycle
+    double Facing; // -1 left, +1 right
+    bool Moving;
+    bool Wading;
+    double Climb; // current grade, for lean/stride
+    GameView View;
+    bool Sitting;
+    int Lift; // pixels raised while sitting on a bench
+    bool Rowing;
+    bool Climbing; // on a ladder
+    double SlideX; // drawn this far from where they are; eases to 0 after sitting or boarding moves them
+    double SlideY;
+    double ux, uy; // last walking direction, for gliding on ice
+    double HX, HY; // heading: the unit direction last walked or rowed
+    int sector;    // which of 8 directions the sprite faces, 0 = toward the camera, clockwise on screen
+} GamePlayer;
+
+#define game_baseSpeed 0.8 // world px per tick: about 48 px/s at 60 tps
+
+double game_Pace(double grade);
+int game_Sector(double ux, double uy, int prev);
+const char *game_View_String(GameView v);
+void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run);
+bool game_Player_Flip(const GamePlayer *p);
+const char *game_Player_Frame(const GamePlayer *p); // a static string
+
+// ---------- wander.go ----------
+
+// GameWander steers like an unhurried hiker: a slowly drifting goal direction, bent locally around deep water and steep
+// ground.
+typedef struct {
+    double Journey; // the long-range bearing: trails are taken only when they go roughly this way
+    double jx, jy;
+    int jTicks;
+    double side; // -1, 0 or +1: which quarter-turn off the base bearing a stalled journey has taken
+    double Heading;
+    double Desire;
+    double t;
+    double checkX;
+    double checkY;
+    int checkTicks;
+    double sx, sy, sh; // where the stall watchdog last looked, and the heading then
+    double past[3][2]; // where it was at its last three looks, 10 s apart
+    int pi, seen;
+    int stallT;
+    int escape;   // ticks left committed to an open way out, ignoring trails
+    bool Stalled; // the watchdog fired this tick: the game drops any dock or ladder it was steering for
+} GameWander;
+
+void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dx, double *dy);
+
+// ---------- sky.go ----------
+
+typedef struct {
+    const char *Name;
+    double Cloud, Rain, Fog, Wind;
+    int weight;
+} gameWeather;
+
+#define game_nweathers 6
+extern const gameWeather game_weathers[game_nweathers];
+#define game_dayTicks (25 * 60 * 60) // a day lasts 25 real minutes, so light changes are felt, not watched
+
+// GameSky owns time of day, weather and wind; everything eases so nothing ever snaps.
+typedef struct {
+    double Day; // days elapsed; fraction is time of day
+    double Speed;
+    double Boost;    // extra speed while resting, eased by the game
+    gameWeather Now; // current blended values
+    int Target;
+    int hold;
+    Rand rng;
+    double WindX, WindY; // accumulated drift for clouds
+    double WindDir;
+    double tick;
+} GameSky;
+
+GameSky *game_NewSky(uint64_t seed);
+void game_Sky_Update(GameSky *s);
+void game_Sky_Next(GameSky *s);
+double game_Sky_Wind(const GameSky *s);
+double game_Sky_TimeOfDay(const GameSky *s);
+void game_Sky_Light(const GameSky *s, double *r, double *g, double *b, double *night); // any may be NULL
+void game_Sky_Clock(const GameSky *s, int *h, int *m);
+
+// ---------- chunks.go ----------
+
+#define game_CS 64 // chunk edge in world pixels
+
+typedef struct {
+    float surf[game_CS * game_CS];  // walker-visible height: ground, or water surface
+    float depth[game_CS * game_CS]; // >0 means water this deep
+    Color col[game_CS * game_CS];
+    ArtKind kind[game_CS * game_CS];
+    uint8_t rime[game_CS * game_CS]; // how heavily dawn frost settles here, from the cold
+    float wn[game_CS * game_CS];     // the water's still ripple texture, baked so each frame only adds the motion
+    WorldThings things;
+    ArtSprite **sprites; // grown by the baker, NULL for animals, which share per-frame art
+    int used;
+} gameChunk;
+
+typedef struct {
+    int k[2];
+    bool quit;
+} gameBakeReq;
+
+typedef struct {
+    int k[2];
+    gameChunk *ch;
+} gameBaked;
+
+typedef struct {
+    World *w;
+    Map m; // [2]int → gameChunk*
+    int frame;
+    Map pending;   // [2]int → bool
+    int SyncBakes; // chunks the main thread had to bake itself; should stay near zero after start-up
+    Chan *req;     // gameBakeReq
+    Chan *done;    // gameBaked
+    Chan *exited;  // a baker says it has stopped, so free never pulls a World from under one
+    bool threaded; // background bakers; the single-threaded web build bakes its queue a little each Collect instead
+    VEC(gameBakeReq) queue;
+    VEC(gameChunk *) dead[2]; // evicted chunks wait two frames, since last frame's hits still point at their sprites
+} GameChunks;
+
+#define game_bakers 3
+
+GameChunks *game_NewChunks(World *w);
+GameChunks *game_NewChunksThreaded(World *w, bool threaded); // C only: tests force the single-threaded path
+void game_Chunks_free(GameChunks *c);
+void game_Chunks_Prefetch(GameChunks *c, int cx, int cy);
+void game_Chunks_Collect(GameChunks *c);
+void game_Chunks_Evict(GameChunks *c);
+int game_Chunks_Len(const GameChunks *c);
+void game_Chunks_Warm(GameChunks *c, int cx0, int cx1, int cy0, int cy1);
+
+// gameXY is Go's [2]float64.
+typedef struct {
+    double x, y;
+} gameXY;
+
+// ---------- dog.go, animals.go, boat.go ----------
+
+// gameDog walks with the player for a while after being invited, then trots home to its landmark.
+typedef struct {
+    WorldThing home;
+    double X, Y;
+    double tx, ty;
+    int t, wait;
+    bool homeward;
+    bool moving;
+    bool sniffing;
+    bool Swimming;
+    int shake; // ticks left shaking off water
+    int swum;  // ticks since it started swimming
+    double dist;
+    int sector; // 8-way view, as for the walker
+    int hold;   // ticks since the view last changed
+    bool left;
+    Rand rng;
+    VEC(gameXY) trail; // the walker's footsteps, oldest first, about 2 px apart
+    int next;          // the trail point the dog is heading for
+    bool hasShore;     // shore is where it waits ashore while the boat sits still
+    gameXY shore;
+    int bye; // ticks left of its goodbye
+} GameDog;
+
+// GameActor is a scattered animal brought to life while the walker is near; its home keeps the world deterministic.
+typedef struct {
+    WorldThing T;
+    double X, Y;
+    double vx, vy;
+    double tx, ty;
+    int wait;
+    bool moving;
+    double dist;
+    bool FacingLeft;
+    Rand rng;
+} GameActor;
+
+GameActor *game_newActor(WorldThing t);
+void game_Actor_Update(GameActor *a, World *w, double px, double py, int still);
+const char *game_Actor_Frame(const GameActor *a);
+
+// GameFlock is a small V of birds crossing the sky in daylight.
+typedef struct {
+    double X, Y, VX, VY;
+    int N;
+    int life;
+} GameFlock;
+
+// GameBoat is a dock's rowboat once the walker has used it; until then it is just a moored thing in the chunk.
+typedef struct {
+    WorldThing home;
+    double X, Y;
+    double strokes;
+    bool FacingLeft;
+} GameBoat;
+
+// ---------- snow.go, puddles.go ----------
+
+typedef struct {
+    float x, y;
+    int32_t t;
+    uint8_t w; // 2 for boots, 1 for paws
+} gameFootprint;
+
+typedef struct {
+    double x, y;
+    int t;
+} gameSplash;
+
+// ---------- render.go, pointer.go, lights.go ----------
+
+typedef struct {
+    Image *Img;
+    ArtDepth *depth;
+} GameRenderer;
+
+GameRenderer *game_NewRenderer(int w, int h);
+void game_Renderer_free(GameRenderer *r);
+
+typedef struct {
+    const ArtSprite *s;
+    int x, y;
+    int row;
+    bool flip;
+    bool shadow;
+    bool walker;
+    double sway; // tip displacement in px at the sprite's top
+    double phase;
+    WorldThing thing; // what a click on it acts on
+    bool acts;
+    int wade; // >0: standing this many px deep in water, so the legs are hidden below the waterline
+} gameDrawable;
+
+// gameHit is something drawn last frame that a click can act on, or the walker themself.
+typedef struct {
+    gameDrawable e;
+    WorldThing thing;
+    bool walker;
+} gameHit;
+
+// gameView is the last frame's ground rows per pixel and its clickable sprites.
+typedef struct {
+    int32_t *rows; // a copy, since the renderer that drew them may be freed before the next click
+    int w, h;
+    int ox, oy;
+    VEC(gameHit) hits;
+} gameView;
+
+// gameGoal is where a click sent the walker: a spot, perhaps via a ladder, perhaps to do a thing's action there.
+typedef struct {
+    double x, y;
+    gameXY via[2]; // waypoints first, such as a ladder's foot
+    int nvia;
+    bool hasThing; // do thing's action (sit, invite, board) on arrival
+    WorldThing thing;
+    bool ring;
+    int age;
+    double best;
+    int stall;
+} gameGoal;
+
+// gamePointer is the mouse or a touch, in frame pixels; the game turns it into a target to walk to.
+typedef struct {
+    int x, y;
+    bool on;   // inside the frame, with mouse play enabled
+    int still; // ticks since it last moved
+    int held;  // ticks the button has been down
+    bool steering;
+    bool hasGoal;
+    gameGoal goal;
+    Point press;     // where the button went down
+    bool moved;      // dragged since then: a real steer, not a slow click
+    bool hasClicked; // clicked is what the press itself asked for, kept if it turns out to be a slow click
+    gameGoal clicked;
+    gameHit hover;
+    bool hovering;
+} gamePointer;
+
+typedef uint8_t gameDeco;
+enum { game_plain, game_flame, game_window };
+
+// gameLight is a warm pool in screen px, graded like the walker's lantern; k scales its strength.
+typedef struct {
+    int x, y;
+    double r, k;
+    gameDeco deco;
+} gameLight;
+
+// gameSpriteCache holds sprites by kind, variant and frame; Map's values are gameCached.
+typedef struct {
+    Map m;
+    VEC(ArtSprite *) dead[2]; // dropped sprites outlive the frame and the hits that may still point at them
+} gameSpriteCache;
+
+// ---------- the game ----------
+
+typedef struct {
+    World *World;
+    GameChunks *Chunks;
+    GamePlayer Player;
+    GameWander Wander;
+    int idle;
+    int Tick;
+    double camX, camY;
+    double camZ;
+    gameSpriteCache *sprites;
+    GameSky *Sky;
+    Map actors; // [2]int → GameActor*
+    GameFlock *flock;
+    int still; // ticks the walker has stood still
+    int rest;  // ticks left in an idle-walker rest
+    int restCool;
+    VEC(gameXY) route; // detour waypoints around water the player is pushing against
+    int routeAt;       // route[routeAt:] is Go's route after it drops reached waypoints
+    double routeAng;
+    double blockAng;
+    double blockX;
+    double blockY;
+    int blockT;
+    int wadeT;
+    double routeBest;
+    int routeStall;
+    double hugDir;
+    double hugFrom;
+    double hug;   // -1/+1 while following a shore round a lake too wide to plan around
+    GameDog *dog; // the dog walking with us, if any
+    GameBoat *boat;
+    double rowDir;
+    int boatCool;
+    WorldLadder ladder; // the one being climbed
+    double climbK;      // 0 at its foot, 1 at its top
+    double climbDir;    // +1 climbing up, -1 down: where the idle walker keeps going
+    int ladderCool;
+    int dockCool; // the idle walker won't head for a dock (it was out of reach)
+    VEC(gameFootprint) prints;
+    double cold; // how cold it is where the walker stands
+    double dawn; // dawn frost strength this frame
+    double wet;  // how full the puddles are
+    VEC(gameSplash) splashes;
+    double water;
+    double waterPan;
+    double falls;
+    double fallsPan;
+    double fire;            // nearness of a lit torch, for its crackle
+    VEC(SoundGround) Steps; // footfalls this tick, drained by the caller
+    double prom;            // smoothed prominence
+    int viewWant;           // ticks the view has wanted to switch
+    int viewHold;           // ticks since the last switch
+    char note[64];          // a brief card about something that happened
+    int noteT;
+    gamePointer ptr;
+    VEC(gameDrawable) ds; // the frame's sprites, kept to reuse the memory
+    VEC(double) cloudField;
+    gameView view; // what the last frame drew, for turning a click into a place or a thing
+    VEC(gameLight) lights;
+    VEC(gameChunk *) cols;  // Draw's chunk columns, kept to reuse the memory
+    ArtSprite *rowboats[3]; // art.Rowboat(oar) for oar -1, 0, 1, made once instead of every frame
+    char status[256], prompt[64];
+    bool Wandering;
+    bool chose; // the player sat down themselves
+    bool Wide;  // the view should zoom out: a hilltop, or resting
+} Game;
+
+Game *game_New(uint64_t seed);
+void game_Game_free(Game *g); // C only: stops the bakers and drops every chunk and sprite
+void game_Game_Update(Game *g, GameInput in);
+const char *game_Game_Status(Game *g);
+const char *game_Game_Region(Game *g);
+const char *game_Game_Note(Game *g);
+const char *game_Game_Prompt(Game *g);
+SoundParams game_Game_Audio(Game *g);
+void game_Game_Warm(Game *g, int w, int h);
+void game_Game_Draw(Game *g, GameRenderer *r);
+bool game_Game_Cursor(Game *g, int *x, int *y);
+Image *game_CursorImage(void); // the caller frees
+
+// ---------- save.go ----------
+
+// GameKept is something travelling with the walk: where its home is, where it is now, and how long it has been out.
+typedef struct {
+    int HomeX, HomeY;
+    uint64_t HomeVar;
+    double X, Y;
+    int T;
+} GameKept;
+
+// GameSave is everything needed to pick the walk up again; the world itself is a pure function of the seed.
+typedef struct {
+    uint64_t Seed;
+    double X, Y;
+    double Day;
+    int Weather;
+    bool HasBoat; // a boat we took, so a walk that ended on an island can row home
+    GameKept Boat;
+    bool HasDog; // the dog walking with us
+    GameKept Dog;
+} GameSave;
+
+GameSave game_Game_Snapshot(Game *g);
+Game *game_Resume(GameSave s);
+bool game_SavePath(char *buf, size_t n);
+bool game_WriteSave(const char *path, GameSave s);
+bool game_ReadSave(const char *path, GameSave *out);
+// C only: the exact bytes Go's json.Marshal writes, and the parser ReadSave uses; buf gets a NUL.
+bool game_MarshalSave(GameSave s, char *buf, size_t n);
+bool game_UnmarshalSave(const char *json, size_t len, GameSave *out);
+
+#endif

@@ -1,0 +1,73 @@
+// The window-independent half of the app (main.go's app): input mapping, the letterboxed fit, cards, the zoom dissolve.
+#ifndef PROWALK_APP_H
+#define PROWALK_APP_H
+
+#include "core.h"
+#include "game.h"
+#include "sound.h"
+
+enum { APP_W = 480, APP_H = 270 };
+
+typedef enum {
+    PK_LEFT,
+    PK_RIGHT,
+    PK_UP,
+    PK_DOWN,
+    PK_A,
+    PK_D,
+    PK_W,
+    PK_S,
+    PK_SHIFT_L,
+    PK_SHIFT_R,
+    PK_SPACE,
+    PK_T,
+    PK_N,
+    PK_E,
+    PK_M,
+    PK_H,
+    PK_F,
+    PK_COUNT
+} AppKey;
+
+typedef struct {
+    bool down[PK_COUNT];
+    bool pressed[PK_COUNT]; // went down since the last tick
+    int cx, cy;             // cursor in screen pixels
+    bool mouse_down;
+    bool touch; // a finger is down at (tx, ty)
+    int tx, ty;
+    bool closing;
+    double tps, fps; // only for the smoke-test report
+} AppInput;
+
+// Textures the platform keeps on the GPU; the app owns their pixels and says when they changed.
+enum { TEX_GAME, TEX_PREV, TEX_UI, TEX_CURSOR, TEX_COUNT };
+
+typedef struct {
+    int tex, x, y, k;
+    float alpha;
+} AppDraw;
+
+typedef struct App App;
+
+App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const char *save_path, bool resumed);
+void app_free(App *a);
+// app_update is one 60 Hz tick; false means quit (closing, or a smoke test is done).
+bool app_update(App *a, const AppInput *in);
+// app_draw composes a frame for a screen of sw x sh device pixels, filling the texture and draw lists below.
+void app_draw(App *a, int sw, int sh);
+void app_save(App *a);
+
+// After app_draw: clear to `letterbox`, upload any dirty textures, then draw `draws` in order with premultiplied alpha.
+extern const Color app_letterbox;
+const Image *app_texture(App *a, int tex, bool *dirty);
+int app_draws(const App *a, const AppDraw **draws);
+bool app_cursor_hidden(const App *a);
+bool app_take_fullscreen_toggle(App *a);
+
+// app_card and app_compose are exposed for tests and screenshots.
+void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha);
+Image *app_compose_shot(const Image *game, const Image *ui);
+bool app_write_png(const Image *img, const char *path);
+
+#endif

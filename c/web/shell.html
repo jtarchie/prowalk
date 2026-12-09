@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prowalk</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#2e2632}
+canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
+#status{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#faeccc;font:14px monospace}
+</style>
+</head>
+<body>
+<div id="status">loading…</div>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<script>
+// ?seed=N&new&frames=N pass through as the native flags, so the web build smoke-tests the same way
+const q = new URLSearchParams(location.search);
+const args = [];
+for (const k of ["seed", "frames"]) if (q.has(k)) args.push("-" + k, q.get(k));
+if (q.has("new")) args.push("-new");
+var Module = {
+  arguments: args,
+  canvas: document.getElementById("canvas"),
+  print: t => console.log(t),
+  printErr: t => console.warn(t),
+  preRun: [() => {
+    // the walk persists in IndexedDB; syncfs pulls it in before main runs
+    FS.mkdir("/save");
+    FS.mount(IDBFS, {}, "/save");
+    addRunDependency("syncfs");
+    FS.syncfs(true, () => removeRunDependency("syncfs"));
+  }],
+  onRuntimeInitialized: () => { document.getElementById("status").remove(); Module.canvas.focus(); },
+};
+addEventListener("visibilitychange", () => { if (document.hidden && Module._prowalk_save) Module._prowalk_save(); });
+addEventListener("pagehide", () => { if (Module._prowalk_save) Module._prowalk_save(); });
+// browsers start audio suspended until a gesture; resume any context on the first one
+["keydown", "pointerdown", "touchstart"].forEach(e => addEventListener(e, () => {
+  for (const c of (window.__audioContexts || [])) if (c.state !== "running") c.resume();
+}, { once: false, passive: true }));
+const AC = window.AudioContext || window.webkitAudioContext;
+if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this); } };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
