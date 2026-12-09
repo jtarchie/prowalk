@@ -172,4 +172,4 @@ pack: web
 	  $(WEB)/pack.html $(WEB)/prowalk-fn.js
 	mkdir -p $(WEB)/assets
 	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/prowalk-mt.png $(WEB)/assets/
-	cp web/prowalk-manifest.json $(WEB)/
+	cp web/prowalk-manifest.json web/prowalk.html $(WEB)/
