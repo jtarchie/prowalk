@@ -1,7 +1,11 @@
-/prowalk
+/go/prowalk
+/go/dist/
+/go/artgen
 /.scratch/
 *.png
 *.gif
 !docs/**
-/dist/
-/artgen
+/c/zig-out/
+/c/.zig-cache/
+/c/build/
+/c/testdata/
