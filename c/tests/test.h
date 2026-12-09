@@ -6,20 +6,20 @@
 #include <stdlib.h>
 
 static int test_failures;
-#define CHECK(cond, ...)                                                                                              \
-    do {                                                                                                              \
-        if (!(cond)) {                                                                                                \
-            fprintf(stderr, "%s:%d: CHECK(%s) failed: ", __FILE__, __LINE__, #cond);                                  \
-            fprintf(stderr, __VA_ARGS__);                                                                             \
-            fputc('\n', stderr);                                                                                      \
-            test_failures++;                                                                                          \
-        }                                                                                                             \
+#define CHECK(cond, ...)                                                                                               \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            fprintf(stderr, "%s:%d: CHECK(%s) failed: ", __FILE__, __LINE__, #cond);                                   \
+            fprintf(stderr, __VA_ARGS__);                                                                              \
+            fputc('\n', stderr);                                                                                       \
+            test_failures++;                                                                                           \
+        }                                                                                                              \
     } while (0)
-#define RUN(fn)                                                                                                       \
-    do {                                                                                                              \
-        int before_ = test_failures;                                                                                  \
-        fn();                                                                                                         \
-        fprintf(stderr, "%s %s\n", test_failures == before_ ? "ok  " : "FAIL", #fn);                                 \
+#define RUN(fn)                                                                                                        \
+    do {                                                                                                               \
+        int before_ = test_failures;                                                                                   \
+        fn();                                                                                                          \
+        fprintf(stderr, "%s %s\n", test_failures == before_ ? "ok  " : "FAIL", #fn);                                   \
     } while (0)
 #define TEST_END() (test_failures ? (fprintf(stderr, "%d failure(s)\n", test_failures), 1) : 0)
 

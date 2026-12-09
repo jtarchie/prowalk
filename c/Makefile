@@ -11,9 +11,16 @@ WARN    := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wdouble-promo
 CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -D_DEFAULT_SOURCE
 LDLIBS  += -lm -lpthread
 
+# PKGS="art world" limits the build to core plus those packages, in its own build dir, so parallel ports don't collide.
+ifdef PKGS
+SRC     := src/core.c $(foreach p,$(PKGS),$(wildcard src/$(p)_*.c))
+TESTS   := tests/core_test.c $(foreach p,$(PKGS),$(wildcard tests/$(p)_test.c))
+BUILD   := build/pkg-$(subst $(eval) ,-,$(PKGS))
+else
 SRC     := $(filter-out src/main.c src/platform_raylib.c,$(wildcard src/*.c))
 TESTS   := $(wildcard tests/*_test.c)
 BUILD   := build
+endif
 
 .PHONY: all test golden fmt fmt-check lint tidy cppcheck clean asan
 
@@ -44,17 +51,17 @@ golden:
 	cd ../go && GOLDEN=$(CURDIR)/testdata/golden go test ./... -run Golden -count=1
 
 fmt:
-	$(LLVM)/clang-format -i src/*.c src/*.h tests/*.c tests/*.h tools/*.c
+	$(LLVM)/clang-format -i src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
 
 fmt-check:
-	$(LLVM)/clang-format --dry-run -Werror src/*.c src/*.h tests/*.c tests/*.h tools/*.c
+	$(LLVM)/clang-format --dry-run -Werror src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
 
 tidy:
-	$(LLVM)/clang-tidy --quiet $(filter-out src/platform_raylib.c,$(wildcard src/*.c)) -- $(CFLAGS)
+	$(LLVM)/clang-tidy --quiet $(SRC) -- $(CFLAGS)
 
 cppcheck:
 	cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --inline-suppr \
-	  --suppress=missingIncludeSystem -Isrc src
+	  --suppress=missingIncludeSystem -Isrc $(SRC)
 
 lint: fmt-check tidy cppcheck
 

@@ -154,9 +154,7 @@ static uint64_t hash_bytes(const void *key, size_t n) {
     return h ^ (h >> 29);
 }
 
-void map_init(Map *m, size_t ksize, size_t vsize) {
-    *m = (Map){.ksize = ksize, .vsize = vsize};
-}
+void map_init(Map *m, size_t ksize, size_t vsize) { *m = (Map){.ksize = ksize, .vsize = vsize}; }
 
 void map_free(Map *m) {
     free(m->slots);

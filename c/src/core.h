@@ -85,37 +85,37 @@ typedef struct {
 
 static inline Rand rand_pcg(uint64_t seed1, uint64_t seed2) { return (Rand){seed1, seed2}; }
 uint64_t rand_uint64(Rand *r);
-double rand_float64(Rand *r); // [0,1)
+double rand_float64(Rand *r);  // [0,1)
 int rand_intn(Rand *r, int n); // [0,n); n must be > 0
 
 // ---------- vectors: VEC(T) is Go's []T ----------
 
-#define VEC(T)                                                                                                        \
-    struct {                                                                                                          \
-        T *data;                                                                                                      \
-        int len, cap;                                                                                                 \
+#define VEC(T)                                                                                                         \
+    struct {                                                                                                           \
+        T *data;                                                                                                       \
+        int len, cap;                                                                                                  \
     }
-#define vec_reserve(v, n)                                                                                             \
-    do {                                                                                                              \
-        if ((n) > (v)->cap) {                                                                                         \
-            int nc_ = (v)->cap ? (v)->cap * 2 : 8;                                                                    \
-            while (nc_ < (n))                                                                                         \
-                nc_ *= 2;                                                                                             \
-            (v)->data = xrealloc((v)->data, (size_t)nc_ * sizeof(*(v)->data));                                        \
-            (v)->cap = nc_;                                                                                           \
-        }                                                                                                             \
+#define vec_reserve(v, n)                                                                                              \
+    do {                                                                                                               \
+        if ((n) > (v)->cap) {                                                                                          \
+            int nc_ = (v)->cap ? (v)->cap * 2 : 8;                                                                     \
+            while (nc_ < (n))                                                                                          \
+                nc_ *= 2;                                                                                              \
+            (v)->data = xrealloc((v)->data, (size_t)nc_ * sizeof(*(v)->data));                                         \
+            (v)->cap = nc_;                                                                                            \
+        }                                                                                                              \
     } while (0)
-#define vec_push(v, x)                                                                                                \
-    do {                                                                                                              \
-        vec_reserve((v), (v)->len + 1);                                                                               \
-        (v)->data[(v)->len++] = (x);                                                                                  \
+#define vec_push(v, x)                                                                                                 \
+    do {                                                                                                               \
+        vec_reserve((v), (v)->len + 1);                                                                                \
+        (v)->data[(v)->len++] = (x);                                                                                   \
     } while (0)
 #define vec_clear(v) ((v)->len = 0)
-#define vec_free(v)                                                                                                   \
-    do {                                                                                                              \
-        free((v)->data);                                                                                              \
-        (v)->data = NULL;                                                                                             \
-        (v)->len = (v)->cap = 0;                                                                                      \
+#define vec_free(v)                                                                                                    \
+    do {                                                                                                               \
+        free((v)->data);                                                                                               \
+        (v)->data = NULL;                                                                                              \
+        (v)->len = (v)->cap = 0;                                                                                       \
     } while (0)
 
 // Go's map[K]V; keys compare by memcmp, so zero any padding in a key struct before use.

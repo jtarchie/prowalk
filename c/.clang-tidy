@@ -1,0 +1,25 @@
+# Bug-finding checks on; style checks that fight a faithful port of Go (magic numbers, short names, long functions) off.
+Checks: >
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-misleading-indentation,
+  readability-redundant-*,
+  readability-duplicate-include,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-switch-missing-default-case,
+  -bugprone-signed-bitwise,
+  -cert-err33-c,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -cert-msc32-c,
+  -cert-msc51-cpp
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/.*'
