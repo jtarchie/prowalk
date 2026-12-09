@@ -52,14 +52,15 @@ static const int keymap[PK_COUNT] = {
 };
 
 #ifdef __EMSCRIPTEN__
-// The canvas tracks the page at device-pixel resolution so integer scaling stays crisp on high-DPI screens.
-EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); });
-EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); });
+// clang-format off: these bodies are JavaScript, and the canvas tracks the page in device pixels so scaling stays crisp
+EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); })
+EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
 EM_JS(void, fit_canvas_css, (void), {
     var c = Module.canvas;
     c.style.width = window.innerWidth + 'px';
     c.style.height = window.innerHeight + 'px';
-});
+})
+// clang-format on
 #endif
 
 static double input_scale(void) {
@@ -75,6 +76,14 @@ static void read_input(AppInput *in) {
     for (int k = 0; k < PK_COUNT; k++) {
         in->down[k] = IsKeyDown(keymap[k]);
         in->pressed[k] = IsKeyPressed(keymap[k]);
+    }
+    // a tap shorter than a frame never shows as held, but it is still in raylib's queue of presses
+    for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed()) {
+        for (int k = 0; k < PK_COUNT; k++) {
+            if (keymap[k] == key) {
+                in->pressed[k] = true;
+            }
+        }
     }
     double s = input_scale();
     Vector2 m = GetMousePosition();
@@ -199,6 +208,7 @@ static void frame(void) {
 
 #ifdef __EMSCRIPTEN__
 // The page calls this when it is hidden or closed, since a tab can be killed without warning after that.
+EMSCRIPTEN_KEEPALIVE void prowalk_save(void);
 EMSCRIPTEN_KEEPALIVE void prowalk_save(void) {
     if (app) {
         app_save(app);

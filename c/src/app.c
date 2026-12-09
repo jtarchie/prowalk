@@ -9,9 +9,18 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+// clang-format off: JavaScript body; localStorage writes synchronously, so the walk survives a tab closing at once
+EM_JS(void, keep_save, (const char *path), {
+    try {
+        localStorage.setItem("prowalk.save", FS.readFile(UTF8ToString(path), {encoding : "utf8"}));
+    } catch (e) {
+        console.warn("could not keep the walk", e);
+    }
+})
+// clang-format on
 #endif
 
-#include "stb_image_write.h"
+#include "png_write.h"
 
 enum { FADE_FRAMES = 45, HINT_FRAMES = 12 * 60, MAX_WORK = 1 << 16 };
 
@@ -96,11 +105,7 @@ void app_save(App *a) {
         fprintf(stderr, "could not save the walk to %s\n", a->save_path);
     }
 #ifdef __EMSCRIPTEN__
-    EM_ASM(FS.syncfs(
-        false, function(e) {
-            if (e)
-                console.warn("save sync failed", e);
-        }););
+    keep_save(a->save_path);
 #endif
 }
 
@@ -311,7 +316,7 @@ Image *app_compose_shot(const Image *game, const Image *ui) {
 }
 
 bool app_write_png(const Image *img, const char *path) {
-    return stbi_write_png(path, rect_dx(img->rect), rect_dy(img->rect), 4, img->pix, img->stride) != 0;
+    return png_write(path, rect_dx(img->rect), rect_dy(img->rect), img->pix, img->stride) != 0;
 }
 
 void app_draw(App *a, int sw, int sh) {

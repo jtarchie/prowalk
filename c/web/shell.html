@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>prowalk</title>
+<link rel="icon" href="data:,">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#2e2632}
 canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
@@ -19,17 +20,17 @@ const q = new URLSearchParams(location.search);
 const args = [];
 for (const k of ["seed", "frames"]) if (q.has(k)) args.push("-" + k, q.get(k));
 if (q.has("new")) args.push("-new");
+if (q.has("shot")) args.push("-shot", "/shot.png"); // read back with FS.readFile for a pixel check
 var Module = {
   arguments: args,
   canvas: document.getElementById("canvas"),
   print: t => console.log(t),
   printErr: t => console.warn(t),
   preRun: [() => {
-    // the walk persists in IndexedDB; syncfs pulls it in before main runs
+    // the walk lives in localStorage: a 200-byte save written synchronously survives a tab closing mid-write
     FS.mkdir("/save");
-    FS.mount(IDBFS, {}, "/save");
-    addRunDependency("syncfs");
-    FS.syncfs(true, () => removeRunDependency("syncfs"));
+    try { const s = localStorage.getItem("prowalk.save"); if (s) FS.writeFile("/save/save.json", s); }
+    catch (e) { console.warn("could not load the saved walk", e); }
   }],
   onRuntimeInitialized: () => { document.getElementById("status").remove(); Module.canvas.focus(); },
 };
@@ -37,7 +38,7 @@ addEventListener("visibilitychange", () => { if (document.hidden && Module._prow
 addEventListener("pagehide", () => { if (Module._prowalk_save) Module._prowalk_save(); });
 // browsers start audio suspended until a gesture; resume any context on the first one
 ["keydown", "pointerdown", "touchstart"].forEach(e => addEventListener(e, () => {
-  for (const c of (window.__audioContexts || [])) if (c.state !== "running") c.resume();
+  for (const c of (window.__audioContexts || [])) if (c.state === "suspended") c.resume();
 }, { once: false, passive: true }));
 const AC = window.AudioContext || window.webkitAudioContext;
 if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this); } };

@@ -22,15 +22,16 @@ TESTS   := $(wildcard tests/*_test.c)
 BUILD   := build
 endif
 
+.DELETE_ON_ERROR:
 .PHONY: all test golden fmt fmt-check lint tidy cppcheck clean asan prowalk
 
 all: $(BUILD)/prowalk
 
 # Vendored code builds without our warning set and stays out of format and lint: it isn't ours to restyle.
 VENDOR_OBJ := $(BUILD)/vendor/stb_impl.o
-$(VENDOR_OBJ): vendor/stb/stb_impl.c vendor/stb/stb_image_write.h
+$(VENDOR_OBJ): vendor/stb/stb_impl.c vendor/stb/stb_image_write.h vendor/stb/png_write.h
 	@mkdir -p $(@D)
-	$(CC) -std=c17 $(OPT) -c $< -o $@
+	$(CC) -std=c17 $(OPT) -Ivendor/stb -c $< -o $@
 
 $(BUILD)/libprowalk.a: $(SRC:%.c=$(BUILD)/%.o) $(VENDOR_OBJ)
 	@mkdir -p $(@D)
@@ -81,7 +82,7 @@ clean:
 
 RAYLIB_NATIVE ?= /opt/homebrew/opt/raylib
 NATIVE_LIBS   := $(RAYLIB_NATIVE)/lib/libraylib.a -framework Cocoa -framework IOKit -framework CoreVideo \
-                 -framework OpenGL -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+                 -framework OpenGL -framework QuartzCore -framework Metal -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
 APP_SRC       := src/main.c
 
 $(BUILD)/prowalk: $(APP_SRC) $(BUILD)/libprowalk.a
@@ -91,7 +92,8 @@ WEB      := build-web
 RL       := vendor/raylib/src
 RL_OBJS  := $(patsubst %,$(WEB)/raylib/%.o,rcore rshapes rtextures rtext raudio)
 WEB_OPT  ?= -O3
-WEB_CF   := -std=c17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128
+# EM_ASM and EM_JS need GNU extensions, so the web objects build as gnu17; native stays strict c17
+WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128
 
 $(WEB)/raylib/%.o: $(RL)/%.c
 	@mkdir -p $(@D)
@@ -103,13 +105,13 @@ $(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
 
 $(WEB)/obj/stb_impl.o: vendor/stb/stb_impl.c
 	@mkdir -p $(@D)
-	emcc -std=c17 $(WEB_OPT) -c $< -o $@
+	emcc -std=c17 $(WEB_OPT) -Ivendor/stb -c $< -o $@
 
 WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(wildcard src/*.c)) $(WEB)/obj/stb_impl.o
 
 $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
 	emcc $(WEB_OPT) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
-	  -sEXPORTED_RUNTIME_METHODS=callMain -sINITIAL_MEMORY=128MB -lidbfs.js --shell-file web/shell.html
+	  -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString -sINITIAL_MEMORY=128MB --shell-file web/shell.html
 
 .PHONY: web serve
 web: $(WEB)/index.html
@@ -134,3 +136,8 @@ $(RL)/raylib.h:
 	tar xzf vendor/raylib-dl/raylib.tar.gz -C vendor/raylib-dl raylib-$(RAYLIB_VERSION)/src raylib-$(RAYLIB_VERSION)/LICENSE
 	rm -rf vendor/raylib && mv vendor/raylib-dl/raylib-$(RAYLIB_VERSION) vendor/raylib && rm -rf vendor/raylib-dl
 $(RL_OBJS): $(RL)/raylib.h
+
+# Before/after screenshots: the Go build against the C build, pixel for pixel.
+.PHONY: compare
+compare: $(BUILD)/shot
+	tools/compare.sh
