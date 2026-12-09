@@ -1,4 +1,4 @@
-// Hot-path timings to set beside `go test ./game -bench .`; build with `make build/pkg-<pkgs>/tests/game_bench`.
+// Hot-path timings to set beside `go test ./game -bench .`; run with `make bench`.
 #include "../src/game_internal.h"
 #include "test.h"
 
@@ -67,6 +67,11 @@ int main(void) {
     bench("Draw480Day", 480, 270, 0.45, 1, draw);
     bench("Draw480Night", 480, 270, 0.95, 0, draw);
     bench("Draw960NightRain", 960, 540, 0.95, 4, draw);
+    // a phone's views: its screen's shape upright and sideways, and the wide step of each
+    bench("DrawPhoneUpright", 292, 633, 0.45, 1, draw);
+    bench("DrawPhoneSideways", 633, 292, 0.45, 1, draw);
+    bench("DrawPhoneWide", 390, 844, 0.45, 1, draw);
+    bench("DrawPhoneWideRain", 390, 844, 0.95, 4, draw);
     bench("Update", 480, 270, 0.45, 1, update);
     bench("Walk", 480, 270, 0.45, 1, walk);
     World *w = world_New(7);

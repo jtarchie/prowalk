@@ -80,8 +80,11 @@ struct App {
     int inset[4];    // top, right, bottom, left in screen pixels: the notch and the home bar
     int ui_inset[4]; // the same in card-layer pixels, from the last draw
     char version[48];
-    bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
-    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
+    double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
+    int frame_n;
+    char frame_text[48]; // the last full window, for the info card
+    bool ui_press;       // this touch landed on the ? button or the card, so the walker doesn't go there
+    Point ui_at;         // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
     const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
@@ -562,8 +565,18 @@ void app_draw(App *a, int sw, int sh) {
     }
     double t0 = now_seconds();
     game_Game_Draw(a->g, r);
+    double work = a->upd + now_seconds() - t0;
     if (a->max_frames > 0 && a->nwork <= a->max_frames) {
-        a->work[a->nwork++] = a->upd + now_seconds() - t0;
+        a->work[a->nwork++] = work;
+    }
+    // two seconds at a time, so the card reads steadily and its worst is a recent worst
+    a->frame_sum += work;
+    a->frame_max = fmax(a->frame_max, work);
+    if (++a->frame_n == 120) {
+        snprintf(a->frame_text, sizeof a->frame_text, "frame %.1f ms  worst %.1f", a->frame_sum / 120 * 1e3,
+                 a->frame_max * 1e3);
+        a->frame_sum = a->frame_max = 0;
+        a->frame_n = 0;
     }
     const Image *img = r->Img;
     a->last = r->Img;
@@ -587,8 +600,11 @@ void app_draw(App *a, int sw, int sh) {
         card(a->ui, hint, 4, left, top, 14, 1);
     } else if (a->hud) {
         int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
-        if (a->version[0] && n < 16) {
+        if (a->version[0] && n < 15) {
             lines[n++] = a->version;
+            if (a->frame_text[0]) {
+                lines[n++] = a->frame_text; // of the 16.7 ms a 60 fps frame has; how a phone is really doing
+            }
         }
         card(a->ui, lines, n, left, top, 14, 1);
     } else if (a->hint_t > 0 && !a->help) {

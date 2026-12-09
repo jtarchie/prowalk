@@ -132,6 +132,11 @@ $(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
 	$(CC) $(CFLAGS) $< $(BUILD)/libprowalk.a -o $@ $(LDLIBS)
 
 # The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
+# Hot-path timings, the twin of `go test ./game -bench .`; not part of check, since it measures rather than judges.
+.PHONY: bench
+bench: $(BUILD)/tests/game_bench
+	$(BUILD)/tests/game_bench
+
 .PHONY: check
 check: fmt-check tidy cppcheck test asan
 
