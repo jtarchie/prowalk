@@ -143,6 +143,8 @@ compare: $(BUILD)/shot
 	BUILD=$(BUILD) tools/compare.sh
 
 # The web build as one lossless PNG plus web/pack.html, for hosts that only take pages and images.
+# The page asks for the PNG by its hash, so a new build is never served from a stale cache.
 .PHONY: pack
 pack: web
 	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
+	sed "s/PACK_VERSION/$$(shasum -a 256 $(WEB)/prowalk.png | cut -c1-12)/" web/pack.html > $(WEB)/pack.html

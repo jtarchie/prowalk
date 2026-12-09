@@ -8,6 +8,8 @@ enum {
     dragToSteer = 6,  // px the pointer moves while pressed before a click becomes steering
     goalGiveUp = 8 *
         60, // no closer for this long and a click target is dropped; long enough to walk a detour round a pond
+    followEdge =
+        6, // px from the frame's edge where following stops, so leaving for the browser doesn't drag the walker
 };
 #define actReach 12.0 // px from a thing that counts as there, before doing its action
 
@@ -242,6 +244,17 @@ void game_Game_usePointer(Game *g, GameInput *in) {
                 pt->goal = (gameGoal){.x = x, .y = y, .best = HUGE_VAL};
                 pt->hasGoal = true;
             }
+        }
+    }
+    // a moved mouse is a destination; sitting, wandering or a click on a thing aren't interrupted by a nudge
+    bool inside =
+        pt->x >= followEdge && pt->y >= followEdge && pt->x < g->view.w - followEdge && pt->y < g->view.h - followEdge;
+    if (in->Follow && pt->on && pt->still == 0 && !in->Down && !keys && inside && !g->Player.Sitting && !g->Wandering &&
+        !(pt->hasGoal && pt->goal.hasThing)) {
+        double x, y;
+        if (game_Game_pick(g, pt->x, pt->y, &x, &y)) {
+            pt->goal = (gameGoal){.x = x, .y = y, .best = HUGE_VAL};
+            pt->hasGoal = true;
         }
     }
     if (pt->hasGoal && !keys) {

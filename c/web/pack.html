@@ -49,7 +49,7 @@ if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a)
 // the host takes only images, so the build ships as one lossless PNG (tools/pngpack.py): [count][lengths][js][wasm]
 (async () => {
   try {
-    const png = new Uint8Array(await (await fetch("assets/prowalk.png")).arrayBuffer());
+    const png = new Uint8Array(await (await fetch("assets/prowalk.png?v=PACK_VERSION")).arrayBuffer());
     const dv = new DataView(png.buffer);
     let w = 0, idat = [];
     for (let p = 8; p < png.length;) {

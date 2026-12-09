@@ -373,6 +373,33 @@ static void test_single_threaded_chunks(void) {
     game_Game_free(h);
 }
 
+// test_mouse_follow: a mouse that moved is a destination with no click, the walker stops there, and a finger isn't.
+static void test_mouse_follow(void) {
+    for (int follow = 0; follow < 2; follow++) {
+        Game *g = game_New(7);
+        GameRenderer *r = game_NewRenderer(480, 270);
+        g->Wandering = false;
+        pinDraw(g, r);
+        double x0 = g->Player.X, x1 = 0;
+        GameInput in = {.Pointer = true, .PX = 330, .PY = 140, .Follow = follow == 1};
+        for (int i = 0; i < 600; i++) {
+            game_Game_Update(g, in);
+            game_Game_Draw(g, r);
+            if (i == 540) {
+                x1 = g->Player.X;
+            }
+        }
+        if (follow) {
+            CHECK(g->Player.X - x0 > 40, "followed only %.1f px", g->Player.X - x0);
+            CHECK(fabs(g->Player.X - x1) < 0.5, "still walking after arriving: %.1f px", g->Player.X - x1);
+        } else {
+            CHECK(fabs(g->Player.X - x0) < 0.5, "a hovering finger moved the walker %.1f px", g->Player.X - x0);
+        }
+        game_Renderer_free(r);
+        game_Game_free(g);
+    }
+}
+
 static void test_long_walk_memory_bounded(void) {
     Game *g = game_New(7);
     GameRenderer *r = game_NewRenderer(480, 270);
@@ -1640,6 +1667,7 @@ int main(void) {
     RUN(test_pace);
     RUN(test_bake_independent_of_order);
     RUN(test_single_threaded_chunks);
+    RUN(test_mouse_follow);
     RUN(test_long_walk_memory_bounded);
     RUN(test_wander_never_stuck);
     RUN(test_walker_faces_travel_direction);

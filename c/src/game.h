@@ -20,6 +20,7 @@ typedef struct {
     bool Pointer; // the mouse or a touch is over the frame, and mouse play is on
     int PX, PY;   // where, in frame pixels
     bool Down;    // the button (or a finger) is down
+    bool Follow;  // a mouse, not a finger: the walker heads for it whenever it moves, no click needed
 } GameInput;
 
 // ---------- player.go ----------

@@ -26,6 +26,7 @@ typedef enum {
     PK_M,
     PK_H,
     PK_F,
+    PK_SLASH, // ? on most layouts; read with or without shift
     PK_COUNT
 } AppKey;
 

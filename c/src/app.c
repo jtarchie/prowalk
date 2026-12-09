@@ -30,7 +30,18 @@ static const char *const hint[] = {
     "WASD walk   shift hurry   space wander",
     "E sit, row, invite   click go   hold steer",
     "T time  N weather  M sound  H info  F full",
+    "? help",
 };
+
+// a finger has no keys: the touch card says so, and its rows below the first are buttons
+static const char *const touch_hint[] = {
+    "tap to go   hold to steer",
+    "tap the dog, a bench or a boat",
+    "? more",
+};
+
+enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_CLOSE, T_ROWS };
+enum { TOUCH_ROW = 20, BUTTON = 24, UI_MARGIN = 6 }; // touch rows and the ? button are bigger than text, for thumbs
 
 struct App {
     Game *g;
@@ -58,6 +69,13 @@ struct App {
     int hint_t;
     Point last_cursor;
     bool cursor_hidden, fullscreen_toggle;
+    bool help;       // the controls card, held open by ? until ? again
+    bool touch_seen; // a finger has been used: the touch card and the ? button replace the keyboard card
+    bool first_touch;
+    bool finger;   // a finger is down right now; touch above means the pointer was last a finger
+    bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
+    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
+    int ui_k;
     const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
     AppDraw draws[TEX_COUNT];
@@ -116,6 +134,76 @@ static int cmp_double(const void *x, const void *y) {
     return (a > b) - (a < b);
 }
 
+// touch_rows are the touch card's lines, with the sound row saying what a tap would do.
+static int touch_rows(const App *a, const char *rows[T_ROWS]) {
+    rows[0] = "tap to go   hold to steer";
+    rows[T_WANDER] = a->g->Wandering ? "stop wandering" : "wander";
+    rows[T_TIME] = "time faster";
+    rows[T_WEATHER] = "weather";
+    rows[T_SOUND] = a->synth->Muted ? "sound on" : "sound off";
+    rows[T_INFO] = a->hud ? "hide info" : "info";
+    rows[T_FULL] = "full screen";
+    rows[T_CLOSE] = "close";
+    return T_ROWS;
+}
+
+static int card_w(const char *const *lines, int n) {
+    int w = 0;
+    for (int i = 0; i < n; i++) {
+        w = imax(w, (int)strlen(lines[i]) * FONT_ADVANCE);
+    }
+    return w + 12;
+}
+
+// touch_ui acts on a finger landing on the ? button or a row of the open touch card; true means it did.
+static bool touch_ui(App *a, int x, int y, GameInput *gi) {
+    if (a->ui_k == 0) {
+        return false;
+    }
+    int ux = (x - a->ui_at.x) / a->ui_k, uy = (y - a->ui_at.y) / a->ui_k;
+    if (ux >= APP_W - UI_MARGIN - BUTTON && ux < APP_W - UI_MARGIN && uy >= UI_MARGIN && uy < UI_MARGIN + BUTTON) {
+        a->help = !a->help;
+        a->hint_t = 0;
+        return true;
+    }
+    if (!a->help) {
+        return false;
+    }
+    const char *rows[T_ROWS];
+    int n = touch_rows(a, rows);
+    int row = (uy - UI_MARGIN - 3) / TOUCH_ROW;
+    if (ux < UI_MARGIN || ux >= UI_MARGIN + card_w(rows, n) || uy < UI_MARGIN || row >= n) {
+        return false;
+    }
+    switch (row) {
+    case T_WANDER:
+        gi->ToggleWander = true;
+        break;
+    case T_TIME:
+        gi->CycleTime = true;
+        break;
+    case T_WEATHER:
+        gi->NextWeather = true;
+        break;
+    case T_SOUND:
+        a->synth->Muted = !a->synth->Muted;
+        break;
+    case T_INFO:
+        a->hud = !a->hud;
+        a->help = false; // the info card sits where this one does
+        break;
+    case T_FULL:
+        a->fullscreen_toggle = true;
+        break;
+    case T_CLOSE:
+        a->help = false;
+        break;
+    default:
+        break;
+    }
+    return true; // the first row only explains, but a tap on it still belongs to the card
+}
+
 // pointer reads the mouse, or the first touch, in frame pixels; outside the frame it is absent.
 static void pointer(App *a, const AppInput *in, GameInput *gi) {
     a->cursor_hidden = false;
@@ -126,16 +214,34 @@ static void pointer(App *a, const AppInput *in, GameInput *gi) {
     bool down = in->mouse_down;
     bool moved = x != a->last_cursor.x || y != a->last_cursor.y;
     a->last_cursor = pt(x, y);
+    bool start = in->touch && !a->finger, lift = !in->touch && a->finger;
+    a->finger = in->touch;
+    if (lift) {
+        a->ui_press = false;
+        if (a->first_touch && !a->help) {
+            a->hint_t = 5 * 60; // the card just switched to touch wording; once the finger lifts, give it a moment
+        }
+        a->first_touch = false;
+    }
     if (in->touch) {
         x = in->tx;
         y = in->ty;
         down = true;
+        if (start) {
+            a->ui_press = touch_ui(a, x, y, gi);
+            a->first_touch = a->first_touch || !a->touch_seen;
+        }
         a->touch = true;
+        a->touch_seen = true;
     } else if (a->touch && !moved) {
         return; // a finger lifted: no hover, and no cursor left behind where it was
     } else {
         a->touch = false;
     }
+    if (a->ui_press) {
+        return;
+    }
+    gi->Follow = !a->touch;
     int px = (x - a->fit.x) / a->fit_k, py = (y - a->fit.y) / a->fit_k;
     if (x < a->fit.x || y < a->fit.y || px >= a->fit_size.x || py >= a->fit_size.y) {
         return; // over the letterbox
@@ -190,6 +296,10 @@ bool app_update(App *a, const AppInput *in) {
     }
     if (in->pressed[PK_F]) {
         a->fullscreen_toggle = true;
+    }
+    if (in->pressed[PK_SLASH]) {
+        a->help = !a->help;
+        a->hint_t = 0; // the startup card shouldn't reappear when help closes
     }
     pointer(a, in, &gi);
     if (a->hint_t > 0) {
@@ -257,21 +367,11 @@ static void text(Image *dst, const char *s, int x, int y, Color ink) {
     }
 }
 
-// app_card is a soft plum panel of cream text; bottom centres it above the lower edge, otherwise it sits top-left.
-void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha) {
+// card is a soft plum panel of cream text, one line per row of row px, at (x, y).
+static void card(Image *dst, const char *const *lines, int n, int x, int y, int row, float alpha) {
     const Color ink = {0xfa, 0xec, 0xcc, 0xff};
     const Color panel = {0x2e, 0x26, 0x32, 0xc8};
-    int w = 0;
-    for (int i = 0; i < n; i++) {
-        w = imax(w, (int)strlen(lines[i]) * 7);
-    }
-    w += 12;
-    int h = n * 14 + 6;
-    int x = margin, y = margin;
-    if (bottom) {
-        x = (rect_dx(dst->rect) - w) / 2;
-        y = rect_dy(dst->rect) - h - margin;
-    }
+    int w = card_w(lines, n), h = n * row + 6;
     Color bg = panel;
     bg.a = (uint8_t)((float)bg.a * alpha);
     bg = premul((Color){bg.r, bg.g, bg.b, 255}, (float)bg.a / 255.0f);
@@ -282,8 +382,18 @@ void app_card(Image *dst, const char *const *lines, int n, int margin, bool bott
     }
     Color in = premul(ink, alpha);
     for (int i = 0; i < n; i++) {
-        text(dst, lines[i], x + 6, y + 3 + i * 14, in);
+        text(dst, lines[i], x + 6, y + 3 + i * row + (row - 14) / 2, in);
     }
+}
+
+// app_card is a card of text rows; bottom centres it above the lower edge, otherwise it sits top-left.
+void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha) {
+    int x = margin, y = margin;
+    if (bottom) {
+        x = (rect_dx(dst->rect) - card_w(lines, n)) / 2;
+        y = rect_dy(dst->rect) - (n * 14 + 6) - margin;
+    }
+    card(dst, lines, n, x, y, 14, alpha);
 }
 
 // Splits on newlines into at most 16 lines that point into buf.
@@ -348,11 +458,26 @@ void app_draw(App *a, int sw, int sh) {
     image_clear(a->ui, (Color){0, 0, 0, 0});
     char buf[2048];
     const char *lines[16];
-    if (a->hud) {
+    if (a->help && a->touch_seen) {
+        const char *rows[T_ROWS];
+        int n = touch_rows(a, rows);
+        card(a->ui, rows, n, UI_MARGIN, UI_MARGIN, TOUCH_ROW, 1);
+    } else if (a->help) {
+        app_card(a->ui, hint, 4, UI_MARGIN, false, 1);
+    } else if (a->hud) {
         int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
-        app_card(a->ui, lines, n, 6, false, 1);
+        app_card(a->ui, lines, n, UI_MARGIN, false, 1);
     } else if (a->hint_t > 0) {
-        app_card(a->ui, hint, 3, 6, false, fminf(1, (float)a->hint_t / 60));
+        float alpha = fminf(1, (float)a->hint_t / 60);
+        if (a->touch_seen) {
+            app_card(a->ui, touch_hint, 3, UI_MARGIN, false, alpha);
+        } else {
+            app_card(a->ui, hint, 4, UI_MARGIN, false, alpha);
+        }
+    }
+    if (a->touch_seen) {
+        const char *q = "?";
+        card(a->ui, &q, 1, APP_W - UI_MARGIN - card_w(&q, 1), UI_MARGIN, BUTTON - 6, a->help ? 1.0f : 0.7f);
     }
     const char *note = game_Game_Note(a->g);
     const char *prompt = game_Game_Prompt(a->g);
@@ -384,7 +509,9 @@ void app_draw(App *a, int sw, int sh) {
             (AppDraw){TEX_PREV, a->prev_at.x, a->prev_at.y, a->prev_k, (float)a->fade / (float)FADE_FRAMES};
         a->fade--;
     }
-    a->draws[a->ndraws++] = (AppDraw){TEX_UI, (sw - APP_W * bk) / 2, (sh - APP_H * bk) / 2, bk, 1};
+    a->ui_at = pt((sw - APP_W * bk) / 2, (sh - APP_H * bk) / 2);
+    a->ui_k = bk;
+    a->draws[a->ndraws++] = (AppDraw){TEX_UI, a->ui_at.x, a->ui_at.y, bk, 1};
     int cx, cy;
     if (game_Game_Cursor(a->g, &cx, &cy)) {
         // the cursor last of all, above the cards and the dissolve, at the normal view's pixel size

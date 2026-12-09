@@ -49,6 +49,7 @@ static const int keymap[PK_COUNT] = {
     [PK_M] = KEY_M,
     [PK_H] = KEY_H,
     [PK_F] = KEY_F,
+    [PK_SLASH] = KEY_SLASH,
 };
 
 #ifdef __EMSCRIPTEN__
@@ -86,6 +87,15 @@ static void latch_presses(void) {
     }
 }
 
+// raylib's web touches are in CSS pixels, unlike its mouse; natively both share the mouse's scale.
+static double touch_scale(void) {
+#ifdef __EMSCRIPTEN__
+    return (double)GetRenderWidth() / (double)GetScreenWidth();
+#else
+    return input_scale();
+#endif
+}
+
 static void read_input(AppInput *in) {
     memset(in, 0, sizeof *in);
     for (int k = 0; k < PK_COUNT; k++) {
@@ -101,8 +111,8 @@ static void read_input(AppInput *in) {
     if (GetTouchPointCount() > 0) {
         Vector2 t = GetTouchPosition(0);
         in->touch = true;
-        in->tx = (int)((double)t.x * s);
-        in->ty = (int)((double)t.y * s);
+        in->tx = (int)((double)t.x * touch_scale());
+        in->ty = (int)((double)t.y * touch_scale());
     }
 #ifndef __EMSCRIPTEN__
     in->closing = WindowShouldClose();
