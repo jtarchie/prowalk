@@ -141,3 +141,8 @@ $(RL_OBJS): $(RL)/raylib.h
 .PHONY: compare
 compare: $(BUILD)/shot
 	BUILD=$(BUILD) tools/compare.sh
+
+# The web build as one lossless PNG plus web/pack.html, for hosts that only take pages and images.
+.PHONY: pack
+pack: web
+	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
