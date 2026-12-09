@@ -1,0 +1,211 @@
+#include "world_internal.h"
+
+#include <string.h>
+
+int world_floorDiv(int a, int b) {
+    int q = a / b;
+    if (a % b != 0 && (a < 0) != (b < 0)) {
+        q--;
+    }
+    return q;
+}
+
+bool world_Thing_Eq(const WorldThing *a, const WorldThing *b) {
+    return a->Kind == b->Kind && a->Var == b->Var && a->WX == b->WX && a->WY == b->WY && a->Flip == b->Flip &&
+           a->Shadow == b->Shadow && a->Autumn == b->Autumn && a->Snowy == b->Snowy;
+}
+
+// Cell decides what, if anything, grows in a scatter cell.
+WorldThing world_World_Cell(World *w, int cx, int cy) {
+    uint64_t s = w->Seed;
+    uint64_t h = art_Hash(s + 6, cx, cy);
+    int wx = cx * world_CellW + (int)(h % world_CellW), wy = cy * world_CellH + (int)((h >> 8) % world_CellH);
+    WorldTheme th;
+    ArtSample sm = world_World_At(w, wx, wy, &th);
+    double r = art_Rand01(s + 5, cx, cy);
+    double g = art_FBM(s + 9, (double)wx / 260, (double)wy / 210, 3);
+    double f = art_FBM(s + 11, (double)wx / 120, (double)wy / 100, 2);
+    double grove = 0.73 - 0.13 * th.Wood;
+    WorldThing t = {.Var = h, .WX = wx, .WY = wy, .Shadow = true};
+    t.Autumn = th.Autumn + (art_Rand01(s + 12, cx, cy) - 0.5) * 0.6 > 0.5;
+    double depth = sm.WaterH - sm.H;
+    WorldLandmark l = world_World_Landmark(w, world_floorDiv(wx, world_LmW), world_floorDiv(wy, world_LmH));
+    if (world_hypot((double)wx - l.X, (double)wy - l.Y) < world_Landmark_clearing(&l) ||
+        world_World_PathDist(w, (double)wx, (double)wy) < 7) {
+        return (WorldThing){0}; // keep trails and landmark clearings open
+    }
+    if (world_World_nearLadder(w, (double)wx, (double)wy, 18) || world_World_nearDock(w, (double)wx, (double)wy, 30)) {
+        return (WorldThing){0};
+    }
+    bool even = h % 2 == 0;
+    if (depth > 0 && depth < 2.5 && r < 0.12) {
+        t.Kind = world_Reeds;
+        t.Shadow = false;
+    } else if (depth > 3 && r < 0.012) {
+        t.Kind = world_Lily;
+        t.Shadow = false;
+    } else if (depth > 5 && r < 0.016) {
+        t.Kind = world_Duck;
+        t.Shadow = false;
+        t.Flip = even;
+    } else if (depth > 0 || sm.Kind == art_KIce) {
+        // Go's two empty arms merged (snow and ice are exclusive kinds), so water and ice never reach the land cases
+    } else if (sm.Kind == art_KSnow) {
+        // under snow only evergreens, the odd stone and hardy animals show
+        t.Snowy = true;
+        if (g > grove && r < 0.42) {
+            t.Kind = world_Conifer;
+        } else if (r < 0.012) {
+            t.Kind = world_Boulder;
+        } else if (r < 0.0135) {
+            t.Kind = world_Fox;
+            t.Flip = even;
+        } else if (r < 0.015) {
+            t.Kind = world_Deer;
+            t.Flip = even;
+        }
+    } else if (sm.Kind == art_KSand) {
+        if (r < 0.01) {
+            t.Kind = world_Boulder;
+        }
+    } else if (th.Wood > 0.6 && g > grove - 0.08 && r > 0.997) {
+        t.Kind = world_HollowLog; // the odd fallen trunk in deep woods
+        t.Flip = even;
+    } else if (g > grove && r < 0.42) {
+        t.Kind = world_Broadleaf;
+        if (sm.H > 55 || (h >> 20) % 4 == 0) {
+            t.Kind = world_Conifer;
+        }
+    } else if (g > grove - 0.05 && r < 0.1) {
+        t.Kind = world_Bush;
+    } else if (r < 0.006) {
+        t.Kind = world_Broadleaf; // lone tree in the open
+    } else if (f > 0.62 && r < 0.06 + 0.26 * (1 - th.Gold)) {
+        t.Kind = world_Flowers;
+    } else if (r < 0.02) {
+        t.Kind = world_Tuft;
+    } else if (r < 0.024) {
+        t.Kind = world_Boulder;
+    } else if (r < 0.0265 && th.Wood > 0.4) {
+        t.Kind = world_Deer;
+        t.Flip = even;
+    } else if (r < 0.029 && sm.Kind == art_KMeadow) {
+        t.Kind = world_Rabbit;
+        t.Flip = even;
+    } else if (r < 0.0292 && th.Wood > 0.25) {
+        t.Kind = world_Fox;
+        t.Flip = even;
+    }
+    return t;
+}
+
+// Frames lists a thing's animation frames; plants have one.
+const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
+    static const char *const deer[] = {"idle", "idle", "walkA"};
+    static const char *const rabbit[] = {"idle", "idle", "idle", "hop"};
+    static const char *const plant[] = {""};
+    switch (self->Kind) {
+    case world_Deer:
+    case world_Fox:
+        n[0] = 3;
+        return deer;
+    case world_Rabbit:
+        n[0] = 4;
+        return rabbit;
+    }
+    n[0] = 1;
+    return plant;
+}
+
+bool world_Thing_SpriteShared(const WorldThing *self) {
+    switch (self->Kind) {
+    case world_Deer:
+    case world_Rabbit:
+    case world_Fox:
+    case world_Duck:
+    case world_Dog:
+        return true;
+    }
+    return false;
+}
+
+static ArtSprite *sprite(const WorldThing *t, const char *frame) {
+    ArtRamp leaves = t->Autumn ? art_Autumn : art_Leaf;
+    switch (t->Kind) {
+    case world_Broadleaf:
+        return art_Broadleaf(t->Var, leaves);
+    case world_Conifer:
+        return art_Conifer(t->Var, false);
+    case world_Bush:
+        return art_Bush(t->Var, leaves);
+    case world_Flowers:
+        return art_Flowers(t->Var);
+    case world_Tuft:
+        return art_Tuft(t->Var, art_Grass, 1);
+    case world_Boulder:
+        return art_Boulder(t->Var, 3 + (int)((t->Var >> 30) % 4), t->Var % 2 == 0);
+    case world_Reeds:
+        return art_Reeds(t->Var, 1);
+    case world_Lily:
+        return art_LilyPad(t->Var);
+    case world_Deer:
+        return art_Creature("deer", frame);
+    case world_Rabbit:
+        return art_Creature("rabbit", frame);
+    case world_Fox:
+        return art_Creature("fox", frame);
+    case world_Duck:
+        return art_Creature("duck", "idle");
+    case world_GiantOak:
+        return art_GiantTree(t->Var, art_Leaf);
+    case world_StandingStone:
+        return art_StandingStone(t->Var);
+    case world_Tower:
+        return art_Tower(t->Var);
+    case world_Bench:
+        return art_Bench(t->Var);
+    case world_Shrine:
+        return art_Shrine(t->Var);
+    case world_Maple:
+        return art_Broadleaf(t->Var, art_Autumn);
+    case world_Signpost:
+        return art_Signpost(t->Var);
+    case world_Dog:
+        return art_Creature("dog", "lie");
+    case world_Cairn:
+        return art_Cairn(t->Var);
+    case world_HollowLog:
+        return art_HollowLog(t->Var);
+    case world_Dock:
+        return art_Dock(t->Var, (int)(t->Var % 4));
+    case world_Boat:
+        return art_Rowboat(0);
+    case world_Torch:
+        return art_Torch(frame[0] == '\0' ? -1 : frame[0] - '0');
+    case world_Lantern:
+        return art_LanternPost(strcmp(frame, "lit") == 0);
+    case world_LadderK:
+        return art_Ladder((int)t->Var);
+    case world_Campfire:
+        return art_Campfire(frame[0] == '\0' ? -1 : frame[0] - '0');
+    }
+    return NULL;
+}
+
+// Sprite builds the art for one frame; callers cache it because growing a tree is not free.
+ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame) {
+    ArtSprite *s = sprite(self, frame);
+    if (self->Snowy && s && !world_Thing_SpriteShared(self) && self->Kind != world_Torch &&
+        self->Kind != world_Campfire) {
+        ArtSprite *capped = art_SnowCap(s);
+        art_Sprite_free(s);
+        return capped;
+    }
+    return s;
+}
+
+// Seat reports things the walker can sit on.
+bool world_Thing_Seat(const WorldThing *self) {
+    return self->Kind == world_Bench || self->Kind == world_Boulder || self->Kind == world_StandingStone ||
+           self->Kind == world_HollowLog;
+}
