@@ -339,67 +339,85 @@ typedef struct {
     int ox, oy, near, cx0, cy0, ncy, W, bands;
     double t;
     gameChunk **cols;
+    int *tops; // per screen column, the highest pixel covered so far
 } terrainJob;
 
-static void terrainColumn(const terrainJob *j, int sx, gameChunk **col) {
+// terrainBand draws the ground for one band of screen columns. Each column is its own painter's walk from the nearest
+// world row to the farthest, keeping the highest pixel it has covered (top). The rows are the outer loop and the
+// columns the inner one, so chunk cells and pixels are read and written along memory rather than across it; a column
+// at a time, every step was a cache miss, and the ground was most of a frame.
+static void terrainBand(void *ctx, int band) {
+    const terrainJob *j = ctx;
     Image *img = j->img;
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
-    int wx = sx + j->ox;
-    int cx = game_floorDiv(wx, game_CS);
-    int lx = wx - cx * game_CS;
-    int top = H;
+    int s0 = band * j->W / j->bands, s1 = (band + 1) * j->W / j->bands;
+    int *tops = j->tops;
+    for (int sx = s0; sx < s1; sx++) {
+        tops[sx] = H;
+    }
+    int live = s1 - s0;
+    int cxi0 = game_floorDiv(s0 + j->ox, game_CS);
+    int lx0 = s0 + j->ox - cxi0 * game_CS;
     double dawn = j->g->dawn;
-    for (int wy = j->near; top > 0; wy--) {
+    for (int wy = j->near; live > 0; wy--) {
         double base = (double)wy * art_Squash + (-(double)j->oy);
         if (base < 0) {
             break; // farther rows project above the frame
-        }
-        if (base - game_maxRise >= (double)top) {
-            continue;
         }
         int cy = game_floorDiv(wy, game_CS);
         if (cy - j->cy0 < 0 || cy - j->cy0 >= j->ncy) {
             continue;
         }
-        const gameChunk *ch = col[cy - j->cy0];
-        int i = (wy - cy * game_CS) * game_CS + lx;
-        int y = (int)floor(base - (double)ch->surf[i]);
-        if (y >= top) {
-            continue;
-        }
-        bool water = ch->depth[i] > 0;
-        Color c = ch->col[i];
-        if (water) {
-            c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
-        } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
-            c = art_Frosted(c, 0.5);
-        }
-        int span = top - y;
-        for (int py = imax(y, 0); py < top; py++) {
-            Color cc = c;
-            if (water || py <= y + 1) {
-            } else if (span > 8) {
-                cc = art_BankColor(ch->kind[i], wx, py - y, span); // a tall face: exposed earth
-            } else if (span > 2) {
-                // a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched in
-                // stripes
-                cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
+        int row = (wy - cy * game_CS) * game_CS;
+        gameChunk **col = j->cols + (size_t)(cxi0 - j->cx0) * (size_t)j->ncy + (cy - j->cy0);
+        const gameChunk *ch = col[0];
+        int lx = lx0;
+        for (int sx = s0; sx < s1; sx++, lx++) {
+            if (lx == game_CS) {
+                lx = 0;
+                col += j->ncy;
+                ch = col[0];
             }
-            uint8_t *o = img->pix + py * img->stride + sx * 4; // straight into the pixels
-            o[0] = cc.r;
-            o[1] = cc.g;
-            o[2] = cc.b;
-            o[3] = 255;
-            j->d->Row[py * W + sx] = (int32_t)wy;
+            int top = tops[sx];
+            if (top <= 0 || base - game_maxRise >= (double)top) {
+                continue;
+            }
+            int i = row + lx;
+            int y = (int)floor(base - (double)ch->surf[i]);
+            if (y >= top) {
+                continue;
+            }
+            int wx = sx + j->ox;
+            bool water = ch->depth[i] > 0;
+            Color c = ch->col[i];
+            if (water) {
+                c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+            } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
+                c = art_Frosted(c, 0.5);
+            }
+            int span = top - y;
+            for (int py = imax(y, 0); py < top; py++) {
+                Color cc = c;
+                if (water || py <= y + 1) {
+                } else if (span > 8) {
+                    cc = art_BankColor(ch->kind[i], wx, py - y, span); // a tall face: exposed earth
+                } else if (span > 2) {
+                    // a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched
+                    // in stripes
+                    cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
+                }
+                uint8_t *o = img->pix + py * img->stride + sx * 4; // straight into the pixels
+                o[0] = cc.r;
+                o[1] = cc.g;
+                o[2] = cc.b;
+                o[3] = 255;
+                j->d->Row[py * W + sx] = (int32_t)wy;
+            }
+            tops[sx] = y;
+            if (y <= 0) {
+                live--;
+            }
         }
-        top = y;
-    }
-}
-
-static void terrainBand(void *ctx, int band) {
-    const terrainJob *j = ctx;
-    for (int sx = band * j->W / j->bands; sx < (band + 1) * j->W / j->bands; sx++) {
-        terrainColumn(j, sx, j->cols + (size_t)(game_floorDiv(sx + j->ox, game_CS) - j->cx0) * (size_t)j->ncy);
     }
 }
 
@@ -500,8 +518,10 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     }
     // columns only read baked chunks, so they can be drawn in parallel; several bands per core so fast cores take the
     // slack of slow ones
-    terrainJob tj = {g, img, d, ox, oy, near, cx0, cy0, ncy, W, 4 * num_cpu(), t, g->cols.data};
+    terrainJob tj = {
+        g, img, d, ox, oy, near, cx0, cy0, ncy, W, 4 * num_cpu(), t, g->cols.data, xcalloc((size_t)W, sizeof(int))};
     parallel_for(tj.bands, terrainBand, &tj);
+    free(tj.tops);
     game_Game_drawPrints(g, img, d, ox, oy);
     game_Game_drawPuddles(g, img, d, ox, oy);
 
