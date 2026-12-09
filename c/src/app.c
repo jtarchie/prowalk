@@ -548,11 +548,10 @@ void app_draw(App *a, int sw, int sh) {
     }
     a->base_k = k;
     GameRenderer *r = a->r;
-    int kw = k * 2 / 3;
-    // ponytail: a filled phone screen skips the wide view, whose cost would pass the 720x405 it has on a desktop;
-    // give it a gentler step (k-1) if phones turn out to have the frame time to spare
-    if (a->wide && k >= 3 && (vw * k / kw) * (vh * k / kw) <= APP_W * APP_H * 9 / 4) {
-        // one step coarser scale shows ~1.5x more land; below 3x that would cost too many pixels
+    // one step coarser scale shows more land: ~1.5x on a desktop, and the gentlest step there is (k-1) on a filled
+    // phone screen, which already draws more pixels than the desktop's normal view. Below 3x it would cost too many.
+    int kw = a->fill ? k - 1 : k * 2 / 3;
+    if (a->wide && k >= 3) {
         int ww = vw * k / kw, wh = vh * k / kw;
         if (a->rw == NULL || rect_dx(a->rw->Img->rect) != ww || rect_dy(a->rw->Img->rect) != wh) {
             game_Renderer_free(a->rw);
