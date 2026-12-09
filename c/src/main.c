@@ -71,19 +71,27 @@ static double input_scale(void) {
 #endif
 }
 
-static void read_input(AppInput *in) {
-    memset(in, 0, sizeof *in);
+// latched per draw frame, cleared by the tick that reads them: a tickless frame on a 120 Hz display can't drop a tap
+static bool latched[PK_COUNT];
+
+static void latch_presses(void) {
     for (int k = 0; k < PK_COUNT; k++) {
-        in->down[k] = IsKeyDown(keymap[k]);
-        in->pressed[k] = IsKeyPressed(keymap[k]);
+        latched[k] = latched[k] || IsKeyPressed(keymap[k]);
     }
     // a tap shorter than a frame never shows as held, but it is still in raylib's queue of presses
     for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed()) {
         for (int k = 0; k < PK_COUNT; k++) {
-            if (keymap[k] == key) {
-                in->pressed[k] = true;
-            }
+            latched[k] = latched[k] || keymap[k] == key;
         }
+    }
+}
+
+static void read_input(AppInput *in) {
+    memset(in, 0, sizeof *in);
+    for (int k = 0; k < PK_COUNT; k++) {
+        in->down[k] = IsKeyDown(keymap[k]);
+        in->pressed[k] = latched[k];
+        latched[k] = false;
     }
     double s = input_scale();
     Vector2 m = GetMousePosition();
@@ -144,6 +152,7 @@ static void frame(void) {
         acc = 0.25; // a hidden tab or a hitch shouldn't fast-forward the walk
     }
     // the simulation runs at a fixed 60 Hz, like Ebitengine's TPS, whatever the display's refresh
+    latch_presses();
     while (acc >= 1.0 / 60 || ticks == 0) {
         AppInput in;
         read_input(&in);
@@ -160,7 +169,8 @@ static void frame(void) {
             acc = 0;
         }
         ticks++;
-        PollInputEvents(); // so a second tick in one frame doesn't see the same key press again
+        PollInputEvents(); // a second tick in one frame sees only presses that arrived since the first
+        latch_presses();
     }
     if (t - stat_since >= 1) {
         tps = ticks / (t - stat_since);

@@ -571,7 +571,7 @@ bool game_ReadSave(const char *path, GameSave *out) {
     return true;
 }
 
-// SavePath is where the walk is kept between runs: os.UserConfigDir()/prowalk/save.json, or the page's IDBFS mount.
+// SavePath: os.UserConfigDir()/prowalk/save.json, or the page's /save (mirrored to localStorage).
 bool game_SavePath(char *buf, size_t n) {
 #ifdef __EMSCRIPTEN__
     return snprintf(buf, n, "/save/save.json") < (int)n;

@@ -140,4 +140,4 @@ $(RL_OBJS): $(RL)/raylib.h
 # Before/after screenshots: the Go build against the C build, pixel for pixel.
 .PHONY: compare
 compare: $(BUILD)/shot
-	tools/compare.sh
+	BUILD=$(BUILD) tools/compare.sh
