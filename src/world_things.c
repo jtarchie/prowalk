@@ -188,7 +188,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Rabbit:
         return art_Creature("rabbit", frame);
     case world_Fox:
-        return art_Creature("fox", frame);
+        return art_Fox(art_FoxStand, t->Flip ? art_Turns * 3 / 4 : art_Turns / 4); // only live foxes are drawn
     case world_Duck:
         return art_Creature("duck", "idle");
     case world_Goat:

@@ -16,25 +16,25 @@ import numpy as np
 SCULTA = "sculta-3d@0.4.6"
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "tools" / "models"
-TURNS = 32  # must match art_WalkerTurns in art.h
+TURNS = 32  # must match art_Turns in art.h
 SAMPLES = 4  # samples per pixel edge
 
 # One entry per creature. cols and rows are the sprite canvas and must match the sizes in art.h. elev is the
 # camera's height in degrees. letters maps a part's name (up to the first underscore) to the creature's region
-# letter. detail lists parts smaller than a pixel: each takes the one pixel it covers most, given that many samples.
+# letter. detail lists parts smaller than a pixel: each takes the one pixel it covers most, if that many samples of it show in all.
 # below is how many canvas rows lie under the ground line (default 0), for creatures seen from higher up.
 # A pose is its enum name, the model files to join, and the variables to set first.
 CREATURES = {
     "walker": {
         "out": "src/art_walker.c",
-        "array": "art_walkerGrids[art_WalkerPoses][art_WalkerTurns][art_WalkerRows][art_WalkerCols + 1]",
+        "array": "art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_WalkerCols + 1]",
         "enum": "art_Walker",
         "cols": 16,
         "rows": 18,
         "elev": 8.0,  # low, so the hat brim does not hide the face
         "letters": {"leg": "L", "boot": "b", "cloak": "C", "pack": "P", "scarf": "S", "head": "K", "hair": "R",
                     "eye": "e", "hand": "K", "brim": "H", "crown": "H"},
-        "detail": {"e": 3},
+        "detail": {"e": 5},
         # ponytail: Sit is stored for all 32 turns though the game draws only 8 and 24 (about 9 KB); store two if size matters
         "poses": [
             ("Stand", ["walker_legs", "walker_body"], {"ang": 0}),
@@ -42,6 +42,19 @@ CREATURES = {
             ("StepB", ["walker_legs", "walker_body"], {"ang": -28}),
             ("Sit", ["walker_legs_sit", "walker_body"], {}),
         ],
+    },
+    "fox": {
+        "out": "src/art_fox.c",
+        "array": "art_foxGrids[art_FoxPoses][art_Turns][art_FoxRows][art_FoxCols + 1]",
+        "enum": "art_Fox",
+        "cols": 32,
+        "rows": 22,
+        "below": 4,
+        "elev": 25.0,  # higher than the walker: head-on, a long body would hide behind its own head
+        "letters": {"leg": "s", "body": "F", "chest": "C", "head": "F", "cheek": "C", "snout": "C", "nose": "n",
+                    "eye": "e", "ear": "F", "eartip": "s", "tail": "T", "tip": "C"},
+        "detail": {"e": 4, "n": 3},
+        "poses": [("Stand", ["fox"], {"ang": 0}), ("StepA", ["fox"], {"ang": 22}), ("StepB", ["fox"], {"ang": -22})],
     },
 }
 
@@ -109,6 +122,7 @@ def grid(spec, verts, tris, parts, az):
         owner[y0:y1 + 1, x0:x1 + 1][hit] = ti
     letter = [LETTERS[p.split("_")[0]] for p in parts]
     rows, most = [], {}
+    seen = {p: int(np.isin(owner, [i for i, q in enumerate(parts) if q == p]).sum()) for p in set(parts)}
     for r in range(ROWS):
         row = []
         for c in range(COLS):
@@ -116,7 +130,7 @@ def grid(spec, verts, tris, parts, az):
             big = [letter[i] for i in cell if letter[i] not in DETAIL]
             for p in {parts[i] for i in cell if letter[i] in DETAIL}:
                 count = sum(parts[i] == p for i in cell)
-                if count >= DETAIL[LETTERS[p.split("_")[0]]] and count > most.get(p, (0,))[0]:
+                if seen[p] >= DETAIL[LETTERS[p.split("_")[0]]] and count > most.get(p, (0,))[0]:
                     most[p] = (count, r, c)
             if len(cell) < n * n / 2 or not big:
                 row.append(".")

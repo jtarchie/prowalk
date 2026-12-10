@@ -2,7 +2,7 @@
 #include "art_internal.h"
 
 // clang-format off
-const char art_walkerGrids[art_WalkerPoses][art_WalkerTurns][art_WalkerRows][art_WalkerCols + 1] = {
+const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_WalkerCols + 1] = {
     { // art_WalkerStand
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......eKKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", "......bbbb......"},
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......KeKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "....CCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", ".....bbbbbb....."},

@@ -286,7 +286,7 @@ static void test_turn_holds(void) {
             return;
         }
     }
-    int seen[art_WalkerTurns] = {0};
+    int seen[art_Turns] = {0};
     for (int i = 0; i < 40; i++) { // a key turn from right to away sweeps through the turns between
         game_Player_face(&p, 0, -1);
         game_Player_easeTurn(&p);
@@ -303,9 +303,9 @@ static void test_turn_holds(void) {
 // every pose and turn is a sprite standing on its bottom row, and the turns run the way the game counts them
 static void test_walker_sprites(void) {
     const Color eye = {0x3a, 0x2a, 0x30, 255}, pack = {0x84, 0x60, 0x4a, 255};
-    int eyes[art_WalkerTurns] = {0}, packLeft = 0, packRight = 0;
+    int eyes[art_Turns] = {0}, packLeft = 0, packRight = 0;
     for (int p = 0; p < art_WalkerPoses; p++) {
-        for (int t = 0; t < art_WalkerTurns; t++) {
+        for (int t = 0; t < art_Turns; t++) {
             const ArtSprite *s = art_Walker(p, t);
             Rect r = s->Img->rect;
             int feet = 0;
@@ -332,6 +332,58 @@ static void test_walker_sprites(void) {
     CHECK(eyes[8] == 1 && eyes[24] == 1, "side on shows one eye: right %d, left %d", eyes[8], eyes[24]);
     CHECK(packLeft > 0 && packRight == 0, "facing right the pack trails on the left: %d left, %d right", packLeft,
           packRight);
+}
+
+// the fox's generated sprites: paws on the ground line, eyes and nose on the side it faces
+static void test_fox_sprites(void) {
+    const Color dark = {0x2a, 0x1e, 0x26, 255};
+    int front = 0, away = 0, ahead = 0, behind = 0;
+    for (int p = 0; p < art_FoxPoses; p++) {
+        for (int t = 0; t < art_Turns; t++) {
+            const ArtSprite *s = art_Fox(p, t);
+            Rect r = s->Img->rect;
+            int feet = 0;
+            for (int y = r.min.y; y < r.max.y; y++) {
+                for (int x = r.min.x; x < r.max.x; x++) {
+                    Color c = image_at(s->Img, x, y);
+                    feet += y - r.min.y == s->AY && c.a != 0;
+                    bool d = p == art_FoxStand && memcmp(&c, &dark, sizeof c) == 0;
+                    front += t == 0 && d;
+                    away += t == art_Turns / 2 && d;
+                    ahead += t == art_Turns / 4 && d && x - r.min.x > s->AX;
+                    behind += t == art_Turns / 4 && d && x - r.min.x <= s->AX;
+                }
+            }
+            CHECK(rect_dx(r) == art_FoxCols && rect_dy(r) == art_FoxRows && s->AY == art_FoxRows - 5,
+                  "pose %d turn %d: %dx%d anchored at row %d", p, t, rect_dx(r), rect_dy(r), s->AY);
+            CHECK(feet > 0, "pose %d turn %d floats: nothing on the ground line", p, t);
+        }
+    }
+    CHECK(front == 3 && away == 0, "facing the camera shows %d eyes and nose, facing away %d", front, away);
+    CHECK(ahead == 2 && behind == 0, "facing right, eye and nose lead: %d ahead, %d behind", ahead, behind);
+}
+
+// a fox running from the walker turns to face the way it runs
+static void test_fox_faces_its_flight(void) {
+    World *w = world_New(7);
+    double x, y;
+    world_World_Spawn(w, &x, &y);
+    y -= 100; // north of the spawn is dry on every side
+    static const int from[4][3] = {{30, 0, 8}, {-30, 0, 24}, {0, 30, 0}, {0, -30, 16}};
+    for (int i = 0; i < 4; i++) {
+        GameActor *a = game_newActor(
+            (WorldThing){.Kind = world_Fox, .Var = 3, .WX = (int)x + from[i][0], .WY = (int)y + from[i][1]});
+        bool ran = false;
+        for (int k = 0; k < 45; k++) {
+            game_Actor_Update(a, w, x, y, 0);
+            ran = ran || a->moving;
+        }
+        int off = abs((a->turn - from[i][2] + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
+        CHECK(ran && off <= 1, "fox starting (%d,%d) from the walker: ran %d, turn %d, want %d give or take one",
+              from[i][0], from[i][1], ran, a->turn, from[i][2]);
+        free(a);
+    }
+    world_World_free(w);
 }
 
 // wandering turns smoothly: under 1 turn in 50 goes there and straight back within a fifth of a second
@@ -1464,6 +1516,8 @@ int main(void) {
     RUN(test_sector_holds);
     RUN(test_turn_holds);
     RUN(test_walker_sprites);
+    RUN(test_fox_sprites);
+    RUN(test_fox_faces_its_flight);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);
     RUN(test_row_across);

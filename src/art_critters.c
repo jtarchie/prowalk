@@ -52,12 +52,6 @@ static const ArtRamp fur_dog = ART_RAMP_OF(fur_dog_);
 static const Color fur_ear_[] = {ART_RGB(0x3e2a2e), ART_RGB(0x60402e), ART_RGB(0x805640)};
 static const ArtRamp fur_ear = ART_RAMP_OF(fur_ear_);
 
-static const char *const foxBody[] = {
-    "...................s....s.",  "..................sFs..sFs",  "..................sFFFFFFs",
-    ".................FFFFFFFFF",  ".................FFFeFFFFCC", "...TT...........FFFFFFCCCCn",
-    "..TTTT..........FFFFFCCCC..", ".TTTTTT..FFFFFFFFFFFCCCC...", ".TTTTTTTFFFFFFFFFFFFCCC....",
-    "CTTTTTFFFFFFFFFFFFFFCC.....", "CCTTTFFFFFFFFFFFFFFFC......", ".CC..FFFFFFFFFFFFFFF.......",
-    "......ss..ss...ss.ss.......", "......ss..ss...ss.ss.......", "......ss...ss..ss..ss......"};
 static const char *const dogBody[] = {"...............EE.....", "..............EDDDD...", "..............DDDeDD..",
                                       "..............DDDDDDn.", "..TT..........DDDCC...", ".TT...........DDCC....",
                                       ".T..DDDDDDDDDDDDCC....", "..DDDDDDDDDDDDDDC.....", "..DDDDDDDDDDDDDD......",
@@ -128,7 +122,8 @@ typedef struct {
 static creature creatures[16];
 static int ncreatures;
 static ArtSprite *nobody;
-static ArtSprite *walkers[art_WalkerPoses][art_WalkerTurns];
+static ArtSprite *walkers[art_WalkerPoses][art_Turns];
+static ArtSprite *foxes[art_FoxPoses][art_Turns];
 
 ArtRows art_rows(const char *const *r, int n) {
     if (n > ART_MAXROWS) {
@@ -265,14 +260,6 @@ static void defineCreatures(void) {
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
-    ArtRows fox = ART_ROWS(foxBody);
-    art_setFrame("fox", "idle", fox);
-    art_setFrame("fox", "walkA",
-                 art_with(fox, ART_LIST(".....ss....ss..ss....ss....", ".....ss....ss..ss....ss....",
-                                        "....ss.....ss.ss.....ss....")));
-    art_setFrame("fox", "walkB",
-                 art_with(fox, ART_LIST(".......ss.ss.....ss.ss.....", ".......ss.ss.....ss.ss.....",
-                                        ".......ss.ss.....ss.ss.....")));
 
     c = newCreature("deer", 12);
     c->ramps['D'] = &fur_deer;
@@ -422,6 +409,19 @@ static void defineCreatures(void) {
     c->flat['e'] = "3a2a30";
 }
 
+// shadeTurns shades a generated table of poses by turns; below is how many of its rows lie under the ground line.
+static void shadeTurns(ArtSprite **out, const char *grids, int poses, int nrows, int cols, int below, const char *who) {
+    const creature *c = findCreature(who);
+    for (int i = 0; i < poses * art_Turns; i++) {
+        ArtRows rows = {{0}, nrows};
+        for (int y = 0; y < nrows; y++) {
+            rows.r[y] = grids + ((size_t)i * (size_t)nrows + (size_t)y) * (size_t)(cols + 1);
+        }
+        out[i] = shadeRegions(&rows, c);
+        out[i]->AY -= below;
+    }
+}
+
 void art_initCreatures(void) {
     defineCreatures();
     art_viewsInit();
@@ -434,21 +434,19 @@ void art_initCreatures(void) {
             c->frames[j].sprite = shadeRegions(&c->frames[j].rows, c);
         }
     }
-    const creature *wk = findCreature("walker");
-    for (int p = 0; p < art_WalkerPoses; p++) {
-        for (int t = 0; t < art_WalkerTurns; t++) {
-            ArtRows rows = {{0}, art_WalkerRows};
-            for (int y = 0; y < art_WalkerRows; y++) {
-                rows.r[y] = art_walkerGrids[p][t][y];
-            }
-            walkers[p][t] = shadeRegions(&rows, wk);
-        }
-    }
+    shadeTurns(&walkers[0][0], &art_walkerGrids[0][0][0][0], art_WalkerPoses, art_WalkerRows, art_WalkerCols, 0,
+               "walker");
+    shadeTurns(&foxes[0][0], &art_foxGrids[0][0][0][0], art_FoxPoses, art_FoxRows, art_FoxCols, 4, "fox");
+}
+
+ArtSprite *art_Fox(int pose, int turn) {
+    art_init();
+    return foxes[imax(0, imin(art_FoxPoses - 1, pose))][art_posmod(turn, art_Turns)];
 }
 
 ArtSprite *art_Walker(int pose, int turn) {
     art_init();
-    return walkers[imax(0, imin(art_WalkerPoses - 1, pose))][art_posmod(turn, art_WalkerTurns)];
+    return walkers[imax(0, imin(art_WalkerPoses - 1, pose))][art_posmod(turn, art_Turns)];
 }
 
 int art_creatureFrameCount(void) {

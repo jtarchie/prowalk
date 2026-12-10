@@ -54,7 +54,7 @@ typedef struct {
     double ux, uy; // last walking direction, for gliding on ice
     double HX, HY; // heading: the unit direction last walked or rowed
     int sector;    // which of 8 directions they face, 0 = toward the camera, clockwise on screen; steadies Facing
-    int turn;      // which of art_WalkerTurns the sprite shows, counted the same way
+    int turn;      // which of art_Turns the sprite shows, counted the same way
     double tx, ty; // the heading eased over a few ticks, which turn follows
 } GamePlayer;
 
@@ -230,6 +230,9 @@ typedef struct {
     bool hiding; // down its burrow
     double dist;
     bool FacingLeft;
+    double HX, HY; // heading, for animals drawn by turn
+    double ex, ey; // the heading eased, as for the walker
+    int turn;
     Rand rng;
 } GameActor;
 

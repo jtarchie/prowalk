@@ -54,7 +54,7 @@ static int nearest(double ux, double uy, int prev, int n, double hold) {
 int game_Sector(double ux, double uy, int prev) { return nearest(ux, uy, prev, 8, sectorHold); }
 
 // Turn is Sector at the walker sprite's finer step.
-int game_Turn(double ux, double uy, int prev) { return nearest(ux, uy, prev, art_WalkerTurns, turnHold); }
+int game_Turn(double ux, double uy, int prev) { return nearest(ux, uy, prev, art_Turns, turnHold); }
 
 // face heads the walker toward (ux,uy); the 8-way sector steadies Facing, and easeTurn brings the sprite round.
 void game_Player_face(GamePlayer *p, double ux, double uy) {
@@ -70,16 +70,18 @@ void game_Player_face(GamePlayer *p, double ux, double uy) {
 }
 
 // easeTurn swings the sprite toward the heading over a few ticks: key turns sweep, a jittery heading settles.
-void game_Player_easeTurn(GamePlayer *p) {
-    p->tx += (p->HX - p->tx) * turnEase;
-    p->ty += (p->HY - p->ty) * turnEase;
-    p->turn = game_Turn(p->tx, p->ty, p->turn);
+int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn) {
+    *ex += (hx - *ex) * turnEase;
+    *ey += (hy - *ey) * turnEase;
+    return game_Turn(*ex, *ey, turn);
 }
+
+void game_Player_easeTurn(GamePlayer *p) { p->turn = game_easeTurn(&p->tx, &p->ty, p->HX, p->HY, p->turn); }
 
 // Turn is the turn to draw: seated, rowing or stepping across to a seat the walker is side-on, by Facing.
 int game_Player_Turn(const GamePlayer *p) {
     if (p->Sitting || p->Rowing || hypot(p->SlideX, p->SlideY) > 2) {
-        return p->Facing < 0 ? art_WalkerTurns * 3 / 4 : art_WalkerTurns / 4;
+        return p->Facing < 0 ? art_Turns * 3 / 4 : art_Turns / 4;
     }
     return p->turn;
 }

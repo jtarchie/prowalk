@@ -44,7 +44,7 @@ sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 
 | `cppcheck` | a second linter | `make check` |
 | `emcc` (Emscripten 7) | the browser build | `make web`, `make serve`, `make pack` |
 | `python3` | the local web server and the packing scripts | `make serve`, `make pack` |
-| `node`, `numpy` | rebuilding the walker's sprites from its 3D model | `python3 tools/sprites3d.py walker` |
+| `node`, `numpy` | rebuilding the walker's or fox's sprites from their 3D models | `python3 tools/sprites3d.py walker` (or `fox`) |
 
 Only want to play or change the game on the desktop? `zig` and a system compiler are enough.
 If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.
@@ -126,7 +126,7 @@ src/        the game
   app.*       input, cards and menus, the view; no raylib in here
   main.c      the only file that touches raylib and the browser
 tests/      one test program per area, plus game_bench.c
-tools/      local web server, PNG packing, headless screenshot, the walker's 3D model
+tools/      local web server, PNG packing, headless screenshot, the 3D models for the walker and fox
 web/        the page the browser build lives in, icons, manifest
 docs/       the pictures in this file
 vendor/     stb (committed); raylib (downloaded by make)
