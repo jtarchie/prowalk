@@ -42,8 +42,8 @@ sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 
 | a system `cc` | building raylib for the desktop | `make run` |
 | LLVM (`clang-format`, `clang-tidy`, `clang`) | format, lint, sanitizer build | `make check`, `make fmt` |
 | `cppcheck` | a second linter | `make check` |
-| `emcc` (Emscripten 7) | the browser build | `make web`, `make serve`, `make pack` |
-| `python3` | the local web server and the packing scripts | `make serve`, `make pack` |
+| `emcc` (Emscripten 7) | the browser build | `make web`, `make serve`, `make site` |
+| `python3` | the local web server and the site layout script | `make serve`, `make site` |
 | `node`, `numpy` | rebuilding the walker's or fox's sprites from their 3D models | `python3 tools/sprites3d.py walker` (or `fox`) |
 
 Only want to play or change the game on the desktop? `zig` and a system compiler are enough.
@@ -95,9 +95,10 @@ Both build first, then serve until you press ctrl-c. Edit, run it again, reload 
 `make web` leaves a plain static site in `build-web/` (`index.html`, `index.js`, `index.wasm`): put it on any host.
 For threads, build with `make web WEB=build-web-mt WEB_THREADS=1` and have the host send the two headers above.
 
-`make pack` is for hosts that only accept images and pages: it packs each build into one lossless PNG and writes a
-page (`build-web/pack.html`) that unpacks it, plus `build-web/prowalk-fn.js`, the same page as a small server function
-that adds the headers. Skip it unless you need it.
+`make site` lays out both builds for a host in `build-web/site/`: `prowalk.html`, which picks the threaded build when
+the host sends the two headers and the plain one when it doesn't, and each build's script and module in `assets/`,
+named by their content so a cached page never meets a newer module. `prowalk-fn.js` is a redirect for the game's old
+address.
 
 ## Make targets
 
@@ -111,7 +112,7 @@ that adds the headers. Skip it unless you need it.
 | `make tsan` | the tests again under the thread sanitizer, for data races |
 | `make bench` | time the hot drawing paths, at desktop and phone sizes |
 | `make shot` | build `build/shot SEED FRAMES out.png`, a screenshot with no window |
-| `make web` / `serve` / `serve-mt` / `pack` | the browser builds, above |
+| `make web` / `serve` / `serve-mt` / `site` | the browser builds, above |
 | `make clean` | remove the build directories |
 
 ## Layout
@@ -126,7 +127,7 @@ src/        the game
   app.*       input, cards and menus, the view; no raylib in here
   main.c      the only file that touches raylib and the browser
 tests/      one test program per area, plus game_bench.c
-tools/      local web server, PNG packing, headless screenshot, the 3D models for the walker and fox
+tools/      local web server, site layout, headless screenshot, the 3D models for the walker and fox
 web/        the page the browser build lives in, icons, manifest
 docs/       the pictures in this file
 vendor/     stb (committed); raylib (downloaded by make)

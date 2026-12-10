@@ -24,7 +24,7 @@ where phones matter most. README.md has setup, controls and the full list of mak
   `*_internal.h` for what its files share. All art is generated in code; there are no image assets.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
-- `web/shell.html`, `web/pack.js`: the page around the browser build. `tools/`: server and packing scripts.
+- `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
 - `src/art_walker.c` and `src/art_fox.c` are generated: 32 turns per pose, from the 3D models in `tools/models/*.sculta`,
   drawn by `tools/sprites3d.py walker|fox` (needs node and numpy; not part of the build). Change the model and rerun
   it; never edit the grids.

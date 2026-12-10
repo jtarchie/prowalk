@@ -183,15 +183,9 @@ $(RL)/raylib.h:
 	rm -rf vendor/raylib && mv vendor/raylib-dl/raylib-$(RAYLIB_VERSION) vendor/raylib && rm -rf vendor/raylib-dl
 $(RL_OBJS): $(RL)/raylib.h
 
-# The web build as one lossless PNG plus a page made from web/shell.html and web/pack.js, for image-only hosts.
-# The page asks for the PNG by its hash, so a new build is never served from a stale cache.
-.PHONY: pack
-pack: web
+# Both web builds laid out for the host in build-web/site: the page, and each build's script and module in assets/.
+# The files are named by their content, so a new build is never paired with a stale cached half.
+.PHONY: site
+site: web
 	$(MAKE) web WEB=$(WEB_MT) WEB_THREADS=1
-	python3 tools/pngpack.py $(WEB)/prowalk.png $(WEB)/index.js $(WEB)/index.wasm
-	python3 tools/pngpack.py $(WEB)/prowalk-mt.png $(WEB_MT)/index.js $(WEB_MT)/index.wasm
-	python3 tools/packpage.py web/shell.html web/pack.js $(WEB)/prowalk.png $(WEB)/prowalk-mt.png \
-	  $(WEB)/pack.html $(WEB)/prowalk-fn.js
-	mkdir -p $(WEB)/assets
-	cp web/prowalk-icon-192.png web/prowalk-icon-512.png $(WEB)/prowalk.png $(WEB)/prowalk-mt.png $(WEB)/assets/
-	cp web/prowalk-manifest.json web/prowalk.html $(WEB)/
+	python3 tools/sitepage.py web/shell.html web/load.js $(WEB) $(WEB_MT) $(WEB)/site
