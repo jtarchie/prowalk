@@ -64,6 +64,7 @@ void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
     game_Game_usePointer(g, &in);
     game_Player_easeSlide(&g->Player);
+    game_Player_easeTurn(&g->Player);
     if (in.CycleTime) {
         double s = g->Sky->Speed;
         g->Sky->Speed = s == 1 ? 20 : s == 20 ? 100 : s == 100 ? 1 : 0; // Go's map lookup: a missing key is 0

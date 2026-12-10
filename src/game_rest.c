@@ -45,7 +45,6 @@ void game_Game_sit(Game *g) {
     p->Sitting = true;
     p->Lift = 0;
     p->Moving = false;
-    p->View = game_Side;
     WorldThing t;
     if (game_Game_nearestSeat(g, 24, &t)) {
         double x = (double)t.WX, y = (double)t.WY + 1; // one row nearer so the walker sorts in front of the seat

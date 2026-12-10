@@ -150,4 +150,11 @@ ArtSprite *art_Campfire(int f);
 // Creature returns one frame of a named creature, facing right; the sprite is shared and cached, so never free it.
 ArtSprite *art_Creature(const char *name, const char *frame);
 
+// The walker comes from a 3D model (tools/walker3d.py): one sprite per pose and turn, never mirrored.
+#define art_WalkerTurns 32 // turn 0 faces the camera, then clockwise on screen: 8 right, 16 away, 24 left
+#define art_WalkerCols 16
+#define art_WalkerRows 18
+enum { art_WalkerStand, art_WalkerStepA, art_WalkerStepB, art_WalkerSit, art_WalkerPoses };
+ArtSprite *art_Walker(int pose, int turn); // shared and cached, so never free it
+
 #endif

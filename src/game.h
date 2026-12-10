@@ -27,7 +27,7 @@ typedef struct {
 
 // ---------- player.go ----------
 
-// GameView is which way the walker's sprite faces; the side and three-quarter views are mirrored by Facing.
+// GameView is which way the dog's sprite faces; the side and three-quarter views are mirrored.
 typedef uint8_t GameView;
 enum {
     game_Front,
@@ -46,7 +46,6 @@ typedef struct {
     bool Moving;
     bool Wading;
     double Climb; // current grade, for lean/stride
-    GameView View;
     bool Sitting;
     int Lift; // pixels raised while sitting on a bench
     bool Rowing;
@@ -54,17 +53,19 @@ typedef struct {
     double SlideY;
     double ux, uy; // last walking direction, for gliding on ice
     double HX, HY; // heading: the unit direction last walked or rowed
-    int sector;    // which of 8 directions the sprite faces, 0 = toward the camera, clockwise on screen
+    int sector;    // which of 8 directions they face, 0 = toward the camera, clockwise on screen; steadies Facing
+    int turn;      // which of art_WalkerTurns the sprite shows, counted the same way
+    double tx, ty; // the heading eased over a few ticks, which turn follows
 } GamePlayer;
 
 #define game_baseSpeed 0.8 // world px per tick: about 48 px/s at 60 tps
 
 double game_Pace(double grade);
 int game_Sector(double ux, double uy, int prev);
-const char *game_View_String(GameView v);
+int game_Turn(double ux, double uy, int prev);
 void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run);
-bool game_Player_Flip(const GamePlayer *p);
-const char *game_Player_Frame(const GamePlayer *p); // a static string
+int game_Player_Pose(const GamePlayer *p); // an art_Walker* pose
+int game_Player_Turn(const GamePlayer *p); // the turn to draw: sideways while seated or stepping across
 
 // ---------- wander.go ----------
 

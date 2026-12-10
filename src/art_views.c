@@ -1,17 +1,8 @@
-// Port of go/art/views.go: eight-way walker and dog frames, swimming, and the props that light the night.
+// Port of go/art/views.go: eight-way dog frames, swimming, and the props that light the night.
 #include "art_internal.h"
 
 #include <math.h>
-#include <string.h>
 
-static const char *const front3[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....KKKK.....", ".....KeKe.....",
-    ".....KKKK.....", "....SSSSSS....", "...PCCCSSCC...", "..PPCCCCSCCC..", "..PPCCCCCCCC..", "..PPCCCCCCCK..",
-    "...PCCCCCCC...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
-static const char *const back3[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....RRRK.....", ".....RRRK.....",
-    ".....KKKK.....", "....SSSSSS....", "...PPPPPCCC...", "..PPPPPPCCCC..", "..PPPPPPCCCC..", "..PPPPPPCCCK..",
-    "...PPPPCCCC...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
 static const char *const side[] = {"..............EE......", ".............EDDDD....", ".............DDDeDD...",
                                    "....T........DDDDDDn..", "...TT........DDDCC....", "...T..DDDDDDDDDCC.....",
                                    "....DDDDDDDDDDDCC.....", "....DDDDDDDDDDDD......", ".....DDDDDDDDDD.......",
@@ -32,23 +23,6 @@ static const char *const dogBack3[] = {"............EE....", "...........EDDD...
                                        "...DDDDDDDDDD.....", "...DDDDDDDDD......", "...DDDDDDDD.......",
                                        "...DD.DD.DD.DD....", "...DD.DD.DD.DD....", "...ss.ss.ss.ss...."};
 
-static const char dots[] = "................................";
-
-// walking toward or away from the camera: the body dips a pixel on each stride and the arms swing, or it slides
-static ArtRows bob(ArtRows rows) {
-    ArtRows out = {{0}, 0};
-    out.r[out.n++] = dots + (sizeof dots - 1 - strlen(rows.r[0]));
-    out = art_append(out, rows.r, 14);
-    return art_append(out, rows.r + 15, rows.n - 15);
-}
-
-static ArtRows swing(ArtRows rows, const char *a, const char *b, const char *c) {
-    rows.r[10] = a;
-    rows.r[11] = b;
-    rows.r[12] = c;
-    return rows;
-}
-
 // shaking off water: fur flicks up along the back, first at one spot then the next, and the ears fly
 static ArtRows shake(const char *ears, const char *tufts) {
     ArtRows out = ART_ROWS(side);
@@ -58,23 +32,6 @@ static ArtRows shake(const char *ears, const char *tufts) {
 }
 
 void art_viewsInit(void) {
-    ArtRows f3 = ART_ROWS(front3), b3 = ART_ROWS(back3);
-    art_setFrame("walker", "front3", f3);
-    art_setFrame("walker", "back3", b3);
-    art_setFrame("walker", "front3A", art_with(f3, ART_LIST("....LL..LL....", "....LL...LL...", "...bb....bb...")));
-    art_setFrame("walker", "front3B", art_with(f3, ART_LIST("......LLL.....", "......LL......", "......bb......")));
-    art_setFrame("walker", "back3A", art_with(b3, ART_LIST("....LL..LL....", "....LL...LL...", "...bb....bb...")));
-    art_setFrame("walker", "back3B", art_with(b3, ART_LIST("......LLL.....", "......LL......", "......bb......")));
-
-    art_setFrame("walker", "frontA",
-                 bob(swing(art_getFrame("walker", "frontA"), "..KCCCCCCCCC..", "..CCCCCCCCCC..", "...CCCCCCCCK..")));
-    art_setFrame("walker", "frontB",
-                 bob(swing(art_getFrame("walker", "frontB"), "..CCCCCCCCCK..", "..CCCCCCCCCC..", "..KCCCCCCCC...")));
-    art_setFrame("walker", "backA",
-                 bob(swing(art_getFrame("walker", "backA"), "..KCPPPPPPCC..", "..CCPPPPPPCC..", "...CCPPPPCCK..")));
-    art_setFrame("walker", "backB",
-                 bob(swing(art_getFrame("walker", "backB"), "..CCPPPPPPCK..", "..CCPPPPPPCC..", "..KCCPPPPCC...")));
-
     // the side view, sized like the others (22 px long and leggy read as a deer), on the shared 22-wide canvas
     ArtRows sd = ART_ROWS(side);
     art_setFrame("dog", "idle", sd);

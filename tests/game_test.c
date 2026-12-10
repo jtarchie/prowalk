@@ -172,22 +172,20 @@ static void test_walker_faces_travel_direction(void) {
     World *w = world_New(7);
     const struct {
         double dx, dy;
-        GameView view;
-        bool flip;
-    } cs[10] = {{0, 1, game_Front, false},     {0, -1, game_Back, false},     {1, 0, game_Side, false},
-                {-1, 0, game_Side, true},      {-1, 0.2, game_Side, true},    {0.2, -1, game_Back, false},
-                {1, 1, game_FrontSide, false}, {-1, 1, game_FrontSide, true}, {1, -1, game_BackSide, false},
-                {-1, -1, game_BackSide, true}};
+        int turn; // of 32: 0 toward the camera, 8 right, 16 away, 24 left
+    } cs[10] = {{0, 1, 0},     {0, -1, 16}, {1, 0, 8},   {-1, 0, 24}, {-1, 0.2, 25},
+                {0.2, -1, 15}, {1, 1, 4},   {-1, 1, 28}, {1, -1, 12}, {-1, -1, 20}};
     for (int i = 0; i < 10; i++) {
         GamePlayer p = {0};
         world_World_Spawn(w, &p.X, &p.Y);
         p.Facing = 1;
         for (int k = 0; k < 30; k++) {
             game_Player_Step(&p, w, cs[i].dx, cs[i].dy, false);
+            game_Player_easeTurn(&p);
         }
-        CHECK(p.View == cs[i].view && game_Player_Flip(&p) == cs[i].flip, "dir (%g,%g): view %d flip %d", cs[i].dx,
-              cs[i].dy, p.View, game_Player_Flip(&p));
-        CHECK(art_Creature("walker", game_Player_Frame(&p)) != NULL, "missing frame %s", game_Player_Frame(&p));
+        CHECK(game_Player_Turn(&p) == cs[i].turn, "dir (%g,%g): turn %d, want %d", cs[i].dx, cs[i].dy,
+              game_Player_Turn(&p), cs[i].turn);
+        CHECK(game_Player_Pose(&p) != art_WalkerSit, "dir (%g,%g): walking drew the seated pose", cs[i].dx, cs[i].dy);
     }
     world_World_free(w);
 }
@@ -273,6 +271,89 @@ static void test_sector_holds(void) {
     }
     s = game_Sector(1, 1, s);
     CHECK(s == 1, "a clear diagonal should turn to sector 1, got %d", s);
+}
+
+static void test_turn_holds(void) {
+    CHECK(game_Turn(1, 0, -1) == 8, "walking right should be turn 8, got %d", game_Turn(1, 0, -1));
+    GamePlayer p = {0};
+    for (int i = 0; i < 260; i++) { // settle, then wander's wobble centred on the edge between two turns
+        double a = M_PI / 2 + M_PI / 32 + (i < 60 ? 0 : 0.12 * sin((double)i / 3));
+        game_Player_face(&p, sin(a), cos(a));
+        int was = p.turn;
+        game_Player_easeTurn(&p);
+        if (i > 60 && p.turn != was) {
+            CHECK(false, "wobble %d flipped from turn %d to %d", i, was, p.turn);
+            return;
+        }
+    }
+    int seen[art_WalkerTurns] = {0};
+    for (int i = 0; i < 40; i++) { // a key turn from right to away sweeps through the turns between
+        game_Player_face(&p, 0, -1);
+        game_Player_easeTurn(&p);
+        seen[p.turn]++;
+    }
+    CHECK(p.turn == 16, "an eased turn should settle on the heading's own turn, got %d", p.turn);
+    int between = 0;
+    for (int t = 9; t < 16; t++) {
+        between += seen[t] > 0;
+    }
+    CHECK(between >= 5, "the sweep showed only %d of the 7 turns between", between);
+}
+
+// every pose and turn is a sprite standing on its bottom row, and the turns run the way the game counts them
+static void test_walker_sprites(void) {
+    const Color eye = {0x3a, 0x2a, 0x30, 255}, pack = {0x84, 0x60, 0x4a, 255};
+    int eyes[art_WalkerTurns] = {0}, packLeft = 0, packRight = 0;
+    for (int p = 0; p < art_WalkerPoses; p++) {
+        for (int t = 0; t < art_WalkerTurns; t++) {
+            const ArtSprite *s = art_Walker(p, t);
+            Rect r = s->Img->rect;
+            int feet = 0;
+            for (int y = r.min.y; y < r.max.y; y++) {
+                for (int x = r.min.x; x < r.max.x; x++) {
+                    Color c = image_at(s->Img, x, y);
+                    feet += y == r.max.y - 1 && c.a != 0;
+                    if (p != art_WalkerStand) {
+                        continue;
+                    }
+                    eyes[t] += memcmp(&c, &eye, sizeof c) == 0;
+                    if (t == 8 && memcmp(&c, &pack, sizeof c) == 0 && y < r.max.y - 4) {
+                        packLeft += x - r.min.x < s->AX;
+                        packRight += x - r.min.x > s->AX;
+                    }
+                }
+            }
+            CHECK(rect_dx(r) == art_WalkerCols && rect_dy(r) == art_WalkerRows && s->AY == art_WalkerRows - 1,
+                  "pose %d turn %d: %dx%d anchored at row %d", p, t, rect_dx(r), rect_dy(r), s->AY);
+            CHECK(feet > 0, "pose %d turn %d floats: nothing on the anchor row", p, t);
+        }
+    }
+    CHECK(eyes[0] == 2 && eyes[16] == 0, "facing the camera shows %d eyes, facing away %d", eyes[0], eyes[16]);
+    CHECK(eyes[8] == 1 && eyes[24] == 1, "side on shows one eye: right %d, left %d", eyes[8], eyes[24]);
+    CHECK(packLeft > 0 && packRight == 0, "facing right the pack trails on the left: %d left, %d right", packLeft,
+          packRight);
+}
+
+// wandering turns smoothly: under 1 turn in 50 goes there and straight back within a fifth of a second
+static void test_wander_turns_do_not_flicker(void) {
+    Game *g = game_New(7);
+    int flips = 0, changes = 0, prev = game_Player_Turn(&g->Player), before = prev, since = 1000;
+    for (int i = 0; i < 5 * 60 * 60; i++) {
+        game_Game_Update(g, (GameInput){0});
+        int t = game_Player_Turn(&g->Player);
+        since++;
+        if (t == prev) {
+            continue;
+        }
+        changes++;
+        flips += t == before && since < 12;
+        before = prev;
+        prev = t;
+        since = 0;
+    }
+    CHECK(changes > 50, "five minutes of wandering turned only %d times", changes);
+    CHECK(flips * 50 <= changes, "%d of %d turns flipped straight back", flips, changes);
+    game_Game_free(g);
 }
 
 static void test_wander_no_long_stalls(void) {
@@ -1112,10 +1193,12 @@ static void test_sit_steps_over(void) {
     g->Player.X += 14;
     game_Game_Update(g, (GameInput){.Sit = true});
     CHECK(g->Player.Sitting && g->Player.SlideX >= 10, "sitting %d slide %.1f", g->Player.Sitting, g->Player.SlideX);
-    CHECK(strcmp(game_Player_Frame(&g->Player), "sit") != 0, "should be drawn stepping over, not already seated");
+    CHECK(game_Player_Pose(&g->Player) != art_WalkerSit, "should be drawn stepping over, not already seated");
+    CHECK(game_Player_Turn(&g->Player) == 24, "stepping left to the seat should face left, got turn %d",
+          game_Player_Turn(&g->Player));
     run(g, 20, (GameInput){0});
-    CHECK(g->Player.SlideX == 0 && strcmp(game_Player_Frame(&g->Player), "sit") == 0 && (int)g->Player.X == b.WX,
-          "slide %.1f frame %s x %.0f", g->Player.SlideX, game_Player_Frame(&g->Player), g->Player.X);
+    CHECK(g->Player.SlideX == 0 && game_Player_Pose(&g->Player) == art_WalkerSit && (int)g->Player.X == b.WX,
+          "slide %.1f pose %d x %.0f", g->Player.SlideX, game_Player_Pose(&g->Player), g->Player.X);
     game_Game_free(g);
 }
 
@@ -1379,6 +1462,9 @@ int main(void) {
     RUN(test_walker_faces_travel_direction);
     RUN(test_animals_shy_but_warm_to_stillness);
     RUN(test_sector_holds);
+    RUN(test_turn_holds);
+    RUN(test_walker_sprites);
+    RUN(test_wander_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);
     RUN(test_row_across);
     RUN(test_wander_takes_boats);

@@ -689,11 +689,10 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
             lift = 1 - bob; // drawn before the boat so the near gunwale hides the legs; rides the same swell
         }
     }
-    gameDrawable wk = {.s = art_Creature("walker", game_Player_Frame(p)),
+    gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), game_Player_Turn(p)),
                        .x = (int)round(p->X) - ox,
                        .y = ground(g, p->X, p->Y, oy) - lift,
                        .row = (int)floor(p->Y) - game_boolInt(p->Rowing),
-                       .flip = game_Player_Flip(p),
                        .shadow = !p->Wading && !p->Rowing,
                        .walker = true};
     wk.x += (int)round(p->SlideX);

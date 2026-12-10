@@ -30,6 +30,7 @@ double game_angDiff(double a, double b);
 void game_Player_face(GamePlayer *p, double ux, double uy);
 void game_Player_settle(GamePlayer *p, double x, double y);
 void game_Player_easeSlide(GamePlayer *p);
+void game_Player_easeTurn(GamePlayer *p);
 
 typedef struct {
     GameView v;

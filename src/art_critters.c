@@ -107,18 +107,6 @@ static const char *const rabbitBody[] = {"..........RR.",   ".........RPR.",   "
 static const char *const duckBody[] = {".........GGG...", "........GGGGG..", "........GGeGGYY",
                                        "........GGGGG..", ".........WWW...", "BB......BBBB...",
                                        "BBWWWWWWBBBBB..", ".WWWWWWWWWWBB..", "..WWWWWWWWWW..."};
-static const char *const walkerSide[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....KKKK.....", ".....KKKeK....",
-    ".....KKKK.....", "....SSSSSS....", "...PCCCCSS....", "..PPCCCCCC....", "..PPCCCCCCC...", "..PPCCCCCCC...",
-    "...PCCCCCCK...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
-static const char *const walkerFront[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....KKKK.....", ".....eKKe.....",
-    ".....KKKK.....", "....SSSSSS....", "...CCCSSCCC...", "..CCCCSCCCCC..", "..CCCCCCCCCC..", "..KCCCCCCCCK..",
-    "...CCCCCCCC...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
-static const char *const walkerBack[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....RRRR.....", ".....RRRR.....",
-    ".....KKKK.....", "....SSSSSS....", "...CPPPPPPC...", "..CCPPPPPPCC..", "..CCPPPPPPCC..", "..KCPPPPPPCK..",
-    "...CCPPPPCC...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
 
 #define MAXFRAMES 40
 
@@ -140,6 +128,7 @@ typedef struct {
 static creature creatures[16];
 static int ncreatures;
 static ArtSprite *nobody;
+static ArtSprite *walkers[art_WalkerPoses][art_WalkerTurns];
 
 ArtRows art_rows(const char *const *r, int n) {
     if (n > ART_MAXROWS) {
@@ -431,17 +420,6 @@ static void defineCreatures(void) {
     c->ramps['b'] = &fur_pack;
     c->ramps['R'] = &fur_hair;
     c->flat['e'] = "3a2a30";
-    ArtRows front = ART_ROWS(walkerFront), back = ART_ROWS(walkerBack), side = ART_ROWS(walkerSide);
-    art_setFrame("walker", "front", front);
-    art_setFrame("walker", "frontA", art_with(front, ART_LIST(".....bb.LL....", "........bb....")));
-    art_setFrame("walker", "frontB", art_with(front, ART_LIST(".....LL.bb....", ".....bb.......")));
-    art_setFrame("walker", "back", back);
-    art_setFrame("walker", "sit", art_append(art_rows(walkerSide, 14), ART_LIST("....CLLLLL....", "....bb...bb...")));
-    art_setFrame("walker", "backA", art_with(back, ART_LIST(".....bb.LL....", "........bb....")));
-    art_setFrame("walker", "backB", art_with(back, ART_LIST(".....LL.bb....", ".....bb.......")));
-    art_setFrame("walker", "side", side);
-    art_setFrame("walker", "walkA", art_with(side, ART_LIST("....LL...LL...", "...LL.....LL..", "...bb.....bb..")));
-    art_setFrame("walker", "walkB", art_with(side, ART_LIST("......LLL.....", "......LL......", "......bb......")));
 }
 
 void art_initCreatures(void) {
@@ -456,6 +434,21 @@ void art_initCreatures(void) {
             c->frames[j].sprite = shadeRegions(&c->frames[j].rows, c);
         }
     }
+    const creature *wk = findCreature("walker");
+    for (int p = 0; p < art_WalkerPoses; p++) {
+        for (int t = 0; t < art_WalkerTurns; t++) {
+            ArtRows rows = {{0}, art_WalkerRows};
+            for (int y = 0; y < art_WalkerRows; y++) {
+                rows.r[y] = art_walkerGrids[p][t][y];
+            }
+            walkers[p][t] = shadeRegions(&rows, wk);
+        }
+    }
+}
+
+ArtSprite *art_Walker(int pose, int turn) {
+    art_init();
+    return walkers[imax(0, imin(art_WalkerPoses - 1, pose))][art_posmod(turn, art_WalkerTurns)];
 }
 
 int art_creatureFrameCount(void) {

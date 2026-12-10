@@ -23,11 +23,6 @@ static double groundPace(ArtSample s) {
     return 1;
 }
 
-const char *game_View_String(GameView v) {
-    static const char *const names[] = {"front", "back", "side", "front3", "back3"};
-    return names[v];
-}
-
 // sectorViews maps the 8 sectors (0 = down-screen, then down-right, right… round to down-left) to a view and a side.
 const gameSectorView game_sectorViews[8] = {
     {game_Front, 0}, {game_FrontSide, 1}, {game_Side, 1},  {game_BackSide, 1},
@@ -37,27 +32,36 @@ const gameSectorView game_sectorViews[8] = {
 #define sectorHold                                                                                                     \
     (10.0 / 45) // how far past a sector's edge a heading must swing before the view changes, as a fraction of 45°
 
-// Sector holds prev until clearly past the edge, because wander and detours steer at every angle.
-int game_Sector(double ux, double uy, int prev) {
+// well under half a turn, so an eased heading settles on its own turn promptly and never one short
+#define turnHold 0.3
+#define turnEase 0.1 // per tick: a quarter turn sweeps through in about a third of a second, and path wiggles settle
+
+// nearest is the heading's step out of n round the compass; prev holds until the heading is hold past its edge.
+static int nearest(double ux, double uy, int prev, int n, double hold) {
     double a = atan2(ux, uy); // 0 = down-screen, π/2 = right
     if (a < 0) {
         a += 2 * M_PI;
     }
-    double f = a / (M_PI / 4);
-    int s = (int)round(f) % 8;
-    if (s != prev && prev >= 0 && fabs(remainder(f - (double)prev, 8)) < 0.5 + sectorHold) {
+    double f = a / (2 * M_PI / (double)n);
+    int s = (int)round(f) % n;
+    if (s != prev && prev >= 0 && fabs(remainder(f - (double)prev, (double)n)) < 0.5 + hold) {
         return prev;
     }
     return s;
 }
 
-// face turns the walker toward (ux,uy): one of 8 views, steadied so diagonals never flicker.
+// Sector holds prev until clearly past the edge, because wander and detours steer at every angle.
+int game_Sector(double ux, double uy, int prev) { return nearest(ux, uy, prev, 8, sectorHold); }
+
+// Turn is Sector at the walker sprite's finer step.
+int game_Turn(double ux, double uy, int prev) { return nearest(ux, uy, prev, art_WalkerTurns, turnHold); }
+
+// face heads the walker toward (ux,uy); the 8-way sector steadies Facing, and easeTurn brings the sprite round.
 void game_Player_face(GamePlayer *p, double ux, double uy) {
     p->HX = ux;
     p->HY = uy;
     p->sector = game_Sector(ux, uy, p->sector);
     gameSectorView sv = game_sectorViews[p->sector];
-    p->View = sv.v;
     if (sv.side != 0) {
         p->Facing = sv.side;
     } else if (fabs(ux) > 0.05) {
@@ -65,12 +69,19 @@ void game_Player_face(GamePlayer *p, double ux, double uy) {
     }
 }
 
-// Flip reports whether the walker's sprite is mirrored to face left.
-bool game_Player_Flip(const GamePlayer *p) {
-    if (hypot(p->SlideX, p->SlideY) > 2) {
-        return p->Facing < 0;
+// easeTurn swings the sprite toward the heading over a few ticks: key turns sweep, a jittery heading settles.
+void game_Player_easeTurn(GamePlayer *p) {
+    p->tx += (p->HX - p->tx) * turnEase;
+    p->ty += (p->HY - p->ty) * turnEase;
+    p->turn = game_Turn(p->tx, p->ty, p->turn);
+}
+
+// Turn is the turn to draw: seated, rowing or stepping across to a seat the walker is side-on, by Facing.
+int game_Player_Turn(const GamePlayer *p) {
+    if (p->Sitting || p->Rowing || hypot(p->SlideX, p->SlideY) > 2) {
+        return p->Facing < 0 ? art_WalkerTurns * 3 / 4 : art_WalkerTurns / 4;
     }
-    return p->View != game_Front && p->View != game_Back && p->Facing < 0;
+    return p->turn;
 }
 
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
@@ -179,29 +190,22 @@ void game_Player_easeSlide(GamePlayer *p) {
     }
 }
 
-// Frame picks the walker sprite frame from the view and walk cycle.
-const char *game_Player_Frame(const GamePlayer *p) {
+// Pose picks the walker's pose from what they are doing and the walk cycle.
+int game_Player_Pose(const GamePlayer *p) {
+    static const int cycle[4] = {art_WalkerStepA, art_WalkerStand, art_WalkerStepB, art_WalkerStand};
     double l = hypot(p->SlideX, p->SlideY);
     if (l > 2) {
-        static const char *const step[] = {"walkA", "side", "walkB", "side"};
-        return step[(int)(l / 4) % 4]; // stepping over to the seat or into the boat
+        return cycle[(int)(l / 4) % 4]; // stepping over to the seat or into the boat
     }
     if (p->Sitting || p->Rowing) {
-        return "sit";
+        return art_WalkerSit;
     }
-    static const char *const still[] = {"front", "back", "side", "front3", "back3"};
     if (!p->Moving) {
-        return still[p->View];
+        return art_WalkerStand;
     }
     double stride = 9.0;
     if (p->Climb > 0.2) {
         stride = 7; // shorter steps uphill
     }
-    int step = (int)(p->dist / stride) % 4;
-    static const char *const cycle[5][4] = {
-        {"frontA", "front", "frontB", "front"}, {"backA", "back", "backB", "back"},
-        {"walkA", "side", "walkB", "side"},     {"front3A", "front3", "front3B", "front3"},
-        {"back3A", "back3", "back3B", "back3"},
-    };
-    return cycle[p->View][step];
+    return cycle[(int)(p->dist / stride) % 4];
 }

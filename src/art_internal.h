@@ -37,6 +37,7 @@ ArtRows art_append(ArtRows a, const char *const *more, int n);
 ArtRows art_getFrame(const char *creature, const char *frame);
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
 void art_viewsInit(void);
+extern const char art_walkerGrids[art_WalkerPoses][art_WalkerTurns][art_WalkerRows][art_WalkerCols + 1];
 
 // ponytail: thin libm aliases kept so game_*.c compiles; a later sweep renames callers to libm directly.
 static inline double art_hypot(double p, double q) { return hypot(p, q); }

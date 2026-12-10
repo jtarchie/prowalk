@@ -25,6 +25,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/pack.js`: the page around the browser build. `tools/`: server and packing scripts.
+- `src/art_walker.c` is generated: the walker's 32 turns come from the 3D model in `tools/walker3d.py` (needs node and
+  numpy; not part of the build). Change the model and rerun it; never edit the grids.
 
 ## Conventions
 
