@@ -85,6 +85,7 @@ static double input_scale(void) {
 
 // latched per draw frame, cleared by the tick that reads them: a tickless frame on a 120 Hz display can't drop a tap
 static bool latched[PK_COUNT];
+static bool latched_any;
 
 static void latch_presses(void) {
     for (int k = 0; k < PK_COUNT; k++) {
@@ -92,6 +93,7 @@ static void latch_presses(void) {
     }
     // a tap shorter than a frame never shows as held, but it is still in raylib's queue of presses
     for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed()) {
+        latched_any = true;
         for (int k = 0; k < PK_COUNT; k++) {
             latched[k] = latched[k] || keymap[k] == key;
         }
@@ -114,6 +116,8 @@ static void read_input(AppInput *in) {
         in->pressed[k] = latched[k];
         latched[k] = false;
     }
+    in->any_key = latched_any;
+    latched_any = false;
     double s = input_scale();
     Vector2 m = GetMousePosition();
     in->cx = (int)((double)m.x * s);

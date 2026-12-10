@@ -83,9 +83,9 @@ struct App {
     char version[48];
     double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
     int frame_n;
-    char frame_text[48];                      // the last full window, for the info card
-    bool begin_wait, begin_down, begin_touch; // the opening card is up; a pointer is down on it; a finger was used
-    int begin_t;                              // frames left of the card fading out
+    char frame_text[48];                       // the last full window, for the info card
+    bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering is on hold
+    int begin_t;                               // frames left of the card fading out
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
     Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
@@ -357,12 +357,20 @@ static void pointer(App *a, const AppInput *in, GameInput *gi) {
 // begin_gate holds the game's input until one tap or key: a browser plays no sound before a finger has lifted, so a
 // first touch that was a long press to walk would be a silent walk. The tap itself goes nowhere else.
 static void begin_gate(App *a, const AppInput *in) {
-    bool down = in->touch || in->mouse_down, key = false;
+    bool down = in->touch || in->mouse_down, key = in->any_key;
     for (int i = 0; i < PK_COUNT; i++) {
         key = key || in->pressed[i];
     }
-    a->begin_touch = a->begin_touch || in->touch;
+    if (in->touch) {
+        a->touch = a->touch_seen = true; // the swallowed tap still says this is a finger: touch cards from the start
+    }
+    a->last_cursor = pt(in->cx, in->cy); // or the lift would read as a mouse moving, and draw its arrow
+    // a walk opens wandering; behind the card the walker waits where the save left it, and sets off on the tap
+    a->begin_wander = a->begin_wander || a->g->Wandering;
+    a->g->Wandering = false;
+    a->g->idle = 0;
     if (key || (a->begin_down && !down)) {
+        a->g->Wandering = a->begin_wander;
         a->begin_wait = false;
         a->begin_t = BEGIN_FADE;
     }
@@ -644,7 +652,7 @@ void app_draw(App *a, int sw, int sh) {
         }
     }
     if (begin > 0) {
-        const char *rows[2] = {"", a->fill || a->begin_touch ? "tap to begin" : "click or press a key"};
+        const char *rows[2] = {"", a->fill || a->touch_seen ? "tap to begin" : "click or press a key"};
         int w = card_w(rows, 2), x = (rect_dx(a->ui->rect) - w) / 2,
             y = rect_dy(a->ui->rect) / 3 - 19; // above the walker, who stands in the middle
         card(a->ui, rows, 2, x, y, 16, begin);

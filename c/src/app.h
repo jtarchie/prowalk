@@ -33,6 +33,7 @@ typedef enum {
 typedef struct {
     bool down[PK_COUNT];
     bool pressed[PK_COUNT]; // went down since the last tick
+    bool any_key;           // some key went down, one of ours or not
     int cx, cy;             // cursor in screen pixels
     bool mouse_down;
     bool touch; // a finger is down at (tx, ty)
