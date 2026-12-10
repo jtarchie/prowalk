@@ -25,10 +25,30 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
-- The walker, every animal and the rowboat are drawn from 3D models: `tools/models/<name>.sculta` is the shape and
-  `<name>.json` its canvas, camera and poses. `python3 tools/sprites3d.py all` (or names; needs node and numpy, not part
-  of the build) writes `src/art_<name>.c`, 32 turns per pose. Change the model and rerun it; never edit the grids. A
-  new creature also needs a row in `turned[]` in `src/art_critters.c`.
+- The walker, every animal and the rowboat are drawn from 3D models; `## 3D sprites` below says how.
+
+## 3D sprites
+
+- `tools/models/<name>.sculta` is the shape (a Sculta-Pipe script; the tool runs the pinned `sculta-3d` npm
+  package); `<name>.json` is its canvas, camera and poses. `python3 tools/sprites3d.py all` (or names; needs node and numpy, not part of the build)
+  rasterises each pose at 32 turns into letter grids in `src/art_<name>.c`. Change the model and rerun it; never edit
+  the grids. A full rerun must leave `git diff src/art_*.c` empty.
+- Model rules: units are sprite pixels, Z is up, the creature faces +X, z = 0 is the ground. Primitives are centred on
+  the origin; `rot` is in degrees about the origin, so rotate before moving. Comments are `#`. Write `0 - x`, not `-x`.
+  A name starting `_` is a helper and is not drawn. A part's name up to its first `_` picks its letter (`leg_fl`
+  uses `leg`).
+- The json: `cols`, `rows` and `below` (canvas rows under the ground line) size the sprite, and the tool stops if the
+  model leaves it. `elev` is the camera's tilt: 8 for the walker, 25 for long four-legged animals, 15 to 20 for upright
+  ones, 48.6 for anything lying flat on the ground or water. `detail` letters (eyes, noses) take one pixel each when
+  enough of the part shows. A pose is a name, the model files to join, and the variables they read (leg angles, say).
+- Colours are not in the model: each letter gets a ramp or a flat colour in `defineCreatures` in
+  `src/art_critters.c`, and the same file's `turned[]` needs a row per model. `art_Turned(name, pose, turn)` returns
+  the sprite; turn 0 faces the camera, 8 right, 16 away, 24 left.
+- In the game a creature keeps a heading and eases its turn with `game_easeTurn`; don't flip sprites. A sprite that is
+  anchored above its bottom edge (the rowboat) must be ordered by its near edge, as `boatNear` does, or the ground in
+  front hides its lower half.
+- Check a model by eye in the real renderer at turns 0, 8, 16 and 24 before wiring it in: head-on and tail-on views
+  are where animals go thin. Each pose costs about 18 KB of wasm before compression.
 
 ## Conventions
 

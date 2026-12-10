@@ -148,7 +148,9 @@ $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
 	  -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString -sINITIAL_MEMORY=128MB --shell-file web/shell.html
 
 .PHONY: web serve serve-mt
-web: $(WEB)/index.html
+# Two steps: on a fresh checkout raylib's sources don't exist when make reads the rules, so it must fetch, then start over.
+web: $(RL)/raylib.h
+	$(MAKE) $(WEB)/index.html
 
 # The game in a browser at http://localhost:8642; serve-mt is the build with threads, which is what phones get.
 serve: web
