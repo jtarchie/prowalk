@@ -104,9 +104,10 @@ that adds the headers. Skip it unless you need it.
 | --- | --- |
 | `make` / `make run` | build `build/prowalk` / build and run it |
 | `make test` | the tests |
-| `make check` | `fmt-check`, `tidy`, `cppcheck`, `test`, `asan`: the gate before a commit |
+| `make check` | `fmt-check`, `tidy`, `cppcheck`, `test`, `asan`, `tsan`: the gate before a commit |
 | `make fmt` | format the code in place |
-| `make asan` | the tests again under address and undefined-behaviour sanitizers |
+| `make asan` | the tests again under address, leak and undefined-behaviour sanitizers |
+| `make tsan` | the tests again under the thread sanitizer, for data races |
 | `make bench` | time the hot drawing paths, at desktop and phone sizes |
 | `make shot` | build `build/shot SEED FRAMES out.png`, a screenshot with no window |
 | `make web` / `serve` / `serve-mt` / `pack` | the browser builds, above |

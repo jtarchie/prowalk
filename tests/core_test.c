@@ -46,6 +46,7 @@ static void test_chan(void) {
     CHECK(chan_try_recv(c, &out) && out == 1, "fifo %d", out);
     CHECK(chan_try_recv(c, &out) && out == 2, "fifo %d", out);
     CHECK(!chan_try_recv(c, &out), "empty");
+    chan_free(c);
 }
 
 int main(void) {

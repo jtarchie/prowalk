@@ -308,6 +308,7 @@ struct Mutex {
     int unused;
 };
 Mutex *mutex_new(void) { return xcalloc(1, sizeof(Mutex)); }
+void mutex_free(Mutex *m) { free(m); }
 void mutex_lock(Mutex *m) { (void)m; }
 void mutex_unlock(Mutex *m) { (void)m; }
 
@@ -320,6 +321,13 @@ Mutex *mutex_new(void) {
     Mutex *m = xmalloc(sizeof *m);
     pthread_mutex_init(&m->mu, NULL);
     return m;
+}
+void mutex_free(Mutex *m) {
+    if (!m) {
+        return;
+    }
+    pthread_mutex_destroy(&m->mu);
+    free(m);
 }
 void mutex_lock(Mutex *m) { pthread_mutex_lock(&m->mu); }
 void mutex_unlock(Mutex *m) { pthread_mutex_unlock(&m->mu); }
@@ -460,6 +468,19 @@ Chan *chan_new(size_t item_size, int cap) {
     c->cap = cap;
     c->buf = xcalloc((size_t)cap, item_size);
     return c;
+}
+
+void chan_free(Chan *c) {
+    if (!c) {
+        return;
+    }
+#ifndef NO_THREADS
+    pthread_cond_destroy(&c->not_full);
+    pthread_cond_destroy(&c->not_empty);
+#endif
+    mutex_free(c->mu);
+    free(c->buf);
+    free(c);
 }
 
 static void put(Chan *c, const void *item) {

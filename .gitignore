@@ -1,6 +1,7 @@
 /.scratch/
 /build/
 /build-asan/
+/build-tsan/
 /build-web/
 /build-web-mt/
 /vendor/raylib/

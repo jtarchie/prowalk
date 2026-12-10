@@ -1,0 +1,2 @@
+# macOS dyld mallocs each thread-local on first touch and the leak checker cannot see the pool workers' copies
+leak:_tlv_get_addr

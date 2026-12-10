@@ -6,7 +6,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 
 ## Commands
 
-- `make check` is the gate before every commit: format check, clang-tidy, cppcheck, tests, tests under sanitizers.
+- `make check` is the gate before every commit: format check, clang-tidy, cppcheck, tests, tests under the address/leak
+  sanitizers (`make asan`) and again under the thread sanitizer (`make tsan`).
   All warnings are errors. Run `make fmt` first.
 - `make run` plays on the desktop. `build/prowalk -seed 7 -frames 600` is a smoke run that prints frame timings.
 - `make serve` / `make serve-mt` build the browser game (single-threaded / threaded) and serve it at

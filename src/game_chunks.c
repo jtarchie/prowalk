@@ -97,7 +97,9 @@ void game_Chunks_free(GameChunks *c) {
             }
         }
         drainDone(c);
-        // ponytail: core has no chan_free or mutex_free, so the three empty channels stay allocated
+        chan_free(c->req);
+        chan_free(c->done);
+        chan_free(c->exited);
     }
     for (size_t i = 0; i < c->m.cap; i++) {
         if (map_used(&c->m, i)) {

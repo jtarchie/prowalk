@@ -147,6 +147,7 @@ bool threads_available(void);
 // Chan is a bounded channel of fixed-size items: Go's make(chan T, cap).
 typedef struct Chan Chan;
 Chan *chan_new(size_t item_size, int cap);
+void chan_free(Chan *c);                       // only once no thread can still touch it
 bool chan_try_send(Chan *c, const void *item); // select { case c <- x: default: }
 void chan_send(Chan *c, const void *item);     // blocks while full
 bool chan_try_recv(Chan *c, void *item);       // select { case x := <-c: default: }
@@ -155,6 +156,7 @@ void chan_recv(Chan *c, void *item);           // blocks while empty
 // Mutex is sync.Mutex.
 typedef struct Mutex Mutex;
 Mutex *mutex_new(void);
+void mutex_free(Mutex *m);
 void mutex_lock(Mutex *m);
 void mutex_unlock(Mutex *m);
 

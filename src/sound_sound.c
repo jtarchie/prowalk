@@ -30,13 +30,13 @@ SoundSynth *sound_New(uint64_t seed) {
     return s;
 }
 
-// ponytail: the Mutex leaks because core has no mutex_free; add one if synths are ever made per scene.
 void sound_Synth_free(SoundSynth *s) {
     if (!s) {
         return;
     }
     vec_free(&s->queued);
     vec_free(&s->voices);
+    mutex_free(s->mu);
     free(s);
 }
 

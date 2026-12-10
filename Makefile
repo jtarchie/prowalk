@@ -30,7 +30,7 @@ BUILD   := build
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all test fmt fmt-check lint tidy cppcheck clean asan prowalk
+.PHONY: all test fmt fmt-check lint tidy cppcheck clean asan tsan prowalk
 
 all: $(BUILD)/prowalk
 
@@ -57,8 +57,13 @@ test: $(TESTS:tests/%.c=$(BUILD)/tests/%)
 
 # Address and undefined-behaviour sanitizers over the whole suite; slower, so separate from `test`.
 asan:
-	$(MAKE) test BUILD=build-asan OPT="-O1 -fsanitize=address,undefined -fno-omit-frame-pointer" CC=$(LLVM)/clang \
+	ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS=suppressions=tools/lsan.supp $(MAKE) test BUILD=build-asan OPT="-O1 -fsanitize=address,undefined -fno-omit-frame-pointer" CC=$(LLVM)/clang \
 	  LDLIBS="-lm -lpthread -fsanitize=address,undefined"
+
+# The thread sanitizer cannot share a build with the address one, so the suite runs a third time for races.
+tsan:
+	$(MAKE) test BUILD=build-tsan OPT="-O1 -fsanitize=thread -fno-omit-frame-pointer" CC=$(LLVM)/clang \
+	  LDLIBS="-lm -lpthread -fsanitize=thread"
 
 fmt:
 	$(LLVM)/clang-format -i src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
@@ -79,7 +84,7 @@ cppcheck:
 lint: fmt-check tidy cppcheck
 
 clean:
-	rm -rf build build-asan build-web build-web-mt
+	rm -rf build build-asan build-tsan build-web build-web-mt
 
 # ---------- the game itself: raylib is built from vendor/ for the desktop (its own Makefile) and for the web (emcc) ----------
 
@@ -165,7 +170,7 @@ bench: $(BUILD)/tests/game_bench
 
 # The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
-check: fmt-check tidy cppcheck test asan
+check: fmt-check tidy cppcheck test asan tsan
 
 # raylib's source is fetched at a pinned version and checked against its hash rather than committed (14 MB).
 RAYLIB_VERSION := 6.2
