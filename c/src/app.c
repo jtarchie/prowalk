@@ -22,6 +22,7 @@ EM_JS(void, keep_save, (const char *path), {
 
 #include "png_write.h"
 
+enum { BEGIN_FADE = 30 };
 enum { FADE_FRAMES = 45, HINT_FRAMES = 12 * 60, MAX_WORK = 1 << 16 };
 
 const Color app_letterbox = {0x2e, 0x26, 0x32, 0xff};
@@ -82,9 +83,11 @@ struct App {
     char version[48];
     double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
     int frame_n;
-    char frame_text[48]; // the last full window, for the info card
-    bool ui_press;       // this touch landed on the ? button or the card, so the walker doesn't go there
-    Point ui_at;         // where the card layer sits in the window, and its scale, from the last draw
+    char frame_text[48];                      // the last full window, for the info card
+    bool begin_wait, begin_down, begin_touch; // the opening card is up; a pointer is down on it; a finger was used
+    int begin_t;                              // frames left of the card fading out
+    bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
+    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
     const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
@@ -351,6 +354,61 @@ static void pointer(App *a, const AppInput *in, GameInput *gi) {
     gi->Down = down;
 }
 
+// begin_gate holds the game's input until one tap or key: a browser plays no sound before a finger has lifted, so a
+// first touch that was a long press to walk would be a silent walk. The tap itself goes nowhere else.
+static void begin_gate(App *a, const AppInput *in) {
+    bool down = in->touch || in->mouse_down, key = false;
+    for (int i = 0; i < PK_COUNT; i++) {
+        key = key || in->pressed[i];
+    }
+    a->begin_touch = a->begin_touch || in->touch;
+    if (key || (a->begin_down && !down)) {
+        a->begin_wait = false;
+        a->begin_t = BEGIN_FADE;
+    }
+    a->begin_down = down;
+}
+
+static void read_input(App *a, const AppInput *in, GameInput *gi) {
+    if (pressed2(in, PK_LEFT, PK_A)) {
+        gi->DX--;
+    }
+    if (pressed2(in, PK_RIGHT, PK_D)) {
+        gi->DX++;
+    }
+    if (pressed2(in, PK_UP, PK_W)) {
+        gi->DY--;
+    }
+    if (pressed2(in, PK_DOWN, PK_S)) {
+        gi->DY++;
+    }
+    gi->Run = pressed2(in, PK_SHIFT_L, PK_SHIFT_R);
+    gi->ToggleWander = in->pressed[PK_SPACE];
+    gi->CycleTime = in->pressed[PK_T];
+    gi->NextWeather = in->pressed[PK_N];
+    gi->Sit = in->pressed[PK_E];
+    if (in->pressed[PK_M]) {
+        a->synth->Muted = !a->synth->Muted; // ponytail: unsynchronised bool; a missed toggle frame is harmless
+    }
+    if (in->pressed[PK_H]) {
+        a->hud = !a->hud;
+    }
+    if (in->pressed[PK_F]) {
+        a->fullscreen_toggle = true;
+    }
+    if (in->pressed[PK_SLASH]) {
+        a->help = !a->help;
+        a->hint_t = 0; // the startup card shouldn't reappear when help closes
+    }
+    pointer(a, in, gi);
+    if (a->hint_t > 0) {
+        a->hint_t--;
+        if (a->frames > 60 && (gi->DX != 0 || gi->DY != 0 || gi->Sit || gi->ToggleWander || gi->Down)) {
+            a->hint_t = imin(a->hint_t, 60); // got it: fade out
+        }
+    }
+}
+
 bool app_update(App *a, const AppInput *in) {
     if (in->closing) {
         return false; // main saves on the way out
@@ -369,43 +427,12 @@ bool app_update(App *a, const AppInput *in) {
     }
     a->frames++;
     GameInput gi = {0};
-    if (pressed2(in, PK_LEFT, PK_A)) {
-        gi.DX--;
+    if (a->begin_wait) {
+        begin_gate(a, in);
+    } else {
+        read_input(a, in, &gi);
     }
-    if (pressed2(in, PK_RIGHT, PK_D)) {
-        gi.DX++;
-    }
-    if (pressed2(in, PK_UP, PK_W)) {
-        gi.DY--;
-    }
-    if (pressed2(in, PK_DOWN, PK_S)) {
-        gi.DY++;
-    }
-    gi.Run = pressed2(in, PK_SHIFT_L, PK_SHIFT_R);
-    gi.ToggleWander = in->pressed[PK_SPACE];
-    gi.CycleTime = in->pressed[PK_T];
-    gi.NextWeather = in->pressed[PK_N];
-    gi.Sit = in->pressed[PK_E];
-    if (in->pressed[PK_M]) {
-        a->synth->Muted = !a->synth->Muted; // ponytail: unsynchronised bool; a missed toggle frame is harmless
-    }
-    if (in->pressed[PK_H]) {
-        a->hud = !a->hud;
-    }
-    if (in->pressed[PK_F]) {
-        a->fullscreen_toggle = true;
-    }
-    if (in->pressed[PK_SLASH]) {
-        a->help = !a->help;
-        a->hint_t = 0; // the startup card shouldn't reappear when help closes
-    }
-    pointer(a, in, &gi);
-    if (a->hint_t > 0) {
-        a->hint_t--;
-        if (a->frames > 60 && (gi.DX != 0 || gi.DY != 0 || gi.Sit || gi.ToggleWander || gi.Down)) {
-            a->hint_t = imin(a->hint_t, 60); // got it: fade out
-        }
-    }
+    a->begin_t -= a->begin_t > 0;
     double t0 = now_seconds();
     game_Game_Update(a->g, gi);
     a->upd = now_seconds() - t0;
@@ -584,7 +611,8 @@ void app_draw(App *a, int sw, int sh) {
     a->dirty[TEX_GAME] = true;
 
     // cards go on their own layer at the normal view's scale, so their text keeps its size when the view widens
-    image_clear(a->ui, (Color){0, 0, 0, 0});
+    float begin = a->begin_wait ? 1 : (float)a->begin_t / (float)BEGIN_FADE;
+    image_clear(a->ui, premul((Color){0x2e, 0x26, 0x32, 255}, 0.35f * begin)); // the world dimmed behind the card
     char buf[2048];
     const char *lines[16];
     int left = UI_MARGIN + a->ui_inset[IN_LEFT], top = UI_MARGIN + a->ui_inset[IN_TOP];
@@ -607,13 +635,20 @@ void app_draw(App *a, int sw, int sh) {
             }
         }
         card(a->ui, lines, n, left, top, 14, 1);
-    } else if (a->hint_t > 0 && !a->help) {
+    } else if (a->hint_t > 0 && !a->help && !a->begin_wait) {
         float alpha = fminf(1, (float)a->hint_t / 60);
         if (a->touch_seen) {
             card(a->ui, touch_hint, 3, left, top, 14, alpha);
         } else {
             card(a->ui, hint, 4, left, top, 14, alpha);
         }
+    }
+    if (begin > 0) {
+        const char *rows[2] = {"", a->fill || a->begin_touch ? "tap to begin" : "click or press a key"};
+        int w = card_w(rows, 2), x = (rect_dx(a->ui->rect) - w) / 2,
+            y = rect_dy(a->ui->rect) / 3 - 19; // above the walker, who stands in the middle
+        card(a->ui, rows, 2, x, y, 16, begin);
+        text(a->ui, "prowalk", x + (w - 7 * FONT_ADVANCE) / 2, y + 4, premul((Color){0xfa, 0xec, 0xcc, 0xff}, begin));
     }
     if (a->touch_seen) {
         const char *q = "    "; // BUTTON wide, so the box drawn is the box that answers
@@ -680,6 +715,8 @@ int app_draws(const App *a, const AppDraw **draws) {
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
 
 void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }
+
+void app_set_begin(App *a) { a->begin_wait = true; }
 
 void app_set_view(App *a, bool fill, int top, int right, int bottom, int left) {
     a->fill = fill;

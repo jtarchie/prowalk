@@ -334,6 +334,9 @@ int main(int argc, char **argv) {
     app = app_new(g, synth, frames, shot, save_path, resumed);
     if (frames == 0) {
         app_set_version(app, PROWALK_VERSION); // not in smoke-test shots, which are compared with Go's
+#ifdef __EMSCRIPTEN__
+        app_set_begin(app); // a browser is silent until a gesture ends; native audio just plays
+#endif
     }
     game_Game_Warm(g, APP_W * 2, APP_H * 2); // bake the first view (wide enough for the zoomed-out one) first
 
