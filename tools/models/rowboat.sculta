@@ -1,0 +1,14 @@
+# The rowboat, afloat. Units are sprite pixels, Z is up, the bow points +X, and z=0 is the waterline: only the
+# freeboard is modelled. It lies on the water, so its camera is asin(0.75) = 48.6 degrees to match the ground's tilt.
+# The inside is a dark plate set just under the rim, not a real hollow. The rim is no wider than the hull, or it hides the side.
+free = 3.4
+_above = box(30, 10, 30) | move(0, 0, 15 + free)
+_below = box(30, 10, 30) | move(0, 0, -15)
+# tall in z so the sides stand nearly straight and show under the rim
+hull = sphere(1, segs=24) | scale(10, 3.9, 12) | move(0, 0, free) | cut(_above) | cut(_below)
+_rimcut = box(30, 10, 0.5) | move(0, 0, free)
+rim = sphere(1, segs=24) | scale(10, 3.9, 3.2) | move(0, 0, free) | intersect(_rimcut)
+_incut = box(30, 10, 0.4) | move(0, 0, free + 0.25)
+inner = sphere(1, segs=24) | scale(9.0, 2.9, 3.2) | move(0, 0, free) | intersect(_incut)
+seat_0 = box(1.6, 5.6, 0.4) | move(-4.5, 0, free + 0.6)
+seat_1 = box(1.6, 5.6, 0.4) | move(4.5, 0, free + 0.6)

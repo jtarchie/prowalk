@@ -243,7 +243,7 @@ typedef struct {
     WorldThing home;
     double X, Y;
     double strokes;
-    bool FacingLeft;
+    int turn; // which of art_Turns the bow points; the rower's while rowing, kept once beached
 } GameBoat;
 
 // ---------- snow.go, puddles.go ----------
@@ -400,8 +400,7 @@ typedef struct {
     VEC(double) cloudField;
     gameView view; // what the last frame drew, for turning a click into a place or a thing
     VEC(gameLight) lights;
-    VEC(gameChunk *) cols;  // Draw's chunk columns, kept to reuse the memory
-    ArtSprite *rowboats[3]; // art.Rowboat(oar) for oar -1, 0, 1, made once instead of every frame
+    VEC(gameChunk *) cols; // Draw's chunk columns, kept to reuse the memory
     char status[256], prompt[64];
     bool Wandering;
     bool chose; // the player sat down themselves

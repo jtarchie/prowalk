@@ -14,7 +14,6 @@ typedef struct {
 } gameKey;
 
 int game_floorDiv(int a, int b);
-static inline int game_boolInt(bool b) { return b ? 1 : 0; }
 static inline uint8_t game_lerp8(uint8_t a, uint8_t b, double k) {
     return f2u8(((double)b - (double)a) * k + (double)a);
 }

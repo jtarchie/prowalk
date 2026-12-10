@@ -83,7 +83,7 @@ static const struct {
 } turned[] = {{"walker", &art_walkerTurns}, {"fox", &art_foxTurns},     {"deer", &art_deerTurns},
               {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
               {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
-              {"duck", &art_duckTurns},     {"dog", &art_dogTurns}};
+              {"duck", &art_duckTurns},     {"dog", &art_dogTurns},     {"rowboat", &art_rowboatTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -191,6 +191,12 @@ static ArtSprite *shadeRegions(const ArtRows *rows, const creature *c) {
 }
 
 static void defineCreatures(void) {
+    creature *b = newCreature("rowboat", 0); // not an animal, but shaded the same way from the same kind of table
+    b->ramps['h'] = &art_Bark;
+    b->flat['b'] = "7c5a4c";
+    b->flat['i'] = "3e2c3a";
+    b->flat['B'] = "b89a72";
+    b->flat['o'] = "5c4044";
     creature *c = newCreature("fox", 11);
     c->ramps['F'] = &fur_fox;
     c->ramps['T'] = &fur_fox;

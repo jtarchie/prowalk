@@ -1,4 +1,4 @@
-// Port of go/art/boat.go: docks and the rowboat.
+// The docks; the rowboat is a 3D model (tools/models/rowboat.sculta).
 #include "art_internal.h"
 
 #include <math.h>
@@ -53,48 +53,5 @@ ArtSprite *art_Dock(uint64_t seed, int dir) {
     s->ShadowRX = 0;
     s->ShadowRY = 0;
     s->ShadowOX = 0;
-    return s;
-}
-
-static const char *const hull[9] = {
-    "....................", "....................", "..bbbbbbbbbbbbbbbb..",
-    ".biiiiiiiiiiiiiiiib.", "bBBBBBBBBBBBBBBBBBBB", ".hhhhhhhhhhhhhhhhhh.",
-    "..hhhhhhhhhhhhhhhh..", "....HHHHHHHHHHHH....", "....................",
-};
-
-ArtSprite *art_Rowboat(int oar) {
-    ArtSprite *s = art_newSprite(20, 9, 10, 7);
-    for (int y = 0; y < 9; y++) {
-        const char *row = hull[y];
-        int n = (int)strlen(row);
-        for (int x = 0; x < n; x++) {
-            switch (row[x]) {
-            case 'b':
-                art_Sprite_set(s, x, y, art_Bark.data[2]);
-                break;
-            case 'i':
-                art_Sprite_set(s, x, y, art_Bark.data[0]);
-                break;
-            case 'B':
-                art_Sprite_set(s, x, y, art_Bark.data[4]);
-                break;
-            case 'h':
-                art_Sprite_set(s, x, y, art_Ramp_Pick(&art_Bark, 0.6 - (double)(y - 5) * 0.15, x, y, 0.2));
-                break;
-            case 'H':
-                art_Sprite_set(s, x, y, art_Bark.data[1]);
-                break;
-            }
-        }
-    }
-    if (oar != 0) {
-        // the near oar sweeps from the oarlock down to a blade in the water, ahead or behind
-        int bx = 10 + oar * 6;
-        for (int i = 0; i <= 4; i++) {
-            art_Sprite_set(s, 10 + (bx - 10) * i / 4, 4 + i, art_Bark.data[1]);
-        }
-        art_Sprite_set(s, bx, 8, art_Water.data[4]);
-        art_Sprite_set(s, bx + 1, 8, art_Water.data[4]);
-    }
     return s;
 }

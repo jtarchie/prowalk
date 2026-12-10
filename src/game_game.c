@@ -53,9 +53,6 @@ void game_Game_free(Game *g) {
     vec_free(&g->view.hits);
     vec_free(&g->lights);
     vec_free(&g->cols);
-    for (int i = 0; i < 3; i++) {
-        art_Sprite_free(g->rowboats[i]);
-    }
     free(g);
 }
 
@@ -65,6 +62,9 @@ void game_Game_Update(Game *g, GameInput in) {
     game_Game_usePointer(g, &in);
     game_Player_easeSlide(&g->Player);
     game_Player_easeTurn(&g->Player);
+    if (g->Player.Rowing) {
+        g->boat->turn = g->Player.turn; // the boat points where its rower does
+    }
     if (in.CycleTime) {
         double s = g->Sky->Speed;
         g->Sky->Speed = s == 1 ? 20 : s == 20 ? 100 : s == 100 ? 1 : 0; // Go's map lookup: a missing key is 0

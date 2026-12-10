@@ -50,8 +50,13 @@ bool game_Game_board(Game *g) {
         g->boat->home = t;
         g->boat->X = (double)t.WX;
         g->boat->Y = (double)t.WY;
+        g->boat->turn = art_Turns / 4;
     }
     GamePlayer *p = &g->Player;
+    // the rower takes the boat's heading, so stepping aboard does not swing the hull round
+    p->HX = p->tx = sin((double)g->boat->turn * 2 * M_PI / art_Turns);
+    p->HY = p->ty = cos((double)g->boat->turn * 2 * M_PI / art_Turns);
+    p->turn = g->boat->turn;
     game_Player_settle(p, g->boat->X, g->boat->Y);
     p->Rowing = true;
     p->Wading = false;
@@ -119,7 +124,6 @@ void game_Game_row(Game *g, double dx, double dy) {
     p->Y = ny;
     b->X = nx;
     b->Y = ny;
-    b->FacingLeft = ux < 0;
 }
 
 // updateBoat sends an empty boat home once it is out of sight, and lets the idle walker take a boat across open water

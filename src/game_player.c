@@ -75,9 +75,9 @@ int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn) {
 
 void game_Player_easeTurn(GamePlayer *p) { p->turn = game_easeTurn(&p->tx, &p->ty, p->HX, p->HY, p->turn); }
 
-// Turn is the turn to draw: seated, rowing or stepping across to a seat the walker is side-on, by Facing.
+// Turn is the turn to draw: seated or stepping across to a seat the walker is side-on, by Facing.
 int game_Player_Turn(const GamePlayer *p) {
-    if (p->Sitting || p->Rowing || hypot(p->SlideX, p->SlideY) > 2) {
+    if (p->Sitting || (!p->Rowing && hypot(p->SlideX, p->SlideY) > 2)) {
         return p->Facing < 0 ? art_Turns * 3 / 4 : art_Turns / 4;
     }
     return p->turn;

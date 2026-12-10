@@ -98,11 +98,14 @@ Game *game_Resume(GameSave s) {
         g->boat->home = (WorldThing){.Kind = world_Boat, .WX = s.Boat.HomeX, .WY = s.Boat.HomeY, .Var = s.Boat.HomeVar};
         g->boat->X = s.Boat.X;
         g->boat->Y = s.Boat.Y;
+        // ponytail: the heading is not saved; a loaded boat lies bow-right as a moored one does
+        g->boat->turn = art_Turns / 4;
     }
     if (g->boat == NULL && game_Game_stranded(g)) {
         // an island with no boat (an older save, say): one is pulled up on the shore, so the walk can go on
         g->boat = xcalloc(1, sizeof *g->boat);
         g->boat->home = (WorldThing){.Kind = world_Boat, .WX = (int)s.X, .WY = (int)s.Y};
+        g->boat->turn = art_Turns / 4;
     }
     GameBoat *b = g->boat;
     if (b != NULL && hypot(b->X - s.X, b->Y - s.Y) > game_boatReach - 8) {

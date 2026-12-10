@@ -149,6 +149,7 @@ const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
 
 bool world_Thing_SpriteShared(const WorldThing *self) {
     switch (self->Kind) {
+    case world_Boat:
     case world_Deer:
     case world_Rabbit:
     case world_Fox:
@@ -236,7 +237,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Dock:
         return art_Dock(t->Var, (int)(t->Var % 4));
     case world_Boat:
-        return art_Rowboat(0);
+        return art_Turned("rowboat", "rest", art_Turns / 4);
     case world_Torch:
         return art_Torch(frame[0] == '\0' ? -1 : frame[0] - '0');
     case world_Lantern:

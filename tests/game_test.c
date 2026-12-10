@@ -337,12 +337,13 @@ static void test_walker_sprites(void) {
 // every modelled animal, in every pose and turn, stands on its ground line; the fox's face leads the way it walks
 static void test_animal_sprites(void) {
     static const char *const poses[][2] = {
-        {"fox", "idle"},    {"fox", "walkA"},  {"fox", "walkB"},     {"deer", "idle"},     {"deer", "walkA"},
-        {"deer", "walkB"},  {"goat", "idle"},  {"goat", "walkA"},    {"goat", "walkB"},    {"rabbit", "idle"},
-        {"hare", "idle"},   {"heron", "idle"}, {"heron", "step"},    {"squirrel", "idle"}, {"squirrel", "run"},
-        {"marmot", "idle"}, {"duck", "idle"},  {"marmot", "burrow"}, {"dog", "idle"},      {"dog", "walkA"},
-        {"dog", "walkB"},   {"dog", "wag"},    {"dog", "sniff"},     {"dog", "sit"},       {"dog", "lie"},
-        {"dog", "shakeA"},  {"dog", "shakeB"}, {"dog", "swim"},      {"dog", "swimB"},
+        {"fox", "idle"},      {"fox", "walkA"},     {"fox", "walkB"},     {"deer", "idle"},     {"deer", "walkA"},
+        {"deer", "walkB"},    {"goat", "idle"},     {"goat", "walkA"},    {"goat", "walkB"},    {"rabbit", "idle"},
+        {"hare", "idle"},     {"heron", "idle"},    {"heron", "step"},    {"squirrel", "idle"}, {"squirrel", "run"},
+        {"marmot", "idle"},   {"duck", "idle"},     {"marmot", "burrow"}, {"dog", "idle"},      {"dog", "walkA"},
+        {"dog", "walkB"},     {"dog", "wag"},       {"dog", "sniff"},     {"dog", "sit"},       {"dog", "lie"},
+        {"dog", "shakeA"},    {"dog", "shakeB"},    {"dog", "swim"},      {"dog", "swimB"},     {"rowboat", "rest"},
+        {"rowboat", "pullA"}, {"rowboat", "pullB"},
     };
     const Color dark = {0x2a, 0x1e, 0x26, 255};
     int front = 0, away = 0, ahead = 0, behind = 0;
@@ -493,6 +494,29 @@ static Game *dockGame(WorldThing *dk, WorldThing *bt) {
     }
     fputs("no dock near origin\n", stderr);
     exit(1);
+}
+
+// the boat keeps its moored heading as the walker steps in, then points the way it is rowed, rower and hull together
+static void test_boat_points_where_rowed(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Rowing && g->boat->turn == art_Turns / 4, "boarded %d, boat turn %d", g->Player.Rowing,
+          g->boat->turn);
+    double ux = (double)(bt.WX - dk.WX), uy = (double)(bt.WY - dk.WY);
+    if (dk.Var % 4 == 1) {
+        uy = 1;
+    }
+    for (int i = 0; i < 90 && g->Player.Rowing; i++) {
+        game_Game_Update(g, dir(ux, uy));
+    }
+    int want = (int)lround(atan2(ux, uy) / (2 * M_PI) * art_Turns);
+    int off = ((g->boat->turn - want) % art_Turns + art_Turns + art_Turns / 2) % art_Turns - art_Turns / 2;
+    CHECK(g->Player.Rowing && abs(off) <= 1, "rowing %d: boat turn %d, heading wants %d", g->Player.Rowing,
+          g->boat->turn, want);
+    CHECK(game_Player_Turn(&g->Player) == g->boat->turn, "rower faces turn %d in a boat at %d",
+          game_Player_Turn(&g->Player), g->boat->turn);
+    game_Game_free(g);
 }
 
 static void test_row_across(void) {
@@ -1561,6 +1585,7 @@ int main(void) {
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);
+    RUN(test_boat_points_where_rowed);
     RUN(test_row_across);
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);

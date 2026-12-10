@@ -140,7 +140,6 @@ ArtSprite *art_HollowLog(uint64_t seed);
 
 #define art_DockLen 24 // how far a dock reaches out from the shore, in world px
 ArtSprite *art_Dock(uint64_t seed, int dir);
-ArtSprite *art_Rowboat(int oar);
 
 ArtSprite *art_LanternPost(bool lit);
 extern const Point art_LanternGlow; // the lantern's offset from the post's anchor

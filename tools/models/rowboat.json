@@ -1,0 +1,4 @@
+{"cols": 26, "rows": 21, "below": 9, "elev": 48.6,
+ "letters": {"hull": "h", "rim": "b", "inner": "i", "seat": "B", "oar": "o", "blade": "o"},
+ "detail": {},
+ "poses": [["rest", ["rowboat"], {}], ["pullA", ["rowboat", "rowboat_oars"], {"sweep": 28}], ["pullB", ["rowboat", "rowboat_oars"], {"sweep": -28}]]}

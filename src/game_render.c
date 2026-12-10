@@ -521,6 +521,9 @@ static void stableSort(gameDrawable *ds, int n) {
     free(t);
 }
 
+// the hull lies on the water round its middle, so it is ordered by its near edge or the water in front hides half
+#define boatNear 12
+
 static int ground(Game *g, double wx, double wy, int oy) {
     return (int)floor(wy * art_Squash - world_World_Surface(g->World, wx, wy)) - oy;
 }
@@ -604,7 +607,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                 gameDrawable e = {.s = cch->sprites[ti],
                                   .x = th.WX - ox,
                                   .y = (int)floor((double)th.WY * art_Squash + (-(double)ch->surf[i])) - oy,
-                                  .row = th.WY,
+                                  .row = th.WY + (th.Kind == world_Boat ? boatNear : 0),
                                   .flip = th.Flip,
                                   .shadow = th.Shadow};
                 if (lit) {
@@ -664,33 +667,29 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     int lift = p->Lift;
     if (g->boat != NULL) {
         const GameBoat *b = g->boat;
-        int oar = 0;
+        const char *oars = "rest";
         if (p->Rowing && p->Moving) {
-            oar = ((int)(b->strokes * 2) % 2) ? 1 : -1;
+            oars = ((int)(b->strokes * 2) % 2) ? "pullA" : "pullB";
         }
         int bob = (int)round(sin(b->X * 0.1 + ((double)g->Tick * 0.05)) * 0.7);
         WorldThing bt = b->home;
         bt.WX = (int)b->X; // beached where we left it
         bt.WY = (int)b->Y;
-        if (g->rowboats[oar + 1] == NULL) {
-            g->rowboats[oar + 1] = art_Rowboat(oar);
-        }
-        gameDrawable e = {.s = g->rowboats[oar + 1],
+        gameDrawable e = {.s = art_Turned("rowboat", oars, b->turn),
                           .x = (int)round(b->X) - ox,
                           .y = ground(g, b->X, b->Y, oy) + bob,
-                          .row = (int)floor(b->Y),
-                          .flip = b->FacingLeft,
+                          .row = (int)floor(b->Y) + boatNear,
                           .thing = bt,
                           .acts = !p->Rowing};
         vec_push(&g->ds, e);
         if (p->Rowing) {
-            lift = 1 - bob; // drawn before the boat so the near gunwale hides the legs; rides the same swell
+            lift = 2 - bob; // sat on the boards, drawn over the hull; rides the same swell
         }
     }
     gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), game_Player_Turn(p)),
                        .x = (int)round(p->X) - ox,
                        .y = ground(g, p->X, p->Y, oy) - lift,
-                       .row = (int)floor(p->Y) - game_boolInt(p->Rowing),
+                       .row = (int)floor(p->Y) + (p->Rowing ? boatNear : 0), // same row as the boat, pushed after it
                        .shadow = !p->Wading && !p->Rowing,
                        .walker = true};
     wk.x += (int)round(p->SlideX);
@@ -732,8 +731,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         }
     }
     mask walker = {0};
-    if (g->Player.Rowing) { // the hull hides the legs on purpose
-    } else if (g->Player.Wading) {
+    if (g->Player.Wading) {
         walker = silhouette(img, &wk, wk.y - 4, NULL); // above the waterline only
     } else {
         walker = silhouette(img, &wk, img->rect.max.y, NULL);

@@ -1,0 +1,5 @@
+# The oars, out and dipping to the water. The tool sets sweep: degrees the blades swing toward the stern.
+oar_l = cyl(0.8, 7, segs=6) | move(0, 0, 3.5) | rot(-105, 0, 0) | rot(0, 0, sweep) | move(0, 3.7, free + 0.5)
+oar_r = cyl(0.8, 7, segs=6) | move(0, 0, 3.5) | rot(105, 0, 0) | rot(0, 0, 0 - sweep) | move(0, -3.7, free + 0.5)
+blade_l = box(1.6, 2.4, 1.0) | move(0, 0, 7.4) | rot(-105, 0, 0) | rot(0, 0, sweep) | move(0, 3.7, free + 0.5)
+blade_r = box(1.6, 2.4, 1.0) | move(0, 0, 7.4) | rot(105, 0, 0) | rot(0, 0, 0 - sweep) | move(0, -3.7, free + 0.5)
