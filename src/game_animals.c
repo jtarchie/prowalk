@@ -50,7 +50,6 @@ GameActor *game_newActor(WorldThing t) {
     a->Y = (double)t.WY;
     a->tx = (double)t.WX;
     a->ty = (double)t.WY;
-    a->FacingLeft = t.Flip;
     a->HX = a->ex = t.Flip ? -1 : 1;
     a->turn = t.Flip ? art_Turns * 3 / 4 : art_Turns / 4;
     a->rng = rand_pcg(t.Var, 5);
@@ -128,15 +127,6 @@ void game_Actor_Update(GameActor *a, World *w, double px, double py, int still) 
     a->moving = true;
     a->HX = mx / ml;
     a->HY = my / ml;
-    if (fabs(mx) > 0.2) {
-        a->FacingLeft = mx < 0;
-    }
-}
-
-// Pose is the frame for animals drawn by turn (the fox so far): the same four-beat walk as the named frames.
-int game_Actor_Pose(const GameActor *a) {
-    static const int cycle[4] = {art_FoxStepA, art_FoxStand, art_FoxStepB, art_FoxStand};
-    return a->moving ? cycle[(int)(a->dist / 5) % 4] : art_FoxStand;
 }
 
 const char *game_Actor_Frame(const GameActor *a) {
@@ -159,6 +149,10 @@ const char *game_Actor_Frame(const GameActor *a) {
     }
     static const char *const cycle[4] = {"walkA", "idle", "walkB", "idle"};
     return cycle[(int)(a->dist / 5) % 4];
+}
+
+const ArtSprite *game_Actor_Sprite(const GameActor *a) {
+    return art_Turned(world_Kind_Creature(a->T.Kind), game_Actor_Frame(a), a->turn);
 }
 
 // updateActors wakes animals near the walker and drops those far away.

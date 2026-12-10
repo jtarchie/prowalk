@@ -1,0 +1,32 @@
+# The deer. Units are sprite pixels, Z is up, it faces +X.
+# The tool sets ang first: the stride angle in degrees, 0 to stand. Legs swing in diagonal pairs.
+hip = 5.6
+leg = 5.4
+dz = leg * cos(rad(abs(ang))) + 1.0 * sin(rad(abs(ang))) - leg  # the body dips so the lowest hoof edge stays on the ground
+# legs hang from the hip; the lower part is the dark sock, staggered a pixel so all four show from the side
+leg_fl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(5.0, 1.9, hip + dz)
+leg_fr = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(2.0, -1.9, hip + dz)
+leg_bl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(-4.0, 1.9, hip + dz)
+leg_br = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(-7.0, -1.9, hip + dz)
+hoof_fl = cyl(1.05, 1.2, segs=8) | move(0, 0, 0.6 - leg) | rot(0, 0 - ang, 0) | move(5.0, 1.9, hip + dz)
+hoof_fr = cyl(1.05, 1.2, segs=8) | move(0, 0, 0.6 - leg) | rot(0, ang, 0) | move(2.0, -1.9, hip + dz)
+hoof_bl = cyl(1.05, 1.2, segs=8) | move(0, 0, 0.6 - leg) | rot(0, ang, 0) | move(-4.0, 1.9, hip + dz)
+hoof_br = cyl(1.05, 1.2, segs=8) | move(0, 0, 0.6 - leg) | rot(0, 0 - ang, 0) | move(-7.0, -1.9, hip + dz)
+body = sphere(1, segs=16) | scale(7.8, 2.6, 2.7) | move(-1.4, 0, 7.4 + dz)
+belly = sphere(1, segs=12) | scale(5.0, 2.0, 1.2) | move(-1.2, 0, 5.4 + dz)
+neck = cyl(1.5, 5.4, segs=10) | rot(0, 25, 0) | move(5.0, 0, 10.4 + dz)
+throat = sphere(1, segs=10) | scale(1.2, 1.3, 1.6) | move(6.6, 0, 10.8 + dz)
+head = sphere(1, segs=14) | scale(2.3, 1.9, 1.9) | move(6.4, 0, 13.5 + dz)
+snout = cone(1.4, 0.8, 3.0, segs=10) | rot(0, 90, 0) | move(9.0, 0, 12.7 + dz)
+nose = sphere(0.7, segs=8) | move(10.6, 0, 12.7 + dz)
+eye_l = box(0.7, 0.9, 1.0) | move(7.6, 1.7, 13.9 + dz)
+eye_r = box(0.7, 0.9, 1.0) | move(7.6, -1.7, 13.9 + dz)
+ear_l = cone(1.0, 0.5, 2.2, segs=8) | rot(50, 0, 0) | move(5.2, 2.2, 15.1 + dz)
+ear_r = cone(1.0, 0.5, 2.2, segs=8) | rot(-50, 0, 0) | move(5.2, -2.2, 15.1 + dz)
+antler_l = cone(0.9, 0.7, 3.4, segs=8) | rot(-20, -10, 0) | move(5.8, 1.0, 16.5 + dz)
+antler_r = cone(0.9, 0.7, 3.4, segs=8) | rot(20, -10, 0) | move(5.8, -1.0, 16.5 + dz)
+# a forward tine on each beam so the side view reads as a fork, not a stub
+antler_tl = cone(0.85, 0.6, 2.4, segs=8) | rot(-20, 55, 0) | move(7.0, 1.1, 17.1 + dz)
+antler_tr = cone(0.85, 0.6, 2.4, segs=8) | rot(20, 55, 0) | move(7.0, -1.1, 17.1 + dz)
+rump = sphere(1, segs=12) | scale(1.4, 1.6, 2.0) | move(-9.0, 0, 8.4 + dz)
+tail = sphere(1, segs=8) | scale(1.2, 0.9, 1.4) | rot(0, -30, 0) | move(-10.0, 0, 9.0 + dz)

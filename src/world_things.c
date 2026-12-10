@@ -164,7 +164,37 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     return false;
 }
 
+// Creature names the creature an animal kind is drawn as, or NULL for everything else.
+const char *world_Kind_Creature(WorldKind k) {
+    switch (k) {
+    case world_Deer:
+        return "deer";
+    case world_Rabbit:
+        return "rabbit";
+    case world_Fox:
+        return "fox";
+    case world_Duck:
+        return "duck";
+    case world_Goat:
+        return "goat";
+    case world_Marmot:
+        return "marmot";
+    case world_Heron:
+        return "heron";
+    case world_Squirrel:
+        return "squirrel";
+    case world_Hare:
+        return "hare";
+    default:
+        return NULL;
+    }
+}
+
 static ArtSprite *sprite(const WorldThing *t, const char *frame) {
+    const char *who = world_Kind_Creature(t->Kind);
+    if (who) {
+        return art_Turned(who, frame, t->Flip ? art_Turns * 3 / 4 : art_Turns / 4); // live animals are drawn by turn
+    }
     ArtRamp leaves = t->Autumn ? art_Autumn : art_Leaf;
     switch (t->Kind) {
     case world_Broadleaf:
@@ -183,24 +213,6 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Reeds(t->Var, 1);
     case world_Lily:
         return art_LilyPad(t->Var);
-    case world_Deer:
-        return art_Creature("deer", frame);
-    case world_Rabbit:
-        return art_Creature("rabbit", frame);
-    case world_Fox:
-        return art_Fox(art_FoxStand, t->Flip ? art_Turns * 3 / 4 : art_Turns / 4); // only live foxes are drawn
-    case world_Duck:
-        return art_Creature("duck", "idle");
-    case world_Goat:
-        return art_Creature("goat", frame);
-    case world_Marmot:
-        return art_Creature("marmot", frame);
-    case world_Heron:
-        return art_Creature("heron", frame);
-    case world_Squirrel:
-        return art_Creature("squirrel", frame);
-    case world_Hare:
-        return art_Creature("hare", frame);
     case world_GiantOak:
         return art_GiantTree(t->Var, art_Leaf);
     case world_StandingStone:

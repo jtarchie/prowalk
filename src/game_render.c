@@ -633,14 +633,10 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         }
         const GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
         WorldThing th = a->T;
-        // ponytail: only the fox is drawn by turn; each animal moves over when it gets a 3D model
-        bool turned = th.Kind == world_Fox;
-        gameDrawable e = {.s = turned ? art_Fox(game_Actor_Pose(a), a->turn)
-                                      : game_spriteCache_get(g->sprites, th, game_Actor_Frame(a)),
+        gameDrawable e = {.s = game_Actor_Sprite(a),
                           .x = (int)round(a->X) - ox,
                           .y = ground(g, a->X, a->Y, oy),
                           .row = (int)floor(a->Y),
-                          .flip = !turned && a->FacingLeft,
                           .shadow = th.Shadow};
         vec_push(&g->ds, e);
     }

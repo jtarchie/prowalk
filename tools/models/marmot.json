@@ -1,0 +1,4 @@
+{"cols": 13, "rows": 14, "below": 1, "elev": 15.0,
+ "letters": {"body": "M", "chest": "C", "head": "M", "muzzle": "C", "nose": "n", "eye": "e", "ear": "M", "haunch": "M", "paw": "p", "foot": "s", "tail": "T"},
+ "detail": {"e": 4, "n": 3},
+ "poses": [["idle", ["marmot"], {}]]}

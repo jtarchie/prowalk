@@ -1,0 +1,4 @@
+{"cols": 26, "rows": 21, "below": 3, "elev": 25.0,
+ "letters": {"leg": "G", "hoof": "s", "body": "G", "belly": "C", "neck": "G", "head": "G", "muzzle": "G", "nose": "n", "eye": "e", "beard": "b", "ear": "E", "horn": "H", "tail": "T"},
+ "detail": {"e": 4, "n": 3},
+ "poses": [["idle", ["goat"], {"ang": 0}], ["walkA", ["goat"], {"ang": 22}], ["walkB", ["goat"], {"ang": -22}]]}

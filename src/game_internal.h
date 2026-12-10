@@ -32,7 +32,7 @@ void game_Player_settle(GamePlayer *p, double x, double y);
 void game_Player_easeSlide(GamePlayer *p);
 void game_Player_easeTurn(GamePlayer *p);
 int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn);
-int game_Actor_Pose(const GameActor *a);
+const ArtSprite *game_Actor_Sprite(const GameActor *a);
 
 typedef struct {
     GameView v;

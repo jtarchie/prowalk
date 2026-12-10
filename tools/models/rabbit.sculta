@@ -1,0 +1,21 @@
+# The rabbit, also the winter hare. Units are sprite pixels, Z is up, it faces +X.
+# The tool sets lift (px the body rises), kick (degrees the hind feet trail) and reach (degrees the forelegs stretch); all 0 to sit.
+# hind feet hinge at the heel and slide back as the body lifts, so a hop stretches them out behind
+foot_l = box(3.6, 1.9, 1.3) | move(-1.8, 0, 0.65) | rot(0, 0 - kick, 0) | move(-0.8 - lift, 1.5, lift)
+foot_r = box(3.6, 1.9, 1.3) | move(-1.8, 0, 0.65) | rot(0, 0 - kick, 0) | move(-0.8 - lift, -1.5, lift)
+leg_l = cyl(0.95, 2.6, segs=8) | move(0, 0, 1.3) | rot(0, 180 - reach, 0) | move(2.8, 1.1, 2.6 + lift)
+leg_r = cyl(0.95, 2.6, segs=8) | move(0, 0, 1.3) | rot(0, 180 - reach, 0) | move(2.8, -1.1, 2.6 + lift)
+body = sphere(1, segs=16) | scale(4.6, 2.9, 2.5) | move(-0.6, 0, 3.6 + lift)
+haunch = sphere(1, segs=12) | scale(2.8, 3.3, 2.6) | move(-2.8, 0, 3.0 + lift)
+belly = sphere(1, segs=12) | scale(1.6, 1.6, 1.0) | move(1.8, 0, 1.4 + lift)
+tail = sphere(1.3, segs=10) | move(-5.6, 0, 3.9 + lift)
+neck = sphere(1, segs=12) | scale(1.8, 1.7, 1.8) | move(3.0, 0, 5.6 + lift)
+head = sphere(1, segs=16) | scale(2.5, 2.2, 2.2) | move(4.6, 0, 7.0 + lift)
+nose = sphere(0.6, segs=8) | move(7.0, 0, 6.8 + lift)
+eye_l = box(0.8, 0.6, 0.8) | move(5.6, 1.8, 7.3 + lift)
+eye_r = box(0.8, 0.6, 0.8) | move(5.6, -1.8, 7.3 + lift)
+# the ears stand apart so they read as two from the front; the pink inside shows through both flat faces
+ear_l = sphere(1, segs=12) | scale(1.5, 0.6, 2.6) | rot(0, -12, 0) | move(3.9, 1.5, 10.6 + lift)
+ear_r = sphere(1, segs=12) | scale(1.5, 0.6, 2.6) | rot(0, -12, 0) | move(3.9, -1.5, 10.6 + lift)
+earin_l = sphere(1, segs=10) | scale(0.85, 0.8, 2.0) | rot(0, -12, 0) | move(4.0, 1.5, 10.8 + lift)
+earin_r = sphere(1, segs=10) | scale(0.85, 0.8, 2.0) | rot(0, -12, 0) | move(4.0, -1.5, 10.8 + lift)

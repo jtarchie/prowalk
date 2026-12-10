@@ -1,0 +1,4 @@
+{"cols": 17, "rows": 21, "below": 1, "elev": 15.0,
+ "letters": {"leg": "L", "shin": "L", "body": "W", "breast": "W", "wing": "B", "tail": "K", "neck": "W", "head": "W", "bill": "Y", "crest": "K", "eye": "e"},
+ "detail": {"e": 4},
+ "poses": [["idle", ["heron"], {"lift": 0}], ["step", ["heron"], {"lift": 50}]]}

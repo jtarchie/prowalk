@@ -70,37 +70,9 @@ static const char *const dogSit[] = {"......................", "............EE..
 static const Color fur_marmot_[] = {ART_RGB(0x5a4038), ART_RGB(0x86644a), ART_RGB(0xae8a5e), ART_RGB(0xcaa878)};
 static const ArtRamp fur_marmot = ART_RAMP_OF(fur_marmot_);
 
-static const char *const goatBody[] = {"...............H..H...", "...............HH.HH..", "................GGGG..",
-                                       "...............EGGeG..", "................GGGGCn", "................GGGCC.",
-                                       "...............GGGGb..", "..TGGGGGGGGGGGGGGG.b..", ".TGGGGGGGGGGGGGGGG....",
-                                       "..GGGGGGGGGGGGGGGG....", "..GGGGGGGGGGGGGGG.....", "...GGCCCCCCCCCGG......",
-                                       "...GG.GG....GG.GG.....", "...GG.GG....GG.GG.....", "...ss.ss....ss.ss....."};
-static const char *const marmotUp[] = {"....MMMM...", "...MMMeMn..", "...MMMMCC..", "....MMCC...",
-                                       "...MMMCCC..", "..MMMMCCCp.", "..MMMMCCC..", "..MMMMCCC..",
-                                       "..MMMMMCC..", ".MMMMMMMM..", "TMMMMMMMMM.", "TT.ss..ss.."};
-static const char *const heronBody[] = {".......KK....", "......WWWW...", "......WWeWYYY", "......WWW....",
-                                        ".......WW....", ".......WW....", "......WW.....", "......WW.....",
-                                        ".....WWWW....", "...WWWWWWW...", "..WWWBBWWWW..", ".WWBBBBBWWW..",
-                                        ".KBBBBBBWW...", "KK.BBBWW.....", "......L.L....", "......L.L....",
-                                        "......L.L....", "......L.L....", "......L.L...."};
-static const char *const squirrelSit[] = {".TTT........", "TTTTT...QQ..", "TTTTT..QQeQ.", "TTTT...QQQQn",
-                                          ".TTT..QQQC..", ".TTT.QQQQCp.", "..TTQQQQQC..", "..TQQQQQQC..",
-                                          "...QQQQQQ...", "...ss..ss..."};
 static const char *const dogLie[] = {"......................", "......................", "........DDDDDDD.......",
                                      "......DDDDDDDDDDD.....", ".....DDDDDDDDDDDDDEE..", "....DDDDDDDDDDDDDDEDD.",
                                      "...TDDDDDDDDDDDDDDDDDn", "...TTDDDDDDDDDDDDDCCs.", "....TTTTCCCCCCCCCCss.."};
-static const char *const deerBody[] = {
-    "................A...A....", "................AA.AA....", ".................AAA.....", "...............EDDDE.....",
-    "................DDDD.....", "................DDeDD....", "................DDDDDCn..", "...............DDDDCC....",
-    "...............DDDD......", "...DDDDDDDDDDDDDDDD......", "..WDDDDDDDDDDDDDDDD......", "..WDDDDDDDDDDDDDDD.......",
-    "...DDDDDDDDDDDDDDD.......", "....DDCCCCCCCCDDD........", "....DD.DD....DD.DD.......", "....DD.DD....DD.DD.......",
-    "....DD.DD....DD.DD.......", "....ss.ss....ss.ss......."};
-static const char *const rabbitBody[] = {"..........RR.",   ".........RPR.",   ".........RPRR",   ".........RRPR",
-                                         "........RRRRR",   ".......RRRRRRR",  "..RRRRRRRRReRRn", ".RRRRRRRRRRRRR.",
-                                         "CRRRRRRRRRRRR..", "CRRRRRRRRRRR...", ".RRRRRRRCCR....", "..RR.....RR...."};
-static const char *const duckBody[] = {".........GGG...", "........GGGGG..", "........GGeGGYY",
-                                       "........GGGGG..", ".........WWW...", "BB......BBBB...",
-                                       "BBWWWWWWBBBBB..", ".WWWWWWWWWWBB..", "..WWWWWWWWWW..."};
 
 #define MAXFRAMES 40
 
@@ -122,8 +94,17 @@ typedef struct {
 static creature creatures[16];
 static int ncreatures;
 static ArtSprite *nobody;
-static ArtSprite *walkers[art_WalkerPoses][art_Turns];
-static ArtSprite *foxes[art_FoxPoses][art_Turns];
+
+// turned lists the creatures drawn from 3D models, the walker first; the hare is the rabbit's model in its own colours.
+static const struct {
+    const char *name;
+    const artTurns *t;
+} turned[] = {{"walker", &art_walkerTurns}, {"fox", &art_foxTurns},     {"deer", &art_deerTurns},
+              {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
+              {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
+              {"duck", &art_duckTurns}};
+#define NTURNED ((int)(sizeof turned / sizeof turned[0]))
+static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
 ArtRows art_rows(const char *const *r, int n) {
     if (n > ART_MAXROWS) {
@@ -167,15 +148,6 @@ static creatureFrame *findFrame(creature *c, const char *frame) {
         }
     }
     return NULL;
-}
-
-ArtRows art_getFrame(const char *name, const char *frame) {
-    creature *c = findCreature(name);
-    creatureFrame *f = c ? findFrame(c, frame) : NULL;
-    if (!f) {
-        abort();
-    }
-    return f->rows;
 }
 
 void art_setFrame(const char *name, const char *frame, ArtRows rows) {
@@ -270,14 +242,6 @@ static void defineCreatures(void) {
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
-    ArtRows deer = ART_ROWS(deerBody);
-    art_setFrame("deer", "idle", deer);
-    art_setFrame("deer", "walkA",
-                 art_with(deer, ART_LIST("...DD...DD..DD...DD......", "..DD.....DD.DD....DD.....",
-                                         "..ss......ss.ss.....ss...")));
-    art_setFrame("deer", "walkB",
-                 art_with(deer, ART_LIST(".....DDDD......DDDD......", ".....DD.DD.....DD.DD.....",
-                                         ".....ss.ss.....ss.ss.....")));
 
     c = newCreature("rabbit", 6);
     c->ramps['R'] = &fur_rabbit;
@@ -285,11 +249,6 @@ static void defineCreatures(void) {
     c->ramps['C'] = &fur_cream;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "c47a82";
-    ArtRows rabbit = ART_ROWS(rabbitBody);
-    art_setFrame("rabbit", "idle", rabbit);
-    art_setFrame(
-        "rabbit", "hop",
-        art_append(art_with(rabbit, ART_LIST(".RR.......RR...")), ART_LIST("...............", "...............")));
 
     c = newCreature("hare", 6); // the rabbit in its winter coat
     c->ramps['R'] = &fur_cream;
@@ -297,8 +256,6 @@ static void defineCreatures(void) {
     c->ramps['C'] = &fur_duckW;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "c47a82";
-    art_setFrame("hare", "idle", rabbit);
-    art_setFrame("hare", "hop", art_getFrame("rabbit", "hop"));
 
     c = newCreature("goat", 10);
     c->ramps['G'] = &fur_cream;
@@ -310,14 +267,6 @@ static void defineCreatures(void) {
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
-    ArtRows goat = ART_ROWS(goatBody);
-    art_setFrame("goat", "idle", goat);
-    art_setFrame(
-        "goat", "walkA",
-        art_with(goat, ART_LIST("..GG...GG..GG...GG....", ".GG.....GG.GG....GG...", ".ss......ss.ss....ss..")));
-    art_setFrame(
-        "goat", "walkB",
-        art_with(goat, ART_LIST("....GGGG.....GGGG.....", "....GG.GG....GG.GG....", "....ss.ss....ss.ss....")));
 
     c = newCreature("marmot", 5);
     c->ramps['M'] = &fur_marmot;
@@ -329,7 +278,6 @@ static void defineCreatures(void) {
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
     c->flat['h'] = "2a1e26";
-    art_setFrame("marmot", "idle", ART_ROWS(marmotUp));
     art_setFrame("marmot", "burrow", art_rows(ART_LIST("..ddddd..", ".ddhhhdd.", "ddhhhhhdd")));
 
     c = newCreature("heron", 0);
@@ -339,11 +287,6 @@ static void defineCreatures(void) {
     c->ramps['Y'] = &fur_bill;
     c->ramps['L'] = &fur_bill;
     c->flat['e'] = "1a1a20";
-    ArtRows heron = ART_ROWS(heronBody);
-    art_setFrame("heron", "idle", heron);
-    art_setFrame(
-        "heron", "step",
-        art_with(heron, ART_LIST("......L.L....", "......L..L...", "......L...L..", "......L......", "......L......")));
 
     c = newCreature("squirrel", 5);
     c->ramps['Q'] = &fur_fox;
@@ -353,10 +296,6 @@ static void defineCreatures(void) {
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
-    art_setFrame("squirrel", "idle", ART_ROWS(squirrelSit));
-    art_setFrame("squirrel", "run",
-                 art_rows(ART_LIST("TTT.......QQ..", "TTTT.....QQeQ.", ".TTTT....QQQQn", "..TTQQQQQQQC..",
-                                   "...QQQQQQQQ...", "...QQCCCCQQ...", "..ss......ss..")));
 
     c = newCreature("duck", 0);
     c->ramps['G'] = &fur_duckG;
@@ -364,7 +303,6 @@ static void defineCreatures(void) {
     c->ramps['W'] = &fur_duckW;
     c->ramps['Y'] = &fur_bill;
     c->flat['e'] = "1a1a20";
-    art_setFrame("duck", "idle", ART_ROWS(duckBody));
 
     c = newCreature("bird", 0);
     c->ramps['B'] = &fur_bird;
@@ -409,16 +347,20 @@ static void defineCreatures(void) {
     c->flat['e'] = "3a2a30";
 }
 
-// shadeTurns shades a generated table of poses by turns; below is how many of its rows lie under the ground line.
-static void shadeTurns(ArtSprite **out, const char *grids, int poses, int nrows, int cols, int below, const char *who) {
-    const creature *c = findCreature(who);
-    for (int i = 0; i < poses * art_Turns; i++) {
-        ArtRows rows = {{0}, nrows};
-        for (int y = 0; y < nrows; y++) {
-            rows.r[y] = grids + ((size_t)i * (size_t)nrows + (size_t)y) * (size_t)(cols + 1);
+// shadeTurned shades every pose and turn of the modelled creatures; rows under the ground line lift the anchor.
+static void shadeTurned(void) {
+    for (int k = 0; k < NTURNED; k++) {
+        const artTurns *t = turned[k].t;
+        const creature *c = findCreature(turned[k].name);
+        turnedSprites[k] = xcalloc((size_t)t->nposes * art_Turns, sizeof(ArtSprite *));
+        for (int i = 0; i < t->nposes * art_Turns; i++) {
+            ArtRows rows = {{0}, t->rows};
+            for (int y = 0; y < t->rows; y++) {
+                rows.r[y] = t->grids + ((size_t)i * (size_t)t->rows + (size_t)y) * (size_t)(t->cols + 1);
+            }
+            turnedSprites[k][i] = shadeRegions(&rows, c);
+            turnedSprites[k][i]->AY -= t->below;
         }
-        out[i] = shadeRegions(&rows, c);
-        out[i]->AY -= below;
     }
 }
 
@@ -434,19 +376,27 @@ void art_initCreatures(void) {
             c->frames[j].sprite = shadeRegions(&c->frames[j].rows, c);
         }
     }
-    shadeTurns(&walkers[0][0], &art_walkerGrids[0][0][0][0], art_WalkerPoses, art_WalkerRows, art_WalkerCols, 0,
-               "walker");
-    shadeTurns(&foxes[0][0], &art_foxGrids[0][0][0][0], art_FoxPoses, art_FoxRows, art_FoxCols, 4, "fox");
+    shadeTurned();
 }
 
-ArtSprite *art_Fox(int pose, int turn) {
+ArtSprite *art_Turned(const char *name, const char *pose, int turn) {
     art_init();
-    return foxes[imax(0, imin(art_FoxPoses - 1, pose))][art_posmod(turn, art_Turns)];
+    for (int k = 0; k < NTURNED; k++) {
+        if (strcmp(turned[k].name, name) != 0) {
+            continue;
+        }
+        for (int p = 0; p < turned[k].t->nposes; p++) {
+            if (strcmp(turned[k].t->poses[p], pose) == 0) {
+                return turnedSprites[k][p * art_Turns + art_posmod(turn, art_Turns)];
+            }
+        }
+    }
+    return art_Creature(name, pose);
 }
 
 ArtSprite *art_Walker(int pose, int turn) {
     art_init();
-    return walkers[imax(0, imin(art_WalkerPoses - 1, pose))][art_posmod(turn, art_Turns)];
+    return turnedSprites[0][imax(0, imin(art_WalkerPoses - 1, pose)) * art_Turns + art_posmod(turn, art_Turns)];
 }
 
 int art_creatureFrameCount(void) {

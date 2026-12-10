@@ -229,8 +229,7 @@ typedef struct {
     bool moving;
     bool hiding; // down its burrow
     double dist;
-    bool FacingLeft;
-    double HX, HY; // heading, for animals drawn by turn
+    double HX, HY; // heading
     double ex, ey; // the heading eased, as for the walker
     int turn;
     Rand rng;

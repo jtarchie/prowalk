@@ -334,33 +334,41 @@ static void test_walker_sprites(void) {
           packRight);
 }
 
-// the fox's generated sprites: paws on the ground line, eyes and nose on the side it faces
-static void test_fox_sprites(void) {
+// every modelled animal, in every pose and turn, stands on its ground line; the fox's face leads the way it walks
+static void test_animal_sprites(void) {
+    static const char *const poses[][2] = {
+        {"fox", "idle"},    {"fox", "walkA"},  {"fox", "walkB"},     {"deer", "idle"},     {"deer", "walkA"},
+        {"deer", "walkB"},  {"goat", "idle"},  {"goat", "walkA"},    {"goat", "walkB"},    {"rabbit", "idle"},
+        {"hare", "idle"},   {"heron", "idle"}, {"heron", "step"},    {"squirrel", "idle"}, {"squirrel", "run"},
+        {"marmot", "idle"}, {"duck", "idle"},  {"marmot", "burrow"},
+    };
     const Color dark = {0x2a, 0x1e, 0x26, 255};
     int front = 0, away = 0, ahead = 0, behind = 0;
-    for (int p = 0; p < art_FoxPoses; p++) {
+    for (size_t i = 0; i < sizeof poses / sizeof poses[0]; i++) {
         for (int t = 0; t < art_Turns; t++) {
-            const ArtSprite *s = art_Fox(p, t);
+            const ArtSprite *s = art_Turned(poses[i][0], poses[i][1], t);
             Rect r = s->Img->rect;
+            bool fox = strcmp(poses[i][0], "fox") == 0 && strcmp(poses[i][1], "idle") == 0;
             int feet = 0;
             for (int y = r.min.y; y < r.max.y; y++) {
                 for (int x = r.min.x; x < r.max.x; x++) {
                     Color c = image_at(s->Img, x, y);
                     feet += y - r.min.y == s->AY && c.a != 0;
-                    bool d = p == art_FoxStand && memcmp(&c, &dark, sizeof c) == 0;
+                    bool d = fox && memcmp(&c, &dark, sizeof c) == 0;
                     front += t == 0 && d;
                     away += t == art_Turns / 2 && d;
                     ahead += t == art_Turns / 4 && d && x - r.min.x > s->AX;
                     behind += t == art_Turns / 4 && d && x - r.min.x <= s->AX;
                 }
             }
-            CHECK(rect_dx(r) == art_FoxCols && rect_dy(r) == art_FoxRows && s->AY == art_FoxRows - 5,
-                  "pose %d turn %d: %dx%d anchored at row %d", p, t, rect_dx(r), rect_dy(r), s->AY);
-            CHECK(feet > 0, "pose %d turn %d floats: nothing on the ground line", p, t);
+            CHECK(feet > 0, "%s %s turn %d floats: nothing on its ground line", poses[i][0], poses[i][1], t);
         }
     }
-    CHECK(front == 3 && away == 0, "facing the camera shows %d eyes and nose, facing away %d", front, away);
-    CHECK(ahead == 2 && behind == 0, "facing right, eye and nose lead: %d ahead, %d behind", ahead, behind);
+    CHECK(art_Turned("rabbit", "hop", 8) != art_Turned("rabbit", "idle", 8) &&
+              art_Turned("hare", "hop", 8) != art_Turned("rabbit", "hop", 8),
+          "the hop is its own pose, and the hare its own colours");
+    CHECK(front == 3 && away == 0, "fox facing the camera shows %d eyes and nose, facing away %d", front, away);
+    CHECK(ahead == 2 && behind == 0, "fox facing right, eye and nose lead: %d ahead, %d behind", ahead, behind);
 }
 
 // a fox running from the walker turns to face the way it runs
@@ -1516,7 +1524,7 @@ int main(void) {
     RUN(test_sector_holds);
     RUN(test_turn_holds);
     RUN(test_walker_sprites);
-    RUN(test_fox_sprites);
+    RUN(test_animal_sprites);
     RUN(test_fox_faces_its_flight);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);

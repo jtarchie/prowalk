@@ -2,8 +2,8 @@
 #include "art_internal.h"
 
 // clang-format off
-const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_WalkerCols + 1] = {
-    { // art_WalkerStand
+static const char grids[4][art_Turns][18][16 + 1] = {
+    { // Stand
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......eKKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", "......bbbb......"},
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......KeKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "....CCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", ".....bbbbbb....."},
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......KeKKe.....", ".....SKKKKS.....", "....PSSSSSS.....", "...PCCCCCCCC....", "...PCCCCCCCC....", "...CCCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", ".....bbbbbb....."},
@@ -37,7 +37,7 @@ const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_Walke
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", ".....eKKeK......", ".....SKKKKS.....", ".....SSSSSSP....", "....CCCCCCCCP...", "....CCCCCCCCP...", "...CCCCCCCCCC...", "...CCCCCCCCCK...", "...CCCCCCCCCK...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", ".....bbbbbb....."},
         {"................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......eKeK......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCC....", "...CCCCCCCCCK...", "...CCCCCCCCCK...", "....CCCCCCCC....", "......LLLL......", "......LLLL......", ".....bbbbbb....."},
     },
-    { // art_WalkerStepA
+    { // StepA
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......eKKe......", ".....SSKKSS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCK...", "....CCCCCCCCK...", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......KeKe......", ".....SSKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCKK..", "....CCCCCCCC....", ".....CCCCCC.....", ".....LL.LLL.....", ".....bLb.bb.....", "......bb.bb....."},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......KeKKe.....", ".....SSKKKS.....", "....PSSSSSS.....", "...PCCCCCCCC....", "...CCCCCCCCC....", "...CCCCCCCCCC...", "...KCCCCCCCCCK..", "....CCCCCCCC....", ".....CCCCCC.....", ".....LL..LL.....", ".....bL..bb.....", ".....bbb.bb....."},
@@ -71,7 +71,7 @@ const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_Walke
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", ".....eKKeK......", ".....SKKKSS.....", ".....SSSSSSP....", "....CCCCCCCCP...", "....CCCCCCCCC...", "...CCCCCCCCCC...", "...CCCCCCCCKC...", "....CCCCCCCK....", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......eKeK......", ".....SKKKSS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCK...", "....CCCCCCCC....", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
     },
-    { // art_WalkerStepB
+    { // StepB
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......eKKe......", ".....SSKKSS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCC....", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......KeKe......", ".....SSKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......KeKKe.....", ".....SSKKKS.....", "....PSSSSSS.....", "...PCCCCCCCC....", "...CCCCCCCCC....", "...CCCCCCCCCC...", "...CKCCCCCCCC...", "....KCCCCCCC....", ".....CCCCCC.....", "......LLLL......", "......bbbb......", "......bbbb......"},
@@ -105,7 +105,7 @@ const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_Walke
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", ".....eKKeK......", ".....SKKKSS.....", ".....SSSSSSP....", "....CCCCCCCCP...", "....CCCCCCCCC...", "...CCCCCCCCCC...", "..KCCCCCCCCCK...", "....CCCCCCCC....", ".....CCCCCC.....", ".....LL..LL.....", ".....bb..Lb.....", ".....bb.bbb....."},
         {".......HH.......", ".....HHHHHH.....", ".....HHHHHH.....", ".HHHHHHHHHHHHHH.", ".HHHHHHHHHHHHHH.", ".....HHHHHH.....", "......eKeK......", ".....SKKKSS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "..KKCCCCCCCCC...", "....CCCCCCCC....", ".....CCCCCC.....", ".....LLL.LL.....", ".....bb.bLb.....", ".....bb.bb......"},
     },
-    { // art_WalkerSit
+    { // Sit
         {"................", "................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......eKKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "...CCCCCCCCCC...", "....CCCCCCCC....", "......LLLL......", "......bbbb......"},
         {"................", "................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......KeKe......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "....CCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", "......LLLLL.....", "......bb.bb....."},
         {"................", "................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......KeKKe.....", ".....SKKKKS.....", "....PSSSSSS.....", "...PCCCCCCCC....", "...PCCCCCCCC....", "...CCCCCCCCCC...", "...KCCCCCCCCC...", "...KCCCCCCCCC...", "....CCCCCCCC....", "......LLLLL.....", ".......bbbbb...."},
@@ -140,4 +140,6 @@ const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_Walke
         {"................", "................", "......HHHH......", ".....HHHHHH.....", "..HHHHHHHHHHHH..", ".HHHHHHHHHHHHHH.", "...HHHHHHHHHH...", "......eKeK......", ".....SKKKKS.....", ".....SSSSSS.....", "....CCCCCCCC....", "....CCCCCCCC....", "...CCCCCCCCC....", "...CCCCCCCCCK...", "...CCCCCCCCCK...", "....CCCCCCCC....", ".....LLLLL......", ".....bb.bb......"},
     },
 };
+static const char *const poses[] = {"Stand", "StepA", "StepB", "Sit"};
+const artTurns art_walkerTurns = {poses, 4, 18, 16, 0, &grids[0][0][0][0]};
 // clang-format on

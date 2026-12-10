@@ -1,0 +1,27 @@
+# The mountain goat. Units are sprite pixels, Z is up, it faces +X.
+# The tool sets ang first: the stride angle in degrees, 0 to stand. Legs swing in diagonal pairs.
+hip = 4.8
+leg = 4.8
+dz = leg * cos(rad(abs(ang))) + 1.0 * sin(rad(abs(ang))) - leg  # the body dips so the lowest hoof edge stays on the ground
+leg_fl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(6.2, 1.8, hip + dz)
+leg_fr = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(3.0, -1.8, hip + dz)
+leg_bl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(-3.1, 1.8, hip + dz)
+leg_br = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(-6.8, -1.8, hip + dz)
+hoof_fl = cyl(1.05, 0.9, segs=8) | move(0, 0, 0 - leg + 0.45) | rot(0, 0 - ang, 0) | move(6.2, 1.8, hip + dz)
+hoof_fr = cyl(1.05, 0.9, segs=8) | move(0, 0, 0 - leg + 0.45) | rot(0, ang, 0) | move(3.0, -1.8, hip + dz)
+hoof_bl = cyl(1.05, 0.9, segs=8) | move(0, 0, 0 - leg + 0.45) | rot(0, ang, 0) | move(-3.1, 1.8, hip + dz)
+hoof_br = cyl(1.05, 0.9, segs=8) | move(0, 0, 0 - leg + 0.45) | rot(0, 0 - ang, 0) | move(-6.8, -1.8, hip + dz)
+body = sphere(1, segs=16) | scale(8.2, 3.6, 2.6) | move(-0.5, 0, 6.9 + dz)
+belly = sphere(1, segs=12) | scale(6.2, 2.4, 1.3) | move(0, 0, 4.8 + dz)
+neck = sphere(1, segs=12) | scale(2.0, 1.9, 2.6) | rot(0, 30, 0) | move(6.4, 0, 8.8 + dz)
+head = sphere(1, segs=16) | scale(2.5, 2.3, 2.3) | move(8.2, 0, 11.0 + dz)
+muzzle = sphere(1, segs=12) | scale(1.8, 1.4, 1.3) | move(10.0, 0, 10.0 + dz)
+nose = sphere(0.7, segs=8) | move(11.8, 0, 10.1 + dz)
+eye_l = box(0.6, 0.8, 0.9) | move(9.2, 1.9, 11.4 + dz)
+eye_r = box(0.6, 0.8, 0.9) | move(9.2, -1.9, 11.4 + dz)
+beard = cone(1.0, 0.5, 2.4, segs=8) | move(9.2, 0, 8.0 + dz)
+ear_l = box(1.0, 1.6, 0.9) | rot(-20, 0, 0) | move(7.0, 2.5, 12.0 + dz)
+ear_r = box(1.0, 1.6, 0.9) | rot(20, 0, 0) | move(7.0, -2.5, 12.0 + dz)
+horn_l = cone(0.9, 0.5, 3.6, segs=8) | move(0, 0, 1.8) | rot(-12, -38, 0) | move(7.8, 1.1, 12.6 + dz)
+horn_r = cone(0.9, 0.5, 3.6, segs=8) | move(0, 0, 1.8) | rot(12, -38, 0) | move(7.8, -1.1, 12.6 + dz)
+tail = sphere(1, segs=10) | scale(1.4, 1.0, 1.0) | rot(0, 50, 0) | move(-8.7, 0, 7.4 + dz)

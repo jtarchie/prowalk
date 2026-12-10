@@ -25,9 +25,10 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
-- `src/art_walker.c` and `src/art_fox.c` are generated: 32 turns per pose, from the 3D models in `tools/models/*.sculta`,
-  drawn by `tools/sprites3d.py walker|fox` (needs node and numpy; not part of the build). Change the model and rerun
-  it; never edit the grids.
+- The walker and every animal but the dog are drawn from 3D models: `tools/models/<name>.sculta` is the shape and
+  `<name>.json` its canvas, camera and poses. `python3 tools/sprites3d.py all` (or names; needs node and numpy, not part
+  of the build) writes `src/art_<name>.c`, 32 turns per pose. Change the model and rerun it; never edit the grids. A
+  new creature also needs a row in `turned[]` in `src/art_critters.c`.
 
 ## Conventions
 

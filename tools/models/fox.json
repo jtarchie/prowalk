@@ -1,0 +1,4 @@
+{"cols": 32, "rows": 22, "below": 4, "elev": 25.0,
+ "letters": {"leg": "s", "body": "F", "chest": "C", "head": "F", "cheek": "C", "snout": "C", "nose": "n", "eye": "e", "ear": "F", "eartip": "s", "tail": "T", "tip": "C"},
+ "detail": {"e": 4, "n": 3},
+ "poses": [["idle", ["fox"], {"ang": 0}], ["walkA", ["fox"], {"ang": 22}], ["walkB", ["fox"], {"ang": -22}]]}

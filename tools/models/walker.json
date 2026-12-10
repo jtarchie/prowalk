@@ -1,0 +1,4 @@
+{"cols": 16, "rows": 18, "elev": 8.0,
+ "letters": {"leg": "L", "boot": "b", "cloak": "C", "pack": "P", "scarf": "S", "head": "K", "hair": "R", "eye": "e", "hand": "K", "brim": "H", "crown": "H"},
+ "detail": {"e": 5},
+ "poses": [["Stand", ["walker_legs", "walker_body"], {"ang": 0}], ["StepA", ["walker_legs", "walker_body"], {"ang": 28}], ["StepB", ["walker_legs", "walker_body"], {"ang": -28}], ["Sit", ["walker_legs_sit", "walker_body"], {}]]}

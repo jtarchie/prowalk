@@ -99,6 +99,7 @@ bool world_Thing_Eq(const WorldThing *a, const WorldThing *b); // Go's == on Thi
 const char *const *world_Thing_Frames(const WorldThing *self, int *n);
 // Sprite is caller-owned (art_Sprite_free) except the animals and the dog, which are art_Creature's shared frames.
 ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame);
+const char *world_Kind_Creature(WorldKind k);
 bool world_Thing_SpriteShared(const WorldThing *self); // true when Sprite's result must not be freed
 bool world_Thing_Seat(const WorldThing *self);
 

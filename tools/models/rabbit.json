@@ -1,0 +1,4 @@
+{"cols": 18, "rows": 19, "below": 2, "elev": 15.0,
+ "letters": {"foot": "R", "leg": "R", "body": "R", "haunch": "R", "belly": "C", "tail": "C", "neck": "R", "head": "R", "nose": "n", "eye": "e", "ear": "R", "earin": "P"},
+ "detail": {"e": 4, "n": 3},
+ "poses": [["idle", ["rabbit"], {"lift": 0, "kick": 0, "reach": 0}], ["hop", ["rabbit"], {"lift": 2.0, "kick": -8, "reach": 60}]]}

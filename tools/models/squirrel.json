@@ -1,0 +1,1 @@
+{"cols": 20, "rows": 15, "below": 2, "elev": 20.0, "letters": {"foot": "s", "leg": "s", "body": "Q", "belly": "C", "paw": "p", "head": "Q", "nose": "n", "eye": "e", "ear": "Q", "tail": "T"}, "detail": {"e": 4, "n": 3}, "poses": [["idle", ["squirrel_sit"], {}], ["run", ["squirrel_run"], {}]]}

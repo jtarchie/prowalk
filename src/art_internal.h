@@ -22,7 +22,7 @@ void art_initCreatures(void);
 int art_creatureFrameCount(void);
 
 // ArtRows is a frame's []string of region rows; fixed capacity so Go's slice tricks become plain copies.
-#define ART_MAXROWS 24
+#define ART_MAXROWS 32
 typedef struct {
     const char *r[ART_MAXROWS];
     int n;
@@ -34,11 +34,16 @@ ArtRows art_append(ArtRows a, const char *const *more, int n);
 #define ART_N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define ART_ROWS(a) art_rows((a), ART_N(a))
 #define ART_LIST(...) (const char *const[]){__VA_ARGS__}, ART_N(((const char *const[]){__VA_ARGS__}))
-ArtRows art_getFrame(const char *creature, const char *frame);
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
 void art_viewsInit(void);
-extern const char art_walkerGrids[art_WalkerPoses][art_Turns][art_WalkerRows][art_WalkerCols + 1];
-extern const char art_foxGrids[art_FoxPoses][art_Turns][art_FoxRows][art_FoxCols + 1];
+// artTurns is one generated table: grids holds nposes * art_Turns sprites of rows strings, each cols + 1 chars.
+typedef struct {
+    const char *const *poses;
+    int nposes, rows, cols, below; // below: rows under the ground line
+    const char *grids;
+} artTurns;
+extern const artTurns art_walkerTurns, art_foxTurns, art_deerTurns, art_rabbitTurns, art_goatTurns, art_marmotTurns,
+    art_heronTurns, art_squirrelTurns, art_duckTurns;
 
 // ponytail: thin libm aliases kept so game_*.c compiles; a later sweep renames callers to libm directly.
 static inline double art_hypot(double p, double q) { return hypot(p, q); }
