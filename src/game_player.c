@@ -11,7 +11,7 @@ double game_Pace(double grade) {
 static double groundPace(ArtSample s) {
     switch (s.Kind) {
     case art_KSnow:
-        if (s.H > 60) {
+        if (s.H - s.Base > 60) {
             return 0.7; // deep snow up high
         }
         return 0.8;
@@ -188,10 +188,6 @@ const char *game_Player_Frame(const GamePlayer *p) {
     }
     if (p->Sitting || p->Rowing) {
         return "sit";
-    }
-    if (p->Climbing) {
-        static const char *const climb[] = {"climb", "climbA"};
-        return climb[(int)(p->dist / 6) % 2];
     }
     static const char *const still[] = {"front", "back", "side", "front3", "back3"};
     if (!p->Moving) {

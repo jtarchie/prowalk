@@ -147,12 +147,97 @@ static void test_bench(void) {
     world_World_free(w);
 }
 
+// test_animals_keep_to_their_places: each of the newer animals turns up, and only where it belongs.
+static void test_animals_keep_to_their_places(void) {
+    World *w = world_New(7);
+    int goats = 0, marmots = 0, herons = 0, squirrels = 0, hares = 0;
+    for (int cy = -900; cy < 900; cy++) {
+        for (int cx = -900; cx < 900; cx++) {
+            WorldThing t = world_World_Cell(w, cx, cy);
+            if (t.Kind < world_Goat) {
+                continue;
+            }
+            WorldTheme th;
+            ArtSample s = world_World_At(w, t.WX, t.WY, &th);
+            double depth = s.WaterH - s.H;
+            switch (t.Kind) {
+            case world_Goat:
+            case world_Marmot:
+                goats += t.Kind == world_Goat;
+                marmots += t.Kind == world_Marmot;
+                CHECK(th.High > 0.6 && depth <= 0, "highland animal at %d,%d: high %.2f depth %.1f", t.WX, t.WY,
+                      th.High, depth);
+                break;
+            case world_Heron:
+                herons++;
+                CHECK(depth > 0.4 && depth < 2 && !t.Shadow, "heron at %d,%d in water %.1f deep", t.WX, t.WY, depth);
+                break;
+            case world_Squirrel:
+                squirrels++;
+                CHECK((th.Wood > 0.4 || th.Autumn > 0.4) && depth <= 0, "squirrel at %d,%d out of the woods", t.WX,
+                      t.WY);
+                break;
+            case world_Hare:
+                hares++;
+                CHECK(s.Kind == art_KSnow, "snow hare at %d,%d off the snow", t.WX, t.WY);
+                break;
+            }
+        }
+    }
+    CHECK(goats > 0 && marmots > 0 && herons > 0 && squirrels > 0 && hares > 0,
+          "goats %d marmots %d herons %d squirrels %d hares %d", goats, marmots, herons, squirrels, hares);
+    world_World_free(w);
+}
+
+// test_highlands_are_some_of_the_world: a clear minority, tall enough to climb, with rock and snow measured from
+// their own floor.
+static void test_highlands_are_some_of_the_world(void) {
+    World *w = world_New(7);
+    int n = 0, high = 0, rock = 0;
+    double top = 0;
+    for (int y = -40000; y < 40000; y += 250) {
+        for (int x = -40000; x < 40000; x += 250) {
+            WorldTheme th;
+            ArtSample s = world_World_At(w, x, y, &th);
+            n++;
+            top = fmax(top, s.H);
+            if (th.High > 0.9) {
+                high++;
+                rock += s.Kind == art_KRock || s.Kind == art_KSnow;
+                CHECK(s.H >= world_SeaLevel, "water on a highland at %d,%d", x, y);
+            }
+        }
+    }
+    double share = (double)high / n, bare = (double)rock / imax(high, 1);
+    CHECK(share > 0.05 && share < 0.25, "highlands cover %.0f%% of the world", share * 100);
+    CHECK(top > world_HighRise + 40 && top < 270, "tallest ground is %.0f px", top);
+    CHECK(bare < 0.5, "%.0f%% of highland is bare rock or snow", bare * 100);
+    world_World_free(w);
+}
+
+// test_walks_start_in_the_lowlands: the first highland should be something you climb to.
+static void test_walks_start_in_the_lowlands(void) {
+    for (uint64_t seed = 1; seed <= 20; seed++) {
+        World *w = world_New(seed);
+        double x, y;
+        world_World_Spawn(w, &x, &y);
+        WorldTheme th;
+        world_World_At(w, (int)x, (int)y, &th);
+        CHECK(th.High < 0.2, "seed %llu starts on a highland (%.2f) at %.0f,%.0f", (unsigned long long)seed, th.High, x,
+              y);
+        world_World_free(w);
+    }
+}
+
 int main(void) {
     art_init();
     RUN(test_deterministic_across_visit_order);
     RUN(test_reachable_in_all_directions);
     RUN(test_docks_stay_clear);
     RUN(test_edge_eviction);
+    RUN(test_animals_keep_to_their_places);
+    RUN(test_highlands_are_some_of_the_world);
+    RUN(test_walks_start_in_the_lowlands);
     RUN(test_bench);
     return TEST_END();
 }

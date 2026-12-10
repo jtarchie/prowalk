@@ -10,7 +10,6 @@ static inline double world_clamp01(double v) { return fmax(0, fmin(1, v)); }
 
 int world_floorDiv(int a, int b);
 double world_Landmark_clearing(const WorldLandmark *l);
-bool world_World_nearLadder(World *w, double x, double y, double r);
 bool world_World_nearDock(World *w, double x, double y, double r);
 void world_World_freeEdges(World *w); // frees each memoised trail before the edges map is cleared or dropped
 

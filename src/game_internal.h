@@ -48,7 +48,7 @@ void game_chunk_free(gameChunk *ch);
 
 // ---------- render.go ----------
 
-#define game_maxRise 100 // tallest ground in screen px; bounds how far below the frame terrain can rise into view
+#define game_maxRise 270 // tallest ground in screen px; bounds how far below the frame terrain can rise into view
 const ArtSprite *game_spriteCache_get(gameSpriteCache *c, WorldThing t, const char *frame);
 gameSpriteCache *game_newSpriteCache(void);
 void game_spriteCache_free(gameSpriteCache *c);
@@ -90,12 +90,6 @@ const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool
 
 double game_Game_nearFalls(Game *g, double *dx, bool *ok);
 void game_Game_drawFalls(Game *g, Image *img, const ArtDepth *d, WorldThing th, int ox, int oy);
-
-bool game_Game_tryLadder(Game *g, double dx, double dy);
-void game_Game_climb(Game *g, double dy);
-bool game_Game_wanderToLadder(Game *g, double *dx, double *dy);
-#define game_ladderReach 6.0 // how close to a ladder's foot or top the walker must be to step on
-#define game_ladderAgain (10 * 60)
 
 const ArtSprite *game_Game_light(Game *g, WorldThing th, const gameDrawable *e);
 void game_Game_windows(Image *img, const gameLight *ls, int n);

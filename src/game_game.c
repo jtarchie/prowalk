@@ -85,9 +85,6 @@ void game_Game_Update(Game *g, GameInput in) {
             g->Wandering = true;
         }
     }
-    if (g->ladderCool > 0) {
-        g->ladderCool--;
-    }
     if (g->dockCool > 0) {
         g->dockCool--;
     }
@@ -106,12 +103,6 @@ void game_Game_Update(Game *g, GameInput in) {
             dy = sin(g->rowDir);
         }
         game_Game_row(g, dx, dy);
-    } else if (g->Player.Climbing) {
-        double dy = in.DY;
-        if (g->Wandering && !manual) {
-            dy = -g->climbDir;
-        }
-        game_Game_climb(g, dy);
     } else {
         game_Game_updateRest(g, in, manual);
         double dx = in.DX, dy = in.DY;
@@ -120,17 +111,12 @@ void game_Game_Update(Game *g, GameInput in) {
         if (g->Wandering && !manual) {
             game_Wander_Dir(&g->Wander, g->World, &g->Player, &dx, &dy);
             if (g->Wander.Stalled) {
-                // a dock or ladder across water too deep to wade pinned us: forget them for a while
+                // a dock across water too deep to wade pinned us: forget it for a while
                 g->dockCool = game_boatAgain;
-                g->ladderCool = game_ladderAgain;
                 g->Wander.Stalled = false;
             }
             double tx, ty;
             if (game_Game_wanderToDock(g, &tx, &ty)) {
-                dx = tx;
-                dy = ty;
-            }
-            if (game_Game_wanderToLadder(g, &tx, &ty)) {
                 dx = tx;
                 dy = ty;
             }
@@ -143,12 +129,10 @@ void game_Game_Update(Game *g, GameInput in) {
             dx = 0;
             dy = 0;
         }
-        if (!game_Game_tryLadder(g, dx, dy)) {
-            double before = g->Player.dist;
-            game_Player_Step(&g->Player, g->World, dx, dy, run);
-            game_Game_footstep(g, before);
-            game_Game_walkerPrints(g, before);
-        }
+        double before = g->Player.dist;
+        game_Player_Step(&g->Player, g->World, dx, dy, run);
+        game_Game_footstep(g, before);
+        game_Game_walkerPrints(g, before);
     }
     if (g->Player.Moving) {
         g->still = 0;
@@ -196,6 +180,9 @@ const char *game_Game_Region(Game *g) {
     ArtSample s = world_World_AtF(g->World, g->Player.X, g->Player.Y, &th);
     if (s.Kind == art_KSnow || s.Kind == art_KIce) {
         return "snowy uplands";
+    }
+    if (th.High > 0.5) {
+        return "highlands";
     }
     const char *name = "meadow";
     double best = 0.5;

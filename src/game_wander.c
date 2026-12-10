@@ -28,6 +28,173 @@ static double openWay(World *w, const GamePlayer *p, double journey) {
     return best;
 }
 
+enum {
+    trailReach = 90,         // how far off a trail still counts as beside it
+    trailLost = 150,         // farther than this from its next point, a boat or a detour has carried us off
+    trailLag = 5 * 60,       // this long without getting closer means the trail is blocked
+    trailBlocked = 10 * 3600 // how long a blocked trail is left alone
+};
+
+static bool seen(const GameWander *wd, int cx, int cy) {
+    for (int i = 0; i < game_trailMemory && i < wd->rn; i++) {
+        if (wd->recent[i][0] == cx && wd->recent[i][1] == cy) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void remember(GameWander *wd, int cx, int cy) {
+    if (seen(wd, cx, cy)) {
+        return;
+    }
+    wd->recent[wd->rn % game_trailMemory][0] = cx;
+    wd->recent[wd->rn % game_trailMemory][1] = cy;
+    wd->rn++;
+}
+
+static bool blocked(const GameWander *wd, int ax, int ay, int bx, int by) {
+    for (int i = 0; i < 4; i++) {
+        const int *b = wd->blocked[i];
+        if (wd->blockedT[i] > 0 && ((b[0] == ax && b[1] == ay && b[2] == bx && b[3] == by) ||
+                                    (b[0] == bx && b[1] == by && b[2] == ax && b[3] == ay))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// giveUp leaves the trail being followed and keeps off it for a while.
+static void giveUp(GameWander *wd) {
+    if (!wd->Following) {
+        return;
+    }
+    int *b = wd->blocked[wd->bi];
+    b[0] = wd->from[0];
+    b[1] = wd->from[1];
+    b[2] = wd->to[0];
+    b[3] = wd->to[1];
+    wd->blockedT[wd->bi] = trailBlocked;
+    wd->bi = (wd->bi + 1) % 4;
+    wd->Following = false;
+}
+
+// acquire steps onto the nearest trail, heading for whichever end has not been visited lately.
+static bool acquire(GameWander *wd, World *w, const GamePlayer *p) {
+    int c[4], seg;
+    if (!world_World_NearestTrail(w, p->X, p->Y, trailReach, c, &seg) || blocked(wd, c[0], c[1], c[2], c[3])) {
+        return false;
+    }
+    bool sa = seen(wd, c[0], c[1]), sb = seen(wd, c[2], c[3]);
+    if (sa && sb) {
+        return false; // both ways lead back: walk on across country until a fresh trail turns up
+    }
+    bool fwd = sa;
+    if (!sa && !sb) {
+        double pts[world_TrailN + 1][2];
+        world_World_TrailFrom(w, c[0], c[1], c[2], c[3], pts);
+        fwd = (pts[seg + 1][0] - pts[seg][0]) * cos(wd->Journey) + (pts[seg + 1][1] - pts[seg][1]) * sin(wd->Journey) >=
+              0;
+    }
+    wd->from[0] = fwd ? c[0] : c[2];
+    wd->from[1] = fwd ? c[1] : c[3];
+    wd->to[0] = fwd ? c[2] : c[0];
+    wd->to[1] = fwd ? c[3] : c[1];
+    wd->seg = fwd ? seg : world_TrailN - 1 - seg;
+    wd->Following = true;
+    wd->lead = HUGE_VAL;
+    wd->lag = 0;
+    remember(wd, wd->from[0], wd->from[1]);
+    return true;
+}
+
+// onward picks the next trail out of the landmark just reached: never the one arrived by, never to a landmark lately
+// passed, and of the rest the one that best suits the journey.
+static bool onward(GameWander *wd, World *w) {
+    static const int nb[6][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}};
+    int ax = wd->to[0], ay = wd->to[1];
+    remember(wd, ax, ay);
+    double bestScore = -HUGE_VAL;
+    int bx = 0, by = 0;
+    for (int i = 0; i < 6; i++) {
+        int cx = ax + nb[i][0], cy = ay + nb[i][1];
+        double pts[world_TrailN + 1][2];
+        if (seen(wd, cx, cy) || blocked(wd, ax, ay, cx, cy) || world_World_TrailFrom(w, ax, ay, cx, cy, pts) == 0) {
+            continue;
+        }
+        double dx = pts[4][0] - pts[0][0], dy = pts[4][1] - pts[0][1];
+        double score = (dx * cos(wd->Journey) + dy * sin(wd->Journey)) / hypot(dx, dy);
+        if (score > bestScore) {
+            bestScore = score;
+            bx = cx;
+            by = cy;
+        }
+    }
+    if (bestScore == -HUGE_VAL) {
+        wd->Following = false;
+        return false;
+    }
+    wd->from[0] = ax;
+    wd->from[1] = ay;
+    wd->to[0] = bx;
+    wd->to[1] = by;
+    wd->seg = 0;
+    wd->lead = HUGE_VAL;
+    wd->lag = 0;
+    return true;
+}
+
+// follow aims the walker along its trail; false when there is no trail to follow and it should wander freely.
+static bool follow(GameWander *wd, World *w, const GamePlayer *p) {
+    for (int i = 0; i < 4; i++) {
+        if (wd->blockedT[i] > 0) {
+            wd->blockedT[i]--;
+        }
+    }
+    if (!wd->Following && !acquire(wd, w, p)) {
+        return false;
+    }
+    double pts[world_TrailN + 1][2];
+    for (int turn = 0; turn < 2; turn++) {
+        int n = world_World_TrailFrom(w, wd->from[0], wd->from[1], wd->to[0], wd->to[1], pts);
+        if (n == 0) {
+            wd->Following = false;
+            return false;
+        }
+        // a point is passed once we are level with it, not only on top of it, so a step aside never sends us back
+        while (wd->seg < n - 1 && (p->X - pts[wd->seg + 1][0]) * (pts[wd->seg + 1][0] - pts[wd->seg][0]) +
+                                          (p->Y - pts[wd->seg + 1][1]) * (pts[wd->seg + 1][1] - pts[wd->seg][1]) >=
+                                      0) {
+            wd->seg++;
+            wd->lead = HUGE_VAL;
+            wd->lag = 0;
+        }
+        // the landmark stands on the trail's end: turn onto the next trail from its clearing, not from its doorstep
+        if (wd->seg < n - 3 || hypot(pts[n][0] - p->X, pts[n][1] - p->Y) > 26) {
+            break;
+        }
+        if (turn == 1 || !onward(wd, w)) {
+            wd->Following = false;
+            return false;
+        }
+    }
+    double tx = pts[wd->seg + 1][0], ty = pts[wd->seg + 1][1];
+    double d = hypot(tx - p->X, ty - p->Y);
+    if (d > (double)trailLost) {
+        wd->Following = false;
+        return false;
+    }
+    if (d < wd->lead - 1) {
+        wd->lead = d;
+        wd->lag = 0;
+    } else if (++wd->lag > trailLag) {
+        giveUp(wd);
+        return false;
+    }
+    wd->Desire = atan2(ty - p->Y, tx - p->X);
+    return true;
+}
+
 typedef struct {
     double a, base;
     int i;
@@ -43,6 +210,12 @@ static int cmpCand(const void *x, const void *y) {
 
 void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dxo, double *dyo) {
     wd->t++;
+    if (p->Sitting) {
+        // resting: no progress is expected, so the watchdogs must not count it as a stall
+        dxo[0] = cos(wd->Heading);
+        dyo[0] = sin(wd->Heading);
+        return;
+    }
     // the journey hangs off a base bearing that turns once an hour; stalls step a quarter turn to one side, then the
     // other, never back
     if (++wd->jTicks >= 3600) {
@@ -78,6 +251,7 @@ void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dxo,
         const double *back = wd->past[wd->pi];
         if (hypot(p->X - wd->sx, p->Y - wd->sy) < 80 || fabs(wd->Heading - wd->sh) > 2 * M_PI ||
             (wd->seen >= 3 && hypot(p->X - back[0], p->Y - back[1]) < 120)) {
+            giveUp(wd);
             wd->Desire = openWay(w, p, wd->Journey);
             wd->escape = 300;
             wd->Stalled = true;
@@ -91,30 +265,23 @@ void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dxo,
         wd->pi = (wd->pi + 1) % 3;
         wd->seen++;
     }
-    double qx, qy, tx, ty;
+    bool trail = false;
     if (wd->escape > 0) {
         wd->escape--;
-    } else if (world_World_NearestOnTrail(w, p->X, p->Y, 90, &qx, &qy, &tx, &ty) &&
-               fabs(ty * sin(wd->Journey) + tx * cos(wd->Journey)) > 0.3) {
-        // trails pull the goal: step onto a nearby one, then follow it the way we were already heading
-        if ((ty * sin(wd->Journey) + tx * cos(wd->Journey)) < 0) {
-            tx = -tx;
-            ty = -ty;
-        }
-        double d = hypot(qx - p->X, qy - p->Y);
-        if (d > 3) {
-            tx = (qx - p->X) / d * 0.8 + tx;
-            ty = (qy - p->Y) / d * 0.8 + ty;
-        }
-        wd->Desire = atan2(ty, tx);
+    } else {
+        trail = follow(wd, w, p);
     }
     double best = wd->Heading, bestCost = HUGE_VAL;
     double here;
     double hereDepth = world_World_DepthSurface(w, p->X, p->Y, &here);
     double deep = fmax(game_stepDeep, hereDepth); // the same limit Step walks to, or it aims where it can't go
     double pull = 1.2;
+    double steep = 1.5;
     if (wd->escape > 0) {
         pull = 4; // escaping: the way out beats slope and habit
+    } else if (trail) {
+        pull = 4; // on a trail: it leads, and its climbs are taken as they come
+        steep = 0.3;
     }
     // nearly a full circle of bearings, so a dead end can always be turned out of; tried cheapest-turn first, since
     // probes only add cost and a bearing whose turn alone already loses needs no probing
@@ -146,7 +313,7 @@ void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dxo,
             if (dep > 0) {
                 cost += 2; // wading is allowed but a hiker prefers dry feet, and it halves the pace
             }
-            cost = fabs(surf - here) / d * 1.5 + cost;
+            cost = fabs(surf - here) / d * steep + cost;
         }
         if (cost < bestCost || (cost == bestCost && c.i < bestI)) {
             best = c.a;

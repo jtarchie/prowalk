@@ -74,6 +74,7 @@ enum {
 // ArtSample is one world pixel: ground height, surface material, and water surface height (water if WaterH > H).
 typedef struct {
     double H, WaterH;
+    double Base; // height of the highland floor here: rock, snow and pace rules measure from it, not from the sea
     ArtKind Kind;
     double Lush;  // 0 dry … 1 lush, shifts grass along its ramp
     double Gold;  // 0 green … 1 golden late-summer grass
@@ -141,7 +142,6 @@ ArtSprite *art_HollowLog(uint64_t seed);
 ArtSprite *art_Dock(uint64_t seed, int dir);
 ArtSprite *art_Rowboat(int oar);
 
-ArtSprite *art_Ladder(int h);
 ArtSprite *art_LanternPost(bool lit);
 extern const Point art_LanternGlow; // the lantern's offset from the post's anchor
 ArtSprite *art_Torch(int f);

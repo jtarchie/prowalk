@@ -6,16 +6,16 @@
 
 #define grid 4
 #define maxNodes (1 << 19)
+#define highFrom 0.60     // FBM level where a highland starts to rise
 #define riverFloor (-1.4) // ponytail: rivers stay wadeable until docks/bridges exist; deepen then
 
 World *world_New(uint64_t seed) {
     World *w = xcalloc(1, sizeof *w);
     w->Seed = seed;
-    map_init(&w->nodes, sizeof(int32_t[2]), sizeof(double[6]));
+    map_init(&w->nodes, sizeof(int32_t[2]), sizeof(double[7]));
     map_init(&w->lms, sizeof(int32_t[2]), sizeof(WorldLandmark));
     map_init(&w->edges, sizeof(int32_t[4]), sizeof(WorldEdgeData));
     map_init(&w->docks, sizeof(int32_t[2]), sizeof(WorldDockPair));
-    map_init(&w->ladders, sizeof(int32_t[2]), sizeof(WorldLadder));
     return w;
 }
 
@@ -28,15 +28,14 @@ void world_World_free(World *w) {
     map_free(&w->lms);
     map_free(&w->edges);
     map_free(&w->docks);
-    map_free(&w->ladders);
     free(w);
 }
 
-static void node(World *w, int gx, int gy, double out[6]) {
+static void node(World *w, int gx, int gy, double out[7]) {
     int32_t k[2] = {(int32_t)gx, (int32_t)gy};
     const double *hit = map_get(&w->nodes, k);
     if (hit) {
-        memcpy(out, hit, sizeof(double[6]));
+        memcpy(out, hit, sizeof(double[7]));
         return;
     }
     if (w->nodes.len > maxNodes) {
@@ -45,13 +44,19 @@ static void node(World *w, int gx, int gy, double out[6]) {
     uint64_t s = w->Seed;
     double fx = (double)(gx * grid), fy = (double)(gy * grid);
     double h = (art_FBM(s, fx / 380, fy / 300, 4) - 0.36) * 150;
+    // highlands: a slow field that saturates, so one long ramp leads onto a broad shelf where the hills carry on
+    double up = world_clamp01((art_FBM(s + 40, fx / 1500, fy / 1250, 3) - highFrom) / 0.10);
+    up = up * up * (3 - 2 * up);
     double rv = fabs(art_FBM(s + 2, fx / 620, fy / 480, 3) - 0.5);
     if (rv < 0.045) {
         // a flat bed in the middle, so even a river in a tight ravine shows a ribbon of water, not a 1 px line
         double t = fmin(1, (0.045 - rv) / 0.03);
         t = t * t * (3 - 2 * t);
+        // ponytail: all water sits at sea level, so rivers stop at a highland's foot; lift WaterH for mountain lakes
+        t *= 1 - up;
         h = h * (1 - t) + riverFloor * t;
     }
+    h += up * world_HighRise;
     double m = art_FBM(s + 1, fx / 500, fy / 400, 3);
     // themes: huge, slow fields so a region lasts a minute or two of walking and fades into the next
     double gold = world_clamp01((art_FBM(s + 20, fx / 1500, fy / 1200, 2) - 0.45) / 0.12);
@@ -64,15 +69,16 @@ static void node(World *w, int gx, int gy, double out[6]) {
     out[3] = wood;
     out[4] = autumn;
     out[5] = cold;
+    out[6] = up;
     double *v = map_put(&w->nodes, k, NULL);
-    memcpy(v, out, sizeof(double[6]));
+    memcpy(v, out, sizeof(double[7]));
 }
 
 ArtSample world_World_At(World *w, int wx, int wy, WorldTheme *th) {
     return world_World_AtF(w, (double)wx, (double)wy, th);
 }
 
-static double lerp(const double (*c)[6], int i, double tx, double ty) {
+static double lerp(const double (*c)[7], int i, double tx, double ty) {
     double top = c[0][i] + (c[1][i] - c[0][i]) * tx;
     double bot = c[2][i] + (c[3][i] - c[2][i]) * tx;
     return top + (bot - top) * ty;
@@ -91,13 +97,17 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
         w->lastGY = gy;
         w->lastOK = true;
     }
-    const double (*c)[6] = (const double (*)[6])w->corners;
+    const double (*c)[7] = (const double (*)[7])w->corners;
     double h = lerp(c, 0, tx, ty), m = lerp(c, 1, tx, ty);
-    WorldTheme th = {lerp(c, 2, tx, ty), lerp(c, 3, tx, ty), lerp(c, 4, tx, ty), lerp(c, 5, tx, ty)};
+    WorldTheme th = {lerp(c, 2, tx, ty), lerp(c, 3, tx, ty), lerp(c, 4, tx, ty), lerp(c, 5, tx, ty),
+                     lerp(c, 6, tx, ty)};
     if (tho) {
         tho[0] = th;
     }
+    // most of the rise is the floor, the rest counts as height, so highlands run a little rockier and snowier
+    double base = th.High * world_HighRise * 0.8, rel = h - base;
     ArtSample s = {.H = h,
+                   .Base = base,
                    .WaterH = world_SeaLevel,
                    .Lush = world_clamp01(th.Wood * 0.15 + (m - 0.35) * 2.5),
                    .Gold = th.Gold,
@@ -105,7 +115,7 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
     int ix = (int)floor(fx), iy = (int)floor(fy);
     if (h < 3.5 + art_Noise(w->Seed + 3, (double)ix / 9, (double)iy / 7) * 2) {
         s.Kind = art_KSand;
-    } else if (h > 85) {
+    } else if (rel > 85) {
         s.Kind = art_KRock;
     } else if (m > 0.56) {
         s.Kind = art_KMeadow;
@@ -121,11 +131,11 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
     // the snowline drops from the highest peaks to ordinary hilltops as the cold deepens
     double line = (art_Noise(w->Seed + 24, fx / 50, fy / 50) - 0.5) * 14 + 95 - 75 * th.Cold;
     s.Snow =
-        world_clamp01((h - line) / 2 + 0.5); // a narrow dithered band: wider read as speckle where snow meets grass
+        world_clamp01((rel - line) / 2 + 0.5); // a narrow dithered band: wider read as speckle where snow meets grass
     if (s.Snow > art_Bayer(ix, iy) && s.Kind != art_KSand) {
         s.Kind = art_KSnow;
-    } else if (s.Kind != art_KSand && h < line + 3) {
-        s.Frost = world_clamp01(1 - (line - h) / 16); // the snow fades in rather than starting at a line
+    } else if (s.Kind != art_KSand && rel < line + 3) {
+        s.Frost = world_clamp01(1 - (line - rel) / 16); // the snow fades in rather than starting at a line
     }
     return s;
 }
@@ -183,6 +193,12 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
                 }
                 WorldLandmark l = world_World_Landmark(w, cx, cy);
                 if (l.Kind == world_LNone || l.Kind == world_LCairn) {
+                    continue;
+                }
+                // start in the lowlands, so the first highland is a climb and not where you woke up
+                WorldTheme th;
+                world_World_At(w, f2i(l.X), f2i(l.Y), &th);
+                if (th.High > 0.05) {
                     continue;
                 }
                 WorldSegs segs = world_World_Segments(w, l.X - 40, l.Y - 40, l.X + 40, l.Y + 40);

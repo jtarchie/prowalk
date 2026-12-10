@@ -50,7 +50,6 @@ typedef struct {
     bool Sitting;
     int Lift; // pixels raised while sitting on a bench
     bool Rowing;
-    bool Climbing; // on a ladder
     double SlideX; // drawn this far from where they are; eases to 0 after sitting or boarding moves them
     double SlideY;
     double ux, uy; // last walking direction, for gliding on ice
@@ -69,6 +68,8 @@ const char *game_Player_Frame(const GamePlayer *p); // a static string
 
 // ---------- wander.go ----------
 
+enum { game_trailMemory = 64 }; // landmarks remembered, about a quarter hour of walking
+
 // GameWander steers like an unhurried hiker: a slowly drifting goal direction, bent locally around deep water and steep
 // ground.
 typedef struct {
@@ -86,8 +87,17 @@ typedef struct {
     double past[3][2]; // where it was at its last three looks, 10 s apart
     int pi, seen;
     int stallT;
-    int escape;   // ticks left committed to an open way out, ignoring trails
-    bool Stalled; // the watchdog fired this tick: the game drops any dock or ladder it was steering for
+    int escape;                          // ticks left committed to an open way out, ignoring trails
+    bool Stalled;                        // the watchdog fired this tick: the game drops any dock it was steering for
+    bool Following;                      // walking a trail from one landmark cell to the next; never turns round on it
+    int from[2], to[2];                  // the trail's two landmark cells, in the direction walked
+    int seg;                             // the stretch of it reached
+    double lead;                         // closest yet to the next point on the trail
+    int lag;                             // ticks since that last improved
+    int recent[game_trailMemory][2], rn; // landmarks lately passed: no trail is taken back to one
+    int blocked[4][4];                   // trails given up on (water too deep to wade), as from and to cells
+    int blockedT[4];                     // ticks until each may be tried again
+    int bi;
 } GameWander;
 
 void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dx, double *dy);
@@ -216,6 +226,7 @@ typedef struct {
     double tx, ty;
     int wait;
     bool moving;
+    bool hiding; // down its burrow
     double dist;
     bool FacingLeft;
     Rand rng;
@@ -275,6 +286,7 @@ typedef struct {
     WorldThing thing; // what a click on it acts on
     bool acts;
     int wade; // >0: standing this many px deep in water, so the legs are hidden below the waterline
+    int haze; // 0..128: how far it fades into the haze, for things standing far below the walker
 } gameDrawable;
 
 // gameHit is something drawn last frame that a click can act on, or the walker themself.
@@ -292,11 +304,9 @@ typedef struct {
     VEC(gameHit) hits;
 } gameView;
 
-// gameGoal is where a click sent the walker: a spot, perhaps via a ladder, perhaps to do a thing's action there.
+// gameGoal is where a click sent the walker: a spot, perhaps to do a thing's action there.
 typedef struct {
     double x, y;
-    gameXY via[2]; // waypoints first, such as a ladder's foot
-    int nvia;
     bool hasThing; // do thing's action (sit, invite, board) on arrival
     WorldThing thing;
     bool ring;
@@ -373,10 +383,6 @@ typedef struct {
     GameBoat *boat;
     double rowDir;
     int boatCool;
-    WorldLadder ladder; // the one being climbed
-    double climbK;      // 0 at its foot, 1 at its top
-    double climbDir;    // +1 climbing up, -1 down: where the idle walker keeps going
-    int ladderCool;
     int dockCool; // the idle walker won't head for a dock (it was out of reach)
     VEC(gameFootprint) prints;
     double cold; // how cold it is where the walker stands

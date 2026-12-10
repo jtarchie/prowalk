@@ -34,7 +34,7 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
         world_World_PathDist(w, (double)wx, (double)wy) < 7) {
         return (WorldThing){0}; // keep trails and landmark clearings open
     }
-    if (world_World_nearLadder(w, (double)wx, (double)wy, 18) || world_World_nearDock(w, (double)wx, (double)wy, 30)) {
+    if (world_World_nearDock(w, (double)wx, (double)wy, 30)) {
         return (WorldThing){0};
     }
     bool even = h % 2 == 0;
@@ -46,6 +46,10 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
         t.Shadow = false;
     } else if (depth > 5 && r < 0.016) {
         t.Kind = world_Duck;
+        t.Shadow = false;
+        t.Flip = even;
+    } else if (depth > 0.4 && depth < 2 && r > 0.992) {
+        t.Kind = world_Heron;
         t.Shadow = false;
         t.Flip = even;
     } else if (depth > 0 || sm.Kind == art_KIce) {
@@ -63,6 +67,9 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
         } else if (r < 0.015) {
             t.Kind = world_Deer;
             t.Flip = even;
+        } else if (r < 0.019) {
+            t.Kind = world_Hare;
+            t.Flip = even;
         }
     } else if (sm.Kind == art_KSand) {
         if (r < 0.01) {
@@ -73,9 +80,12 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
         t.Flip = even;
     } else if (g > grove && r < 0.42) {
         t.Kind = world_Broadleaf;
-        if (sm.H > 55 || (h >> 20) % 4 == 0) {
+        if (sm.H - sm.Base > 55 || (h >> 20) % 4 == 0) {
             t.Kind = world_Conifer;
         }
+    } else if (g > grove - 0.05 && r > 0.99 && (th.Wood > 0.4 || th.Autumn > 0.4)) {
+        t.Kind = world_Squirrel; // at the edge of a grove, never out in the open
+        t.Flip = even;
     } else if (g > grove - 0.05 && r < 0.1) {
         t.Kind = world_Bush;
     } else if (r < 0.006) {
@@ -95,6 +105,12 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
     } else if (r < 0.0292 && th.Wood > 0.25) {
         t.Kind = world_Fox;
         t.Flip = even;
+    } else if (r > 0.03 && r < 0.034 && th.High > 0.6) {
+        t.Kind = world_Goat;
+        t.Flip = even;
+    } else if (r > 0.034 && r < 0.038 && th.High > 0.6) {
+        t.Kind = world_Marmot;
+        t.Flip = even;
     }
     return t;
 }
@@ -104,14 +120,28 @@ const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
     static const char *const deer[] = {"idle", "idle", "walkA"};
     static const char *const rabbit[] = {"idle", "idle", "idle", "hop"};
     static const char *const plant[] = {""};
+    static const char *const marmot[] = {"idle", "burrow"};
+    static const char *const heron[] = {"idle", "idle", "step"};
+    static const char *const squirrel[] = {"idle", "idle", "run"};
     switch (self->Kind) {
     case world_Deer:
     case world_Fox:
+    case world_Goat:
         n[0] = 3;
         return deer;
     case world_Rabbit:
+    case world_Hare:
         n[0] = 4;
         return rabbit;
+    case world_Marmot:
+        n[0] = 2;
+        return marmot;
+    case world_Heron:
+        n[0] = 3;
+        return heron;
+    case world_Squirrel:
+        n[0] = 3;
+        return squirrel;
     }
     n[0] = 1;
     return plant;
@@ -124,6 +154,11 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     case world_Fox:
     case world_Duck:
     case world_Dog:
+    case world_Goat:
+    case world_Marmot:
+    case world_Heron:
+    case world_Squirrel:
+    case world_Hare:
         return true;
     }
     return false;
@@ -156,6 +191,16 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Creature("fox", frame);
     case world_Duck:
         return art_Creature("duck", "idle");
+    case world_Goat:
+        return art_Creature("goat", frame);
+    case world_Marmot:
+        return art_Creature("marmot", frame);
+    case world_Heron:
+        return art_Creature("heron", frame);
+    case world_Squirrel:
+        return art_Creature("squirrel", frame);
+    case world_Hare:
+        return art_Creature("hare", frame);
     case world_GiantOak:
         return art_GiantTree(t->Var, art_Leaf);
     case world_StandingStone:
@@ -184,8 +229,6 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Torch(frame[0] == '\0' ? -1 : frame[0] - '0');
     case world_Lantern:
         return art_LanternPost(strcmp(frame, "lit") == 0);
-    case world_LadderK:
-        return art_Ladder((int)t->Var);
     case world_Campfire:
         return art_Campfire(frame[0] == '\0' ? -1 : frame[0] - '0');
     }

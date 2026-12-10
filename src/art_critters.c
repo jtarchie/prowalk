@@ -73,6 +73,25 @@ static const char *const dogSit[] = {"......................", "............EE..
                                      ".........DDDDDCC......", "........DDDDDDCC......", "..T....DDDDDDDCC......",
                                      "..TT...DDDDDDDCC......", "...TTDDDDDDDDD.CC.....", ".....DDDDDDDDs.ss.....",
                                      ".....ssss.....ss......"};
+static const Color fur_marmot_[] = {ART_RGB(0x5a4038), ART_RGB(0x86644a), ART_RGB(0xae8a5e), ART_RGB(0xcaa878)};
+static const ArtRamp fur_marmot = ART_RAMP_OF(fur_marmot_);
+
+static const char *const goatBody[] = {"...............H..H...", "...............HH.HH..", "................GGGG..",
+                                       "...............EGGeG..", "................GGGGCn", "................GGGCC.",
+                                       "...............GGGGb..", "..TGGGGGGGGGGGGGGG.b..", ".TGGGGGGGGGGGGGGGG....",
+                                       "..GGGGGGGGGGGGGGGG....", "..GGGGGGGGGGGGGGG.....", "...GGCCCCCCCCCGG......",
+                                       "...GG.GG....GG.GG.....", "...GG.GG....GG.GG.....", "...ss.ss....ss.ss....."};
+static const char *const marmotUp[] = {"....MMMM...", "...MMMeMn..", "...MMMMCC..", "....MMCC...",
+                                       "...MMMCCC..", "..MMMMCCCp.", "..MMMMCCC..", "..MMMMCCC..",
+                                       "..MMMMMCC..", ".MMMMMMMM..", "TMMMMMMMMM.", "TT.ss..ss.."};
+static const char *const heronBody[] = {".......KK....", "......WWWW...", "......WWeWYYY", "......WWW....",
+                                        ".......WW....", ".......WW....", "......WW.....", "......WW.....",
+                                        ".....WWWW....", "...WWWWWWW...", "..WWWBBWWWW..", ".WWBBBBBWWW..",
+                                        ".KBBBBBBWW...", "KK.BBBWW.....", "......L.L....", "......L.L....",
+                                        "......L.L....", "......L.L....", "......L.L...."};
+static const char *const squirrelSit[] = {".TTT........", "TTTTT...QQ..", "TTTTT..QQeQ.", "TTTT...QQQQn",
+                                          ".TTT..QQQC..", ".TTT.QQQQCp.", "..TTQQQQQC..", "..TQQQQQQC..",
+                                          "...QQQQQQ...", "...ss..ss..."};
 static const char *const dogLie[] = {"......................", "......................", "........DDDDDDD.......",
                                      "......DDDDDDDDDDD.....", ".....DDDDDDDDDDDDDEE..", "....DDDDDDDDDDDDDDEDD.",
                                      "...TDDDDDDDDDDDDDDDDDn", "...TTDDDDDDDDDDDDDCCs.", "....TTTTCCCCCCCCCCss.."};
@@ -118,7 +137,7 @@ typedef struct {
     int shadow;
 } creature;
 
-static creature creatures[8];
+static creature creatures[16];
 static int ncreatures;
 static ArtSprite *nobody;
 
@@ -295,6 +314,73 @@ static void defineCreatures(void) {
     art_setFrame(
         "rabbit", "hop",
         art_append(art_with(rabbit, ART_LIST(".RR.......RR...")), ART_LIST("...............", "...............")));
+
+    c = newCreature("hare", 6); // the rabbit in its winter coat
+    c->ramps['R'] = &fur_cream;
+    c->ramps['P'] = &fur_pink;
+    c->ramps['C'] = &fur_duckW;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "c47a82";
+    art_setFrame("hare", "idle", rabbit);
+    art_setFrame("hare", "hop", art_getFrame("rabbit", "hop"));
+
+    c = newCreature("goat", 10);
+    c->ramps['G'] = &fur_cream;
+    c->ramps['T'] = &fur_cream;
+    c->ramps['C'] = &fur_rabbit;
+    c->ramps['E'] = &fur_rabbit;
+    c->ramps['b'] = &fur_rabbit;
+    c->ramps['H'] = &fur_antler;
+    c->ramps['s'] = &fur_sock;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+    ArtRows goat = ART_ROWS(goatBody);
+    art_setFrame("goat", "idle", goat);
+    art_setFrame(
+        "goat", "walkA",
+        art_with(goat, ART_LIST("..GG...GG..GG...GG....", ".GG.....GG.GG....GG...", ".ss......ss.ss....ss..")));
+    art_setFrame(
+        "goat", "walkB",
+        art_with(goat, ART_LIST("....GGGG.....GGGG.....", "....GG.GG....GG.GG....", "....ss.ss....ss.ss....")));
+
+    c = newCreature("marmot", 5);
+    c->ramps['M'] = &fur_marmot;
+    c->ramps['T'] = &fur_marmot;
+    c->ramps['C'] = &fur_cream;
+    c->ramps['p'] = &fur_sock;
+    c->ramps['s'] = &fur_sock;
+    c->ramps['d'] = &art_Dirt;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+    c->flat['h'] = "2a1e26";
+    art_setFrame("marmot", "idle", ART_ROWS(marmotUp));
+    art_setFrame("marmot", "burrow", art_rows(ART_LIST("..ddddd..", ".ddhhhdd.", "ddhhhhhdd")));
+
+    c = newCreature("heron", 0);
+    c->ramps['W'] = &fur_duckW;
+    c->ramps['B'] = &fur_bird;
+    c->ramps['K'] = &fur_bird;
+    c->ramps['Y'] = &fur_bill;
+    c->ramps['L'] = &fur_bill;
+    c->flat['e'] = "1a1a20";
+    ArtRows heron = ART_ROWS(heronBody);
+    art_setFrame("heron", "idle", heron);
+    art_setFrame(
+        "heron", "step",
+        art_with(heron, ART_LIST("......L.L....", "......L..L...", "......L...L..", "......L......", "......L......")));
+
+    c = newCreature("squirrel", 5);
+    c->ramps['Q'] = &fur_fox;
+    c->ramps['T'] = &fur_fox;
+    c->ramps['C'] = &fur_cream;
+    c->ramps['p'] = &fur_sock;
+    c->ramps['s'] = &fur_sock;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+    art_setFrame("squirrel", "idle", ART_ROWS(squirrelSit));
+    art_setFrame("squirrel", "run",
+                 art_rows(ART_LIST("TTT.......QQ..", "TTTT.....QQeQ.", ".TTTT....QQQQn", "..TTQQQQQQQC..",
+                                   "...QQQQQQQQ...", "...QQCCCCQQ...", "..ss......ss..")));
 
     c = newCreature("duck", 0);
     c->ramps['G'] = &fur_duckG;

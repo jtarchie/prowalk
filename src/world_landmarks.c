@@ -18,13 +18,13 @@ static WorldLandmark placeLandmark(World *w, int cx, int cy) {
             continue;
         }
         WorldTheme th;
-        world_World_AtF(w, x, y, &th);
+        ArtSample sm = world_World_AtF(w, x, y, &th);
         WorldLandmark l = {.X = x, .Y = y, .Var = hh};
         if ((hh >> 44) % 6 != 0) {
             l.Kind = world_LCairn;
         } else if (fallsNear(w, &l)) {
             l.Kind = world_LFalls;
-        } else if (world_World_Surface(w, x, y) > 40) {
+        } else if (sm.H - sm.Base > 40) {
             l.Kind = world_LBench;
             if ((hh >> 40) % 2 == 0) {
                 l.Kind = world_LTower;
@@ -157,7 +157,7 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
 }
 
 static WorldSeg *trail(World *w, const WorldLandmark *a, const WorldLandmark *b) {
-    enum { n = 28 };
+    enum { n = world_TrailN };
     double dx = b->X - a->X, dy = b->Y - a->Y;
     double l = hypot(dx, dy);
     double px = -dy / l, py = dx / l;
@@ -210,7 +210,7 @@ static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
     WorldLandmark a = world_World_Landmark(w, ax, ay), b = world_World_Landmark(w, bx, by);
     if (a.Kind != world_LNone && b.Kind != world_LNone) {
         e.segs = trail(w, &a, &b);
-        e.n = e.segs ? 28 : 0;
+        e.n = e.segs ? world_TrailN : 0;
     }
     e.x0 = HUGE_VAL;
     e.y0 = HUGE_VAL;
@@ -226,6 +226,56 @@ static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
     WorldEdgeData *v = map_put(&w->edges, k, NULL);
     v[0] = e;
     return e;
+}
+
+static const int trailNb[3][2] = {{1, 0}, {0, 1}, {1, 1}};
+
+int world_World_TrailFrom(World *w, int ax, int ay, int bx, int by, double pts[world_TrailN + 1][2]) {
+    for (int j = 0; j < 3; j++) {
+        bool fwd = bx - ax == trailNb[j][0] && by - ay == trailNb[j][1];
+        bool back = ax - bx == trailNb[j][0] && ay - by == trailNb[j][1];
+        if (!fwd && !back) {
+            continue;
+        }
+        WorldEdgeData e = fwd ? edge(w, ax, ay, bx, by) : edge(w, bx, by, ax, ay);
+        for (int i = 0; i <= e.n && e.n > 0; i++) {
+            int k = fwd ? i : e.n - i;
+            pts[i][0] = k < e.n ? e.segs[k].AX : e.segs[k - 1].BX;
+            pts[i][1] = k < e.n ? e.segs[k].AY : e.segs[k - 1].BY;
+        }
+        return e.n;
+    }
+    return 0;
+}
+
+bool world_World_NearestTrail(World *w, double x, double y, double r, int cells[4], int *seg) {
+    double best = r;
+    bool ok = false;
+    int c0 = (int)floor((x - r) / world_LmW) - 1, r0 = (int)floor((y - r) / world_LmH) - 1;
+    int c1 = (int)floor((x + r) / world_LmW) + 1, r1 = (int)floor((y + r) / world_LmH) + 1;
+    for (int cy = r0; cy <= r1; cy++) {
+        for (int cx = c0; cx <= c1; cx++) {
+            for (int j = 0; j < 3; j++) {
+                WorldEdgeData e = edge(w, cx, cy, cx + trailNb[j][0], cy + trailNb[j][1]);
+                if (e.x1 < x - r || e.x0 > x + r || e.y1 < y - r || e.y0 > y + r) {
+                    continue;
+                }
+                for (int i = 0; i < e.n; i++) {
+                    double d = world_SegDist(&e.segs[i], 1, x, y);
+                    if (d < best) {
+                        best = d;
+                        ok = true;
+                        cells[0] = cx;
+                        cells[1] = cy;
+                        cells[2] = cx + trailNb[j][0];
+                        cells[3] = cy + trailNb[j][1];
+                        seg[0] = i;
+                    }
+                }
+            }
+        }
+    }
+    return ok;
 }
 
 // Segments returns every trail segment that may lie within a box, so callers can test many pixels cheaply.

@@ -10,13 +10,14 @@
 // WorldTheme strengths overlap freely, so regions blend instead of having borders.
 typedef struct {
     double Gold, Wood, Autumn, Cold;
+    double High; // 0 lowland … 1 on a highland shelf
 } WorldTheme;
 
 // World memoises pure functions of its seed; one World per thread, never shared, since queries mutate its caches.
 typedef struct {
     uint64_t Seed;
-    Map nodes, lms, edges, docks, ladders;
-    double corners[4][6];
+    Map nodes, lms, edges, docks;
+    double corners[4][7];
     int lastGX, lastGY;
     bool lastOK;
 } World;
@@ -26,6 +27,7 @@ void world_World_free(World *w); // C only: Go's GC reclaimed the caches
 
 #define world_WadeDepth 2.5 // shallower water can be waded
 #define world_SeaLevel 0.0
+#define world_HighRise 160.0 // how far a highland shelf stands above the lowland
 
 ArtSample world_World_At(World *w, int wx, int wy, WorldTheme *th); // th may be NULL
 ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *th);
@@ -67,8 +69,12 @@ enum {
     world_Waterfall, // drawn by the renderer, not a sprite
     world_Torch,     // lit from dusk to dawn
     world_Lantern,   // a post with a hanging lantern, lit from dusk to dawn
-    world_LadderK,   // a ladder on a steep bank
     world_Campfire,  // in a stone circle, lit from dusk to dawn
+    world_Goat,      // highlands only
+    world_Marmot,    // highlands only; ducks into its burrow
+    world_Heron,     // stands in the shallows
+    world_Squirrel,  // woods
+    world_Hare,      // snow
 };
 
 // WorldThing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -91,7 +97,7 @@ WorldThing world_World_Cell(World *w, int cx, int cy);
 bool world_Thing_Eq(const WorldThing *a, const WorldThing *b); // Go's == on Thing
 // Frames lists a thing's animation frames (static strings); plants have one, "".
 const char *const *world_Thing_Frames(const WorldThing *self, int *n);
-// Sprite is caller-owned (art_Sprite_free) except Deer/Rabbit/Fox/Duck/Dog, which are art_Creature's shared frames.
+// Sprite is caller-owned (art_Sprite_free) except the animals and the dog, which are art_Creature's shared frames.
 ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame);
 bool world_Thing_SpriteShared(const WorldThing *self); // true when Sprite's result must not be freed
 bool world_Thing_Seat(const WorldThing *self);
@@ -141,6 +147,11 @@ WorldSegs world_World_Segments(World *w, double x0, double y0, double x1, double
 double world_SegDist(const WorldSeg *segs, int n, double x, double y);
 double world_World_PathWidth(const World *w, double x, double y);
 double world_World_PathDist(World *w, double x, double y);
+#define world_TrailN 28 // stretches in one trail
+// TrailFrom copies the trail between two neighbouring landmark cells as points running a to b; 0 if there is none.
+int world_World_TrailFrom(World *w, int ax, int ay, int bx, int by, double pts[world_TrailN + 1][2]);
+// NearestTrail names the trail closest to a point within r: its two landmark cells and the stretch that is nearest.
+bool world_World_NearestTrail(World *w, double x, double y, double r, int cells[4], int *seg);
 bool world_World_NearestOnTrail(World *w, double x, double y, double r, double *px, double *py, double *dx, double *dy);
 WorldPuddles world_World_Puddles(World *w, double x0, double y0, double x1, double y1); // caller vec_frees
 
@@ -150,20 +161,5 @@ WorldPuddles world_World_Puddles(World *w, double x0, double y0, double x1, doub
 #define world_DockH 400
 
 bool world_World_Dock(World *w, int cx, int cy, WorldThing *dock, WorldThing *boat);
-
-// ---------- ladders.go ----------
-
-#define world_LadW 400 // at most one ladder per cell this size
-#define world_LadH 400
-
-// WorldLadder leans on a camera-facing bank: Foot and Top are its world rows, H its height on screen.
-typedef struct {
-    double X, Foot, Top;
-    int H;
-    bool ok;
-} WorldLadder;
-
-bool world_World_Ladder(World *w, int cx, int cy, WorldLadder *l);
-WorldThing world_Ladder_Thing(const WorldLadder *self);
 
 #endif

@@ -142,6 +142,49 @@ void game_Game_Warm(Game *g, int w, int h) {
 // same compares things by kind and place, since flags like Snowy are added when a chunk bakes.
 bool game_same(WorldThing a, WorldThing b) { return a.Kind == b.Kind && a.WX == b.WX && a.WY == b.WY; }
 
+#define hazeFrom 50.0  // ground this far below the camera's ground starts to fade
+#define hazeSpan 120.0 // and over this much more reaches the full haze
+#define hazeFull 128   // of 256: at most half way to the haze colour, so far land keeps its own colours
+static const uint8_t hazeRGB[3] = {0xC4, 0xB4, 0xCC};
+
+// hazeOf is how hazy something standing on ground of height h looks from ground at camZ.
+static int hazeOf(double camZ, double h) {
+    return iclamp((int)((camZ - h - hazeFrom) * hazeFull / hazeSpan), 0, hazeFull);
+}
+
+static inline void hazePx(uint8_t *px, int k) {
+    for (int c = 0; c < 3; c++) {
+        px[c] = (uint8_t)(px[c] + (((int)hazeRGB[c] - px[c]) * k >> 8));
+    }
+}
+
+typedef struct {
+    const Game *g;
+    Image *img;
+    const ArtDepth *d;
+    int oy;
+} hazeJob;
+
+// hazeBand fades land and water far below the walker, so a highland's rim looks out over the lowland; each pixel's
+// ground height comes back out of its world row and where that row landed on screen.
+static void hazeBand(void *ctx, int y0, int y1) {
+    const hazeJob *j = ctx;
+    int W = rect_dx(j->img->rect);
+    // in quarter px and whole numbers: this touches every pixel, and nearly all of them only need the one comparison
+    int cam4 = (int)(j->g->camZ * 4), from4 = (int)(hazeFrom * 4), span4 = (int)(hazeSpan * 4);
+    for (int y = y0; y < y1; y++) {
+        const int32_t *rows = j->d->Row + (size_t)y * (size_t)W;
+        uint8_t *px = j->img->pix + (size_t)y * (size_t)j->img->stride;
+        int line4 = cam4 - from4 + 4 * (j->oy + y);
+        for (int x = 0; x < W; x++) {
+            int below4 = line4 - rows[x] * 3; // 3 quarters: a world row is art_Squash of a screen row
+            if (below4 > 0) {
+                hazePx(px + x * 4, imin(hazeFull, below4 * hazeFull / span4));
+            }
+        }
+    }
+}
+
 // blitRows draws only rows y0..y1 of the frame, so bands of the frame can be drawn at once on separate cores.
 static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int cut, int y0, int y1) {
     const ArtSprite *s = e->s;
@@ -179,6 +222,9 @@ static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int c
                 continue;
             }
             memcpy(out + drow + x * 4, src + si, 4);
+            if (e->haze > 0) {
+                hazePx(out + drow + x * 4, e->haze);
+            }
         }
     }
 }
@@ -524,6 +570,11 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     free(tj.tops);
     game_Game_drawPrints(g, img, d, ox, oy);
     game_Game_drawPuddles(g, img, d, ox, oy);
+    bool hazy = g->camZ > hazeFrom; // nothing lies far enough below a lowland walker to fade
+    if (hazy) {
+        hazeJob hj = {g, img, d, oy};
+        game_inRows(H, hazeBand, &hj);
+    }
 
     double wind = game_Sky_Wind(g->Sky);
     double night;
@@ -645,15 +696,13 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                        .flip = game_Player_Flip(p),
                        .shadow = !p->Wading && !p->Rowing,
                        .walker = true};
-    if (p->Climbing) {
-        // on the rungs: drawn in front of the bank it climbs, rising up the ladder's height on screen
-        wk.y = ground(g, g->ladder.X, g->ladder.Foot, oy) - (int)(g->climbK * (double)(g->ladder.H - 6));
-        wk.row = (int)g->ladder.Foot + 1;
-        wk.shadow = false;
-    }
     wk.x += (int)round(p->SlideX);
     wk.y += (int)round(p->SlideY * art_Squash);
     vec_push(&g->ds, wk);
+    for (int i = 0; hazy && i < g->ds.len; i++) {
+        gameDrawable *e = &g->ds.data[i];
+        e->haze = hazeOf(g->camZ, (double)e->row * art_Squash - (double)(oy + e->y)); // by the ground it stands on
+    }
     stableSort(g->ds.data, g->ds.len);
     size_t nrows = (size_t)W * (size_t)H;
     if (g->view.w * g->view.h != W * H || g->view.rows == NULL) {

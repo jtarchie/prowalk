@@ -10,6 +10,8 @@ enum {
 typedef struct {
     double shy, speed, stroll;
     bool water;
+    bool wade;   // lives in the shallows, neither on land nor out deep
+    bool burrow; // stays by its hole and ducks into it instead of running
     bool friendly;
     bool ok;
 } species;
@@ -24,6 +26,16 @@ static species kinds(WorldKind k) {
         return (species){.shy = 80, .speed = 1.0, .stroll = 0.4, .ok = true};
     case world_Duck:
         return (species){.shy = 50, .speed = 0.5, .stroll = 0.15, .water = true, .ok = true};
+    case world_Goat:
+        return (species){.shy = 75, .speed = 1.0, .stroll = 0.3, .ok = true};
+    case world_Marmot:
+        return (species){.shy = 55, .burrow = true, .ok = true};
+    case world_Heron:
+        return (species){.shy = 60, .speed = 0.5, .stroll = 0.1, .wade = true, .ok = true};
+    case world_Squirrel:
+        return (species){.shy = 70, .speed = 1.5, .stroll = 0.5, .ok = true};
+    case world_Hare:
+        return (species){.shy = 35, .speed = 1.6, .stroll = 0.3, .ok = true};
     default:
         return (species){0};
     }
@@ -49,6 +61,9 @@ static bool okAt(World *w, double x, double y, species sp) {
     if (sp.water) {
         return d > 3;
     }
+    if (sp.wade) {
+        return d > 0.2 && d < 2.3;
+    }
     return d < 0.5;
 }
 
@@ -60,6 +75,10 @@ void game_Actor_Update(GameActor *a, World *w, double px, double py, int still) 
     double dx = a->X - px, dy = a->Y - py;
     double d = hypot(dx, dy);
     double hx = (double)a->T.WX, hy = (double)a->T.WY;
+    if (sp.burrow) {
+        a->hiding = d < shy; // sit still nearby and it comes back up
+        return;
+    }
     double speed = sp.stroll;
     if (d < shy && d > 0.1) {
         a->tx = dx / d * 40 + a->X;
@@ -110,12 +129,20 @@ void game_Actor_Update(GameActor *a, World *w, double px, double py, int still) 
 }
 
 const char *game_Actor_Frame(const GameActor *a) {
+    if (a->hiding) {
+        return "burrow";
+    }
     if (!a->moving) {
         return "idle";
     }
     switch (a->T.Kind) {
     case world_Rabbit:
+    case world_Hare:
         return ((int)(a->dist / 6) % 2) ? "idle" : "hop";
+    case world_Heron:
+        return ((int)(a->dist / 5) % 2) ? "idle" : "step";
+    case world_Squirrel:
+        return "run";
     case world_Duck:
         return "idle";
     }

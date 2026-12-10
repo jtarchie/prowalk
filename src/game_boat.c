@@ -133,7 +133,7 @@ bool game_Game_updateBoat(Game *g, GameInput in) {
         free(g->boat);
         g->boat = NULL;
     }
-    if (in.Sit && !p->Rowing && !p->Sitting && !p->Climbing && game_Game_board(g)) {
+    if (in.Sit && !p->Rowing && !p->Sitting && game_Game_board(g)) {
         g->Wandering = false;
         return true;
     }

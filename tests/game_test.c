@@ -54,6 +54,12 @@ static void test_bake_independent_of_order(void) {
     world_World_free(w2);
 }
 
+static void wakeAll(Game *g) {
+    int x = (int)g->Player.X, y = (int)g->Player.Y, r = 700;
+    game_Chunks_Warm(g->Chunks, game_floorDiv(x - r, game_CS), game_floorDiv(x + r, game_CS),
+                     game_floorDiv(y - r, game_CS), game_floorDiv(y + r, game_CS));
+}
+
 // test_single_threaded_chunks: the web build's path, where Collect bakes the prefetch queue itself, draws the same
 // frame.
 static void test_single_threaded_chunks(void) {
@@ -61,6 +67,10 @@ static void test_single_threaded_chunks(void) {
     game_Chunks_free(g->Chunks);
     g->Chunks = game_NewChunksThreaded(g->World, false);
     GameRenderer *r = game_NewRenderer(480, 270);
+    Game *h = game_New(7);
+    // animals wake only in baked chunks, so both games bake everything in reach before the first tick
+    wakeAll(g);
+    wakeAll(h);
     for (int i = 0; i < 120; i++) {
         game_Game_Update(g, dir(1, 0));
         game_Game_Draw(g, r);
@@ -69,7 +79,6 @@ static void test_single_threaded_chunks(void) {
     int before = g->Chunks->queue.len;
     game_Chunks_Collect(g->Chunks);
     CHECK(before == 0 || g->Chunks->queue.len < before, "Collect baked nothing");
-    Game *h = game_New(7);
     GameRenderer *r2 = game_NewRenderer(480, 270);
     for (int i = 0; i < 120; i++) {
         game_Game_Update(h, dir(1, 0));
@@ -198,6 +207,58 @@ static void test_animals_shy_but_warm_to_stillness(void) {
     CHECK(hypot(a->X - x, a->Y - y) <= 60, "deer stayed %.0f px away from a still walker", hypot(a->X - x, a->Y - y));
     free(a);
     world_World_free(w);
+}
+
+static void test_marmot_ducks_into_its_burrow(void) {
+    World *w = world_New(7);
+    GameActor *a = game_newActor((WorldThing){.Kind = world_Marmot, .Var = 3, .WX = 100, .WY = 100});
+    game_Actor_Update(a, w, 400, 100, 0);
+    CHECK(strcmp(game_Actor_Frame(a), "idle") == 0, "far off it should sit up, got %s", game_Actor_Frame(a));
+    game_Actor_Update(a, w, 130, 100, 0);
+    CHECK(strcmp(game_Actor_Frame(a), "burrow") == 0 && a->X == 100, "walked up to, it should be down its hole: %s",
+          game_Actor_Frame(a));
+    game_Actor_Update(a, w, 130, 100, 900);
+    CHECK(strcmp(game_Actor_Frame(a), "idle") == 0, "a walker sitting still should bring it back up");
+    free(a);
+    world_World_free(w);
+}
+
+// test_wander_follows_trails: the idle walker spends most of its time on a trail, and never comes back to a landmark
+// it passed in the last quarter hour.
+static void test_wander_follows_trails(void) {
+    const uint64_t seeds[3] = {3, 9, 20};
+    for (int si = 0; si < 3; si++) {
+        Game *g = game_New(seeds[si]);
+        int on = 0, n = 0, repeats = 0, nseen = 0, last[2] = {INT32_MAX, 0};
+        int seenAt[256][2];
+        for (int i = 0; i < 12 * 3600; i++) {
+            game_Game_Update(g, (GameInput){0});
+            if (i % 30 != 0) {
+                continue;
+            }
+            double x = g->Player.X, y = g->Player.Y;
+            n++;
+            on += world_World_PathDist(g->World, x, y) < 8;
+            int cx = game_floorDiv((int)x, world_LmW), cy = game_floorDiv((int)y, world_LmH);
+            WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+            if (l.Kind == world_LNone || hypot(l.X - x, l.Y - y) > 40 || (cx == last[0] && cy == last[1])) {
+                continue;
+            }
+            for (int k = 0; k < nseen; k++) {
+                repeats += seenAt[k][0] == cx && seenAt[k][1] == cy;
+            }
+            if (nseen < 256) {
+                seenAt[nseen][0] = cx;
+                seenAt[nseen++][1] = cy;
+            }
+            last[0] = cx;
+            last[1] = cy;
+        }
+        CHECK(on * 2 > n, "seed %" PRIu64 ": on a trail only %d%% of the time", seeds[si], on * 100 / n);
+        CHECK(repeats == 0, "seed %" PRIu64 ": came back to %d landmarks", seeds[si], repeats);
+        CHECK(nseen >= 20, "seed %" PRIu64 ": passed only %d landmarks in 12 min", seeds[si], nseen);
+        game_Game_free(g);
+    }
 }
 
 static void test_sector_holds(void) {
@@ -451,7 +512,7 @@ static void test_lost_dog_runs_in(void) {
     game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)(x - 600), .WY = (int)y, .Var = 5});
     game_Game_Update(g, dir(1, 0));
     CHECK(gap(g) >= 380, "lost dog reappeared %.0f px away, inside the wide view", gap(g));
-    for (int i = 0; i < 10 * 60; i++) {
+    for (int i = 0; i < 12 * 60; i++) { // 12 s: the run in is uphill
         double px = g->dog->X, py = g->dog->Y;
         game_Game_Update(g, dir(1, 0));
         double j = hypot(g->dog->X - px, g->dog->Y - py);
@@ -460,7 +521,7 @@ static void test_lost_dog_runs_in(void) {
             break;
         }
     }
-    CHECK(gap(g) <= 40, "dog still %.0f px behind after 10 s", gap(g));
+    CHECK(gap(g) <= 40, "dog still %.0f px behind after 12 s", gap(g));
     game_Game_free(g);
 }
 
@@ -626,70 +687,6 @@ static void test_held_directions_keep_going(void) {
     }
 }
 
-static Game *ladderGame(WorldLadder *l) {
-    Game *g = game_New(7);
-    g->Wandering = false;
-    for (int r = 0; r < 20; r++) {
-        for (int cy = -r; cy <= r; cy++) {
-            for (int cx = -r; cx <= r; cx++) {
-                if (world_World_Ladder(g->World, cx, cy, l)) {
-                    return g;
-                }
-            }
-        }
-    }
-    fputs("no ladder near the origin\n", stderr);
-    exit(1);
-}
-
-static void test_ladder_climb(void) {
-    WorldLadder l;
-    Game *g = ladderGame(&l);
-    g->Player.X = l.X;
-    g->Player.Y = l.Foot + 3;
-    g->camX = g->Player.X;
-    g->camY = g->Player.Y;
-    int ticks = 0;
-    for (; ticks < 10 * 60 && g->Player.Y > l.Top - 3; ticks++) {
-        game_Game_Update(g, dir(0, -1));
-        if (ticks == 40) {
-            CHECK(g->Player.Climbing && strncmp(game_Player_Frame(&g->Player), "climb", 5) == 0,
-                  "not climbing at the foot: climbing %d frame %s", g->Player.Climbing, game_Player_Frame(&g->Player));
-        }
-    }
-    CHECK(!g->Player.Climbing && g->Player.Y <= l.Top - 3, "never reached the top: y %.0f top %.0f", g->Player.Y,
-          l.Top);
-    double limit = (double)l.H / (game_baseSpeed * 0.5);
-    CHECK((double)ticks <= limit, "climb took %d ticks, want under %.0f", ticks, limit);
-    run(g, 30, (GameInput){0});
-    for (int i = 0; i < 10 * 60 && g->Player.Y < l.Foot + 3; i++) {
-        game_Game_Update(g, dir(0, 1));
-    }
-    CHECK(!g->Player.Climbing && g->Player.Y >= l.Foot + 3 && fabs(g->Player.X - l.X) <= 1,
-          "never got back down: %.0f,%.0f", g->Player.X, g->Player.Y);
-    game_Game_free(g);
-}
-
-static void test_wander_takes_ladder(void) {
-    WorldLadder l;
-    Game *g = ladderGame(&l);
-    g->Player.X = l.X + 20;
-    g->Player.Y = l.Foot + 50;
-    g->camX = g->Player.X;
-    g->camY = g->Player.Y;
-    g->Wandering = true;
-    g->Wander.Journey = -M_PI / 2;
-    g->Wander.Desire = -M_PI / 2;
-    g->Wander.Heading = -M_PI / 2;
-    bool climbed = false;
-    for (int i = 0; i < 20 * 60; i++) {
-        game_Game_Update(g, (GameInput){0});
-        climbed = climbed || g->Player.Climbing;
-    }
-    CHECK(climbed, "wander never took the ladder");
-    game_Game_free(g);
-}
-
 static int lum(const Image *img, int x, int y) {
     Color c = image_at(img, x, y);
     return (int)c.r + (int)c.g;
@@ -850,7 +847,7 @@ static void test_hold_to_steer(void) {
     double x0 = g->Player.X;
     press(g, r, 400, 135, 3 * 60, (GameInput){0});
     CHECK(g->ptr.steering && g->Player.X - x0 >= 60, "steering %d, walked %.0f px", g->ptr.steering, g->Player.X - x0);
-    idle(g, r, 400, 135, 30);
+    idle(g, r, 400, 135, 3 * 60); // a held press that never moved still walks to where it pressed, then stops
     CHECK(!g->Player.Moving && !g->ptr.hasGoal, "letting go should stop the walker");
     freeBoth(g, r);
 }
@@ -928,32 +925,6 @@ static void test_click_bench(void) {
     idle(g, r, bx, by, 6 * 60);
     CHECK(g->Player.Sitting && g->Player.Lift == 4, "should be sitting on the bench: sitting %d lift %d",
           g->Player.Sitting, g->Player.Lift);
-    freeBoth(g, r);
-}
-
-static void test_click_over_bank(void) {
-    WorldLadder l;
-    Game *g = ladderGame(&l);
-    g->Player.X = l.X + 10;
-    g->Player.Y = l.Foot + 40;
-    g->camX = l.X;
-    g->camY = l.Foot;
-    g->camZ = world_World_Surface(g->World, l.X, l.Foot);
-    GameRenderer *r = game_NewRenderer(480, 270);
-    game_Game_Draw(g, r);
-    double tx = l.X + 5, ty = l.Top - 20;
-    int sx = (int)tx - g->view.ox;
-    int sy = (int)floor(ty * 0.75 - world_World_Surface(g->World, tx, ty)) - g->view.oy;
-    double wx, wy;
-    CHECK(game_Game_pick(g, sx, sy, &wx, &wy) && wy <= l.Top, "pixel %d,%d picks row %.0f, not above %.0f", sx, sy, wy,
-          l.Top);
-    press(g, r, sx, sy, 1, (GameInput){0});
-    bool climbed = false;
-    for (int i = 0; i < 12 * 60; i++) {
-        game_Game_Update(g, (GameInput){0});
-        climbed = climbed || g->Player.Climbing;
-    }
-    CHECK(climbed && g->Player.Y <= l.Top, "climbed %d, walker at %.0f,%.0f", climbed, g->Player.X, g->Player.Y);
     freeBoth(g, r);
 }
 
@@ -1403,6 +1374,8 @@ int main(void) {
     RUN(test_far_goal_hurries);
     RUN(test_long_walk_memory_bounded);
     RUN(test_wander_never_stuck);
+    RUN(test_wander_follows_trails);
+    RUN(test_marmot_ducks_into_its_burrow);
     RUN(test_walker_faces_travel_direction);
     RUN(test_animals_shy_but_warm_to_stillness);
     RUN(test_sector_holds);
@@ -1420,8 +1393,6 @@ int main(void) {
     RUN(test_wander_journeys);
     RUN(test_detour_around_water);
     RUN(test_held_directions_keep_going);
-    RUN(test_ladder_climb);
-    RUN(test_wander_takes_ladder);
     RUN(test_lit_landmarks);
     RUN(test_hollow_log);
     RUN(test_click_to_walk);
@@ -1429,7 +1400,6 @@ int main(void) {
     RUN(test_keys_cancel_click);
     RUN(test_click_walker_sits);
     RUN(test_click_bench);
-    RUN(test_click_over_bank);
     RUN(test_slow_click);
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);

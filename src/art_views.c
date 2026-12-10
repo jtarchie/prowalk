@@ -1,4 +1,4 @@
-// Port of go/art/views.go: eight-way walker and dog frames, climbing, swimming, and the props that light the night.
+// Port of go/art/views.go: eight-way walker and dog frames, swimming, and the props that light the night.
 #include "art_internal.h"
 
 #include <math.h>
@@ -12,10 +12,6 @@ static const char *const back3[] = {
     ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", ".....RRRK.....", ".....RRRK.....",
     ".....KKKK.....", "....SSSSSS....", "...PPPPPCCC...", "..PPPPPPCCCC..", "..PPPPPPCCCC..", "..PPPPPPCCCK..",
     "...PPPPCCCC...", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
-static const char *const climb[] = {
-    ".....HHHH.....", "....HHHHHH....", "...HHHHHHHH...", "HHHHHHHHHHHHHH", "..K..RRRR..K..", "..C..RRRR..C..",
-    "..C..KKKK..C..", "..CCSSSSSSCC..", "...CPPPPPPC...", "....PPPPPP....", "....PPPPPP....", "....PPPPPP....",
-    "....CPPPPC....", "....CCCCCC....", ".....LL.LL....", ".....LL.LL....", ".....bb.bb...."};
 static const char *const side[] = {"..............EE......", ".............EDDDD....", ".............DDDeDD...",
                                    "....T........DDDDDDn..", "...TT........DDDCC....", "...T..DDDDDDDDDCC.....",
                                    "....DDDDDDDDDDDCC.....", "....DDDDDDDDDDDD......", ".....DDDDDDDDDD.......",
@@ -62,16 +58,9 @@ static ArtRows shake(const char *ears, const char *tufts) {
 }
 
 void art_viewsInit(void) {
-    ArtRows climbA = ART_ROWS(climb);
-    climbA.r[4] = "..K..RRRR.....";
-    climbA.r[5] = "..C..RRRR.....";
-    climbA.r[6] = "..C..KKKK..K..";
-    climbA = art_with(climbA, ART_LIST(".....LL.LL....", ".....bb.LL....", "........bb...."));
     ArtRows f3 = ART_ROWS(front3), b3 = ART_ROWS(back3);
     art_setFrame("walker", "front3", f3);
     art_setFrame("walker", "back3", b3);
-    art_setFrame("walker", "climb", ART_ROWS(climb));
-    art_setFrame("walker", "climbA", climbA);
     art_setFrame("walker", "front3A", art_with(f3, ART_LIST("....LL..LL....", "....LL...LL...", "...bb....bb...")));
     art_setFrame("walker", "front3B", art_with(f3, ART_LIST("......LLL.....", "......LL......", "......bb......")));
     art_setFrame("walker", "back3A", art_with(b3, ART_LIST("....LL..LL....", "....LL...LL...", "...bb....bb...")));
@@ -127,26 +116,6 @@ void art_viewsInit(void) {
     art_setFrame("dog", "swimB",
                  art_rows(ART_LIST("..............EE....", ".............EDDDD..", ".............DDDeDD.",
                                    "...TT........DDDDDDn", "....TDDDDDDDDDDDCC..")));
-}
-
-ArtSprite *art_Ladder(int h) {
-    ArtSprite *s = art_newSprite(9, h, 4, h - 1);
-    for (int y = 0; y < h; y++) {
-        art_Sprite_set(s, 1, y, art_Bark.data[3]);
-        art_Sprite_set(s, 2, y, art_Bark.data[1]);
-        art_Sprite_set(s, 6, y, art_Bark.data[3]);
-        art_Sprite_set(s, 7, y, art_Bark.data[1]);
-        if (y % 4 == 1) {
-            for (int x = 3; x <= 5; x++) {
-                art_Sprite_set(s, x, y, art_Bark.data[4]);
-                art_Sprite_set(s, x, y + 1, art_Bark.data[1]);
-            }
-        }
-    }
-    s->ShadowRX = 4;
-    s->ShadowRY = 1;
-    s->ShadowOX = 1;
-    return s;
 }
 
 ArtSprite *art_LanternPost(bool lit) {

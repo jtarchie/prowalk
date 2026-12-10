@@ -322,17 +322,6 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             }
         }
     }
-    for (int ly = game_floorDiv(y0, world_LadH) - 1; ly <= game_floorDiv(y0 + CS, world_LadH) + 1; ly++) {
-        for (int lx = game_floorDiv(x0, world_LadW) - 1; lx <= game_floorDiv(x0 + CS, world_LadW) + 1; lx++) {
-            WorldLadder ld;
-            if (world_World_Ladder(w, lx, ly, &ld)) {
-                WorldThing t = world_Ladder_Thing(&ld);
-                if (INSIDE(t)) {
-                    vec_push(&ch->things, t);
-                }
-            }
-        }
-    }
     for (int cy2 = game_floorDiv(y0, world_CellH) - 1; cy2 <= game_floorDiv(y0 + CS, world_CellH) + 1; cy2++) {
         for (int cx2 = game_floorDiv(x0, world_CellW) - 1; cx2 <= game_floorDiv(x0 + CS, world_CellW) + 1; cx2++) {
             WorldThing t = world_World_Cell(w, cx2, cy2);

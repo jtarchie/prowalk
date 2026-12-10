@@ -62,47 +62,10 @@ static bool under(Game *g, int x, int y, gameHit *out) {
     return false;
 }
 
-// canSitHere is whether clicking the walker does anything: not in the water, a boat or on a ladder.
+// canSitHere is whether clicking the walker does anything: not in the water or a boat.
 static bool canSitHere(const Game *g) {
     const GamePlayer *p = &g->Player;
-    return !p->Wading && !p->Rowing && !p->Climbing;
-}
-
-static double segDist(double ax, double ay, double bx, double by, double px, double py) {
-    double dx = bx - ax, dy = by - ay;
-    double l2 = dy * dy + dx * dx;
-    double k = 0.0;
-    if (l2 > 0) {
-        k = fmax(0, fmin(1, ((py - ay) * dy + (px - ax) * dx) / l2));
-    }
-    return hypot((dx * k + ax) - px, (dy * k + ay) - py);
-}
-
-// ladderVia routes a click over a bank through a ladder whose foot (or top) lies near the way there.
-static int ladderVia(Game *g, double x, double y, gameXY via[2]) {
-    const GamePlayer *p = &g->Player;
-    for (int cy = game_floorDiv((int)fmin(p->Y, y) - 60, world_LadH);
-         cy <= game_floorDiv((int)fmax(p->Y, y) + 60, world_LadH); cy++) {
-        for (int cx = game_floorDiv((int)fmin(p->X, x) - 60, world_LadW);
-             cx <= game_floorDiv((int)fmax(p->X, x) + 60, world_LadW); cx++) {
-            WorldLadder ld;
-            if (!world_World_Ladder(g->World, cx, cy, &ld) ||
-                segDist(p->X, p->Y, x, y, ld.X, (ld.Foot + ld.Top) / 2) > 60) {
-                continue;
-            }
-            if (p->Y > ld.Foot && y < ld.Top) {
-                via[0] = (gameXY){ld.X, ld.Foot + 2};
-                via[1] = (gameXY){ld.X, ld.Top - game_ladderReach - 2};
-                return 2;
-            }
-            if (p->Y < ld.Top && y > ld.Foot) {
-                via[0] = (gameXY){ld.X, ld.Top - 2};
-                via[1] = (gameXY){ld.X, ld.Foot + game_ladderReach + 2};
-                return 2;
-            }
-        }
-    }
-    return 0;
+    return !p->Wading && !p->Rowing;
 }
 
 // click acts on a fresh press: the walker sits or stands, or a target is set on a thing or the ground.
@@ -133,50 +96,29 @@ static void click(Game *g) {
         gl.y = (double)t.WY + 2;
         gl.ring = false;
     }
-    gl.nvia = ladderVia(g, gl.x, gl.y, gl.via);
     pt->goal = gl;
     pt->hasGoal = true;
 }
 
-static void dropVia(gameGoal *gl) {
-    gl->via[0] = gl->via[1];
-    gl->nvia--;
-}
-
-// towardGoal feeds the goal in as a held direction, so detours, rowing, ladders and standing up all just work.
+// towardGoal feeds the goal in as a held direction, so detours, rowing and standing up all just work.
 static void towardGoal(Game *g, GameInput *in) {
     const GamePlayer *p = &g->Player;
     gameGoal *gl = &g->ptr.goal;
     gl->age++;
     double tx = gl->x, ty = gl->y;
-    if (gl->nvia > 0) {
-        tx = gl->via[0].x;
-        ty = gl->via[0].y;
-        if (hypot(tx - p->X, ty - p->Y) < game_arrive) {
-            dropVia(gl); // at a ladder's end: on to the next point, which leads straight along the rungs
-            gl->best = HUGE_VAL;
-            gl->stall = 0;
-        }
-    }
-    if (p->Climbing) {
-        in->DY = copysign(1, ty - p->Y); // on the rungs: keep going the way the ladder leads
-        return;
-    }
     double d = hypot(tx - p->X, ty - p->Y);
-    if (gl->nvia == 0) {
-        double reach = game_arrive;
-        if (gl->hasThing) {
-            reach = actReach;
+    double reach = game_arrive;
+    if (gl->hasThing) {
+        reach = actReach;
+    }
+    if (d < reach) {
+        if (gl->hasThing && !g->ptr.steering) {
+            in->Sit = true; // arrived: do what E would do here
         }
-        if (d < reach) {
-            if (gl->hasThing && !g->ptr.steering) {
-                in->Sit = true; // arrived: do what E would do here
-            }
-            if (!g->ptr.steering) {
-                g->ptr.hasGoal = false;
-            }
-            return;
+        if (!g->ptr.steering) {
+            g->ptr.hasGoal = false;
         }
+        return;
     }
     if (d < gl->best - 0.5) {
         gl->best = d;
