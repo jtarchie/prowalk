@@ -1,0 +1,1453 @@
+#include "../src/game_internal.h"
+#include "test.h"
+
+#include <string.h>
+#include <unistd.h>
+
+// ---------- helpers: bake the chunks a view needs first, so a draw never waits on the bakers ----------
+
+static void pin(Game *g, int w, int h) {
+    int ox = (int)round(g->camX) - w / 2;
+    int oy = (int)round(g->camY * art_Squash - g->camZ) - h / 2;
+    int near_ = (int)((double)(oy + h + game_maxRise) / art_Squash) + 2;
+    int cx0 = game_floorDiv(ox, game_CS), cx1 = game_floorDiv(ox + w - 1, game_CS);
+    int cy0 = game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
+        cy1 = game_floorDiv(near_, game_CS);
+    int mx = 2 + (w / 2 + game_CS - 1) / game_CS, my = 2 + (h * 2 / 3 + game_CS - 1) / game_CS;
+    game_Chunks_Warm(g->Chunks, cx0 - mx, cx1 + mx, cy0 - my, cy1 + my);
+}
+
+static void pinDraw(Game *g, GameRenderer *r) {
+    pin(g, rect_dx(r->Img->rect), rect_dy(r->Img->rect));
+    game_Game_Draw(g, r);
+}
+
+// ---------- the tests ----------
+
+static void run(Game *g, int n, GameInput in) {
+    for (int i = 0; i < n; i++) {
+        game_Game_Update(g, in);
+    }
+}
+
+static GameInput dir(double dx, double dy) { return (GameInput){.DX = dx, .DY = dy}; }
+
+static void test_pace(void) {
+    const double c[5][3] = {{0, 1, 1}, {-0.3, 1.1, 1.15}, {-5, 1.25, 1.25}, {0.45, 0.6, 0.7}, {5, 0.35, 0.35}};
+    for (int i = 0; i < 5; i++) {
+        double p = game_Pace(c[i][0]);
+        CHECK(p >= c[i][1] - 1e-9 && p <= c[i][2] + 1e-9, "Pace(%g) = %g", c[i][0], p);
+    }
+}
+
+static void test_bake_independent_of_order(void) {
+    World *w1 = world_New(7), *w2 = world_New(7);
+    game_chunk_free(game_bake(w1, 5, 5));
+    game_chunk_free(game_bake(w1, -3, 9));
+    gameChunk *a = game_bake(w1, 2, -4), *b = game_bake(w2, 2, -4);
+    CHECK(memcmp(a->surf, b->surf, sizeof a->surf) == 0 && memcmp(a->col, b->col, sizeof a->col) == 0 &&
+              a->things.len == b->things.len,
+          "chunk differs depending on what was baked before it");
+    game_chunk_free(a);
+    game_chunk_free(b);
+    world_World_free(w1);
+    world_World_free(w2);
+}
+
+// test_single_threaded_chunks: the web build's path, where Collect bakes the prefetch queue itself, draws the same
+// frame.
+static void test_single_threaded_chunks(void) {
+    Game *g = game_New(7);
+    game_Chunks_free(g->Chunks);
+    g->Chunks = game_NewChunksThreaded(g->World, false);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    for (int i = 0; i < 120; i++) {
+        game_Game_Update(g, dir(1, 0));
+        game_Game_Draw(g, r);
+    }
+    CHECK(g->Chunks->queue.len > 0 || g->Chunks->pending.len == 0, "queue and pending disagree");
+    int before = g->Chunks->queue.len;
+    game_Chunks_Collect(g->Chunks);
+    CHECK(before == 0 || g->Chunks->queue.len < before, "Collect baked nothing");
+    Game *h = game_New(7);
+    GameRenderer *r2 = game_NewRenderer(480, 270);
+    for (int i = 0; i < 120; i++) {
+        game_Game_Update(h, dir(1, 0));
+    }
+    pinDraw(h, r2);
+    pinDraw(g, r);
+    CHECK(memcmp(r->Img->pix, r2->Img->pix, (size_t)(r->Img->stride * 270)) == 0, "single-threaded frame differs");
+    game_Renderer_free(r);
+    game_Renderer_free(r2);
+    game_Game_free(g);
+    game_Game_free(h);
+}
+
+// test_mouse_follow: a mouse that moved is a destination with no click, the walker stops there, and a finger isn't.
+static void test_mouse_follow(void) {
+    for (int follow = 0; follow < 2; follow++) {
+        Game *g = game_New(7);
+        GameRenderer *r = game_NewRenderer(480, 270);
+        g->Wandering = false;
+        pinDraw(g, r);
+        double x0 = g->Player.X, x1 = 0;
+        GameInput in = {.Pointer = true, .PX = 330, .PY = 140, .Follow = follow == 1};
+        for (int i = 0; i < 600; i++) {
+            game_Game_Update(g, in);
+            game_Game_Draw(g, r);
+            if (i == 540) {
+                x1 = g->Player.X;
+            }
+        }
+        if (follow) {
+            CHECK(g->Player.X - x0 > 40, "followed only %.1f px", g->Player.X - x0);
+            CHECK(fabs(g->Player.X - x1) < 0.5, "still walking after arriving: %.1f px", g->Player.X - x1);
+        } else {
+            CHECK(fabs(g->Player.X - x0) < 0.5, "a hovering finger moved the walker %.1f px", g->Player.X - x0);
+        }
+        game_Renderer_free(r);
+        game_Game_free(g);
+    }
+}
+
+// test_far_goal_hurries: a goal far across the frame is approached faster than a plain walk the same way.
+static void test_far_goal_hurries(void) {
+    double went[2];
+    for (int mouse = 0; mouse < 2; mouse++) {
+        Game *g = game_New(7);
+        GameRenderer *r = game_NewRenderer(480, 270);
+        g->Wandering = false;
+        pinDraw(g, r);
+        double x0 = g->Player.X;
+        for (int i = 0; i < 90; i++) {
+            GameInput in = {.DX = 1};
+            if (mouse) {
+                in = (GameInput){.Pointer = true, .PX = 470 - (i & 1), .PY = 135, .Follow = true, .HurryFar = true};
+            }
+            game_Game_Update(g, in);
+            game_Game_Draw(g, r);
+        }
+        went[mouse] = g->Player.X - x0;
+        game_Renderer_free(r);
+        game_Game_free(g);
+    }
+    CHECK(went[1] > went[0] * 1.3, "far goal went %.1f px, walking went %.1f", went[1], went[0]);
+}
+
+static void test_long_walk_memory_bounded(void) {
+    Game *g = game_New(7);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->Wandering = false;
+    for (int i = 0; i < 6000; i++) {
+        g->Player.X += 3;
+        game_Game_Update(g, (GameInput){0});
+        if (i % 20 == 0) {
+            game_Game_Draw(g, r);
+        }
+    }
+    CHECK(game_Chunks_Len(g->Chunks) <= 700, "chunk cache grew to %d", game_Chunks_Len(g->Chunks));
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+static void test_wander_never_stuck(void) {
+    Game *g = game_New(7);
+    double x0 = g->Player.X, y0 = g->Player.Y;
+    run(g, 60 * 120, (GameInput){0});
+    double d = hypot(g->Player.X - x0, g->Player.Y - y0);
+    CHECK(d >= 1000, "wander covered only %.0f px in two minutes", d);
+    game_Game_free(g);
+}
+
+static void test_walker_faces_travel_direction(void) {
+    World *w = world_New(7);
+    const struct {
+        double dx, dy;
+        GameView view;
+        bool flip;
+    } cs[10] = {{0, 1, game_Front, false},     {0, -1, game_Back, false},     {1, 0, game_Side, false},
+                {-1, 0, game_Side, true},      {-1, 0.2, game_Side, true},    {0.2, -1, game_Back, false},
+                {1, 1, game_FrontSide, false}, {-1, 1, game_FrontSide, true}, {1, -1, game_BackSide, false},
+                {-1, -1, game_BackSide, true}};
+    for (int i = 0; i < 10; i++) {
+        GamePlayer p = {0};
+        world_World_Spawn(w, &p.X, &p.Y);
+        p.Facing = 1;
+        for (int k = 0; k < 30; k++) {
+            game_Player_Step(&p, w, cs[i].dx, cs[i].dy, false);
+        }
+        CHECK(p.View == cs[i].view && game_Player_Flip(&p) == cs[i].flip, "dir (%g,%g): view %d flip %d", cs[i].dx,
+              cs[i].dy, p.View, game_Player_Flip(&p));
+        CHECK(art_Creature("walker", game_Player_Frame(&p)) != NULL, "missing frame %s", game_Player_Frame(&p));
+    }
+    world_World_free(w);
+}
+
+static void test_animals_shy_but_warm_to_stillness(void) {
+    World *w = world_New(7);
+    double x, y;
+    world_World_Spawn(w, &x, &y);
+    GameActor *a = game_newActor((WorldThing){.Kind = world_Deer, .Var = 3, .WX = (int)x + 60, .WY = (int)y});
+    for (int i = 0; i < 120; i++) {
+        game_Actor_Update(a, w, x, y, 0);
+    }
+    CHECK(hypot(a->X - x, a->Y - y) >= 80, "deer stayed %.0f px from a moving walker", hypot(a->X - x, a->Y - y));
+    for (int i = 0; i < 1200; i++) {
+        game_Actor_Update(a, w, x, y, 900);
+    }
+    CHECK(hypot(a->X - x, a->Y - y) <= 60, "deer stayed %.0f px away from a still walker", hypot(a->X - x, a->Y - y));
+    free(a);
+    world_World_free(w);
+}
+
+static void test_sector_holds(void) {
+    int s = game_Sector(1, 0, -1);
+    for (int i = 0; i < 200; i++) {
+        double a = M_PI / 8 + 0.12 * sin((double)i / 3);
+        s = game_Sector(sin(a + M_PI / 2), cos(a + M_PI / 2), s);
+        if (s != 2) {
+            CHECK(false, "wobble %d flipped to sector %d", i, s);
+            return;
+        }
+    }
+    s = game_Sector(1, 1, s);
+    CHECK(s == 1, "a clear diagonal should turn to sector 1, got %d", s);
+}
+
+static void test_wander_no_long_stalls(void) {
+    const uint64_t seeds[4] = {7, 42, 99, 1234};
+    for (int si = 0; si < 4; si++) {
+        Game *g = game_New(seeds[si]);
+        VEC(gameXY) hist = {0};
+        int runN = 0, worst = 0;
+        for (int i = 0; i < 20 * 60 * 60; i++) {
+            game_Game_Update(g, (GameInput){0});
+            if (i % 60 != 0) {
+                continue;
+            }
+            vec_push(&hist, ((gameXY){g->Player.X, g->Player.Y}));
+            int n = hist.len;
+            if (n > 20 && !g->Player.Sitting &&
+                hypot(g->Player.X - hist.data[n - 21].x, g->Player.Y - hist.data[n - 21].y) < 40) {
+                runN++;
+                worst = imax(worst, runN);
+                continue;
+            }
+            runN = 0;
+        }
+        CHECK(worst + 20 <= 40, "seed %" PRIu64 ": stalled for %d s", seeds[si], worst + 20);
+        vec_free(&hist);
+        game_Game_free(g);
+    }
+}
+
+static Game *dockGame(WorldThing *dk, WorldThing *bt) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    for (int r = 0; r < 12; r++) {
+        for (int cy = -r; cy <= r; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                if (world_World_Dock(g->World, cx, cy, dk, bt)) {
+                    g->Player.X = (double)dk->WX;
+                    g->Player.Y = (double)dk->WY;
+                    if (dk->Var % 4 == 1) {
+                        g->Player.Y -= 24;
+                    }
+                    g->camX = g->Player.X;
+                    g->camY = g->Player.Y;
+                    game_Chunks_get(g->Chunks, game_floorDiv(bt->WX, game_CS), game_floorDiv(bt->WY, game_CS));
+                    return g;
+                }
+            }
+        }
+    }
+    fputs("no dock near origin\n", stderr);
+    exit(1);
+}
+
+static void test_row_across(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    CHECK(strcmp(game_Game_Prompt(g), "E  take the rowboat") == 0, "prompt %s at dock", game_Game_Prompt(g));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Rowing, "E at the dock should board the boat");
+    double ux = (double)(bt.WX - dk.WX), uy = (double)(bt.WY - dk.WY);
+    if (dk.Var % 4 == 1) {
+        uy = 1;
+    }
+    double l = hypot(ux, uy);
+    ux /= l;
+    uy /= l;
+    double deepest = 0;
+    int oars = 0;
+    for (int i = 0; i < 3 * 3600; i++) {
+        game_Game_Update(g, dir(ux, uy));
+        oars += g->Steps.len;
+        deepest = fmax(deepest, world_World_Depth(g->World, g->Player.X, g->Player.Y));
+        if (!g->Player.Rowing) {
+            break;
+        }
+    }
+    CHECK(deepest >= world_WadeDepth && oars > 0, "never got out over deep water (%.1f) or no oar strokes (%d)",
+          deepest, oars);
+    CHECK(!g->Player.Rowing, "never reached a shore in 3 minutes");
+    CHECK(world_World_Depth(g->World, g->Player.X, g->Player.Y) < world_WadeDepth, "stepped off into deep water");
+    run(g, 60 * 60, dir(ux, uy));
+    g->Player.X += 2000;
+    game_Game_Update(g, (GameInput){0});
+    CHECK(g->boat == NULL, "boat should return home once out of sight");
+    game_Game_free(g);
+}
+
+static void test_wander_takes_boats(void) {
+    Game *g = game_New(7);
+    int trips = 0, cur = 0, longest = 0;
+    for (int i = 0; i < 30 * 3600; i++) {
+        bool was = g->Player.Rowing;
+        game_Game_Update(g, (GameInput){0});
+        if (g->Player.Rowing) {
+            cur++;
+            longest = imax(longest, cur);
+            if (!was) {
+                trips++;
+            }
+        } else {
+            cur = 0;
+        }
+    }
+    CHECK(trips > 0 && longest <= 3 * 3600, "%d trips, longest row %.0fs", trips, (double)longest / 60);
+    game_Game_free(g);
+}
+
+static Game *dogGame(void) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    for (int r = 0; r < 30; r++) {
+        for (int cy = -r; cy <= r; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+                WorldThings ts = world_Landmark_Things(&l);
+                for (int i = 0; i < ts.len; i++) {
+                    if (ts.data[i].Kind == world_Dog) {
+                        WorldThing th = ts.data[i];
+                        vec_free(&ts);
+                        g->Player.X = (double)th.WX + 10;
+                        g->Player.Y = (double)th.WY + 4;
+                        g->camX = g->Player.X;
+                        g->camY = g->Player.Y;
+                        game_Chunks_get(g->Chunks, game_floorDiv(th.WX, game_CS), game_floorDiv(th.WY, game_CS));
+                        return g;
+                    }
+                }
+                vec_free(&ts);
+            }
+        }
+    }
+    fputs("no dog near origin\n", stderr);
+    exit(1);
+}
+
+static double gap(const Game *g) { return hypot(g->dog->X - g->Player.X, g->dog->Y - g->Player.Y); }
+
+static void test_dog_visit(void) {
+    Game *g = dogGame();
+    CHECK(strcmp(game_Game_Prompt(g), "E  invite the dog along") == 0, "prompt %s", game_Game_Prompt(g));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    if (g->dog == NULL || g->Player.Sitting) {
+        CHECK(false, "E beside the dog should invite it, not sit");
+        game_Game_free(g);
+        return;
+    }
+    run(g, 30 * 60, dir(-1, 0.3));
+    CHECK(gap(g) <= 60, "dog fell %.0f px behind on a walk", gap(g));
+    bool sniffed = false;
+    for (int i = 0; i < 15 * 60; i++) {
+        game_Game_Update(g, (GameInput){0});
+        sniffed = sniffed || g->dog->sniffing;
+    }
+    CHECK(sniffed && gap(g) <= 70, "standing still: sniffed %d, gap %.0f", sniffed, gap(g));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 5 * 60, (GameInput){0});
+    bool left;
+    const char *f = game_Dog_Frame(g->dog, g->Tick, &g->Player, &left);
+    CHECK(strcmp(f, "lie") == 0 && gap(g) <= 20, "sitting: dog %s at %.0f px", f, gap(g));
+    game_Game_Update(g, dir(1, 0));
+    int n = game_dogStay - g->dog->t - 10;
+    for (int i = 0; i < n; i++) {
+        game_Game_Update(g, dir(1, 0.3));
+        if (g->dog == NULL) {
+            CHECK(false, "dog left too early");
+            break;
+        }
+    }
+    run(g, 60 * 60, dir(1, 0.3));
+    CHECK(g->dog == NULL, "dog never went home");
+    game_Game_free(g);
+}
+
+// dryRun finds a start where a straight 20 s walk along (dx,dy) stays on dry, gentle ground.
+static bool dryRun(Game *g, double dx, double dy, double *ox, double *oy) {
+    for (int yi = -6000; yi < 6000; yi += 97) {
+        double y = (double)yi;
+        for (int xi = -6000; xi < 6000; xi += 89) {
+            double x = (double)xi;
+            bool ok = true;
+            for (int di = -40; di < 20 * 60 * game_baseSpeed * 1.2 && ok; di += 6) {
+                double d = (double)di;
+                double px = x + dx * d, py = y + dy * d;
+                ok = world_World_Depth(g->World, px, py) < -0.5 &&
+                     fabs(world_World_Surface(g->World, px + dx * 6, py + dy * 6) -
+                          world_World_Surface(g->World, px, py)) < 3.5;
+            }
+            if (ok) {
+                ox[0] = x;
+                oy[0] = y;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void test_dog_no_flicker(void) {
+    for (int s = 0; s < 8; s++) {
+        double a = (double)s * M_PI / 4, dx = sin(a), dy = cos(a);
+        Game *g = game_New(7);
+        g->Wandering = false;
+        double x, y;
+        if (!dryRun(g, dx, dy, &x, &y)) {
+            CHECK(false, "heading %d: no dry run found", s);
+            game_Game_free(g);
+            continue;
+        }
+        g->Player.X = x;
+        g->Player.Y = y;
+        game_Game_adopt(g,
+                        (WorldThing){.Kind = world_Dog, .WX = (int)(x - dx * 20), .WY = (int)(y - dy * 20), .Var = 5});
+        run(g, 60, dir(dx, dy));
+        int turns = 0, sec = g->dog->sector;
+        bool left = g->dog->left;
+        for (int i = 0; i < 20 * 60; i++) {
+            game_Game_Update(g, dir(dx, dy));
+            if (g->dog->sector != sec || g->dog->left != left) {
+                turns++;
+                sec = g->dog->sector;
+                left = g->dog->left;
+            }
+        }
+        CHECK(turns == 0 && g->dog->sector == s, "heading %d: dog turned %d times, ended facing sector %d", s, turns,
+              g->dog->sector);
+        game_Game_free(g);
+    }
+}
+
+static void test_lost_dog_runs_in(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    double x, y;
+    dryRun(g, 1, 0, &x, &y);
+    g->Player.X = x;
+    g->Player.Y = y;
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)(x - 600), .WY = (int)y, .Var = 5});
+    game_Game_Update(g, dir(1, 0));
+    CHECK(gap(g) >= 380, "lost dog reappeared %.0f px away, inside the wide view", gap(g));
+    for (int i = 0; i < 10 * 60; i++) {
+        double px = g->dog->X, py = g->dog->Y;
+        game_Game_Update(g, dir(1, 0));
+        double j = hypot(g->dog->X - px, g->dog->Y - py);
+        if (j > 2.6 * 1.25 + 0.1) {
+            CHECK(false, "dog jumped %.0f px", j);
+            break;
+        }
+    }
+    CHECK(gap(g) <= 40, "dog still %.0f px behind after 10 s", gap(g));
+    game_Game_free(g);
+}
+
+static void test_dog_swims_after_boat(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldThing dk = {0}, bt = {0}, d2, b2;
+    for (int cy = -6; cy <= 6 && bt.Kind == world_None; cy++) {
+        for (int cx = -6; cx <= 6; cx++) {
+            if (world_World_Dock(g->World, cx, cy, &d2, &b2)) {
+                bt = b2;
+                break;
+            }
+        }
+    }
+    g->Player.X = (double)bt.WX;
+    g->Player.Y = (double)bt.WY;
+    if (!game_Game_board(g)) {
+        CHECK(false, "could not board");
+        game_Game_free(g);
+        return;
+    }
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = bt.WX, .WY = bt.WY, .Var = 3});
+    world_World_Dock(g->World, game_floorDiv(bt.WX, world_DockW), game_floorDiv(bt.WY, world_DockH), &dk, &b2);
+    double sx, sy, ux, uy;
+    game_dockShore(dk, &sx, &sy, &ux, &uy);
+    g->dog->X = g->Player.X - ux * 30;
+    g->dog->Y = g->Player.Y - uy * 30;
+    bool swam = false;
+    int rowed = 0;
+    for (int i = 0; i < 8 * 60; i++) {
+        double px = g->dog->X, py = g->dog->Y;
+        game_Game_Update(g, dir(ux, uy));
+        if (g->dog == NULL || !g->Player.Rowing) {
+            break;
+        }
+        if (hypot(g->dog->X - px, g->dog->Y - py) > 4) {
+            CHECK(false, "dog jumped %.0f px", hypot(g->dog->X - px, g->dog->Y - py));
+            break;
+        }
+        swam = swam || g->dog->Swimming;
+        rowed++;
+    }
+    CHECK(rowed >= 3 * 60, "only rowed %d ticks", rowed);
+    CHECK(swam, "dog never swam");
+    CHECK(g->dog && gap(g) <= 60, "dog fell behind the boat");
+    game_Game_free(g);
+}
+
+static void test_dog_rests_on_dry_ground(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X, .WY = (int)g->Player.Y, .Var = 5});
+    const double facing[2] = {1, -1};
+    for (int i = 0; i < 2; i++) {
+        g->Player.Facing = facing[i];
+        game_Game_sit(g);
+        run(g, 10 * 60, (GameInput){0});
+        double dep = world_World_Depth(g->World, g->dog->X, g->dog->Y);
+        CHECK(!g->dog->Swimming && dep <= 0, "facing %g: dog at depth %.1f, swimming %d", facing[i], dep,
+              g->dog->Swimming);
+        game_Game_stand(g);
+    }
+    game_Game_free(g);
+}
+
+static void test_dog_waits_ashore_for_idle_boat(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X, .WY = (int)g->Player.Y, .Var = 5});
+    run(g, 90, dir((double)(bt.WX - dk.WX), (double)(bt.WY - dk.WY)));
+    run(g, 20 * 60, (GameInput){0});
+    CHECK(g->Player.Rowing, "setup: should still be in the boat");
+    CHECK(!g->dog->Swimming, "dog still swimming after 20 s idle");
+    game_Game_free(g);
+}
+
+static void test_dog_says_goodbye(void) {
+    Game *g = dogGame();
+    game_Game_Update(g, (GameInput){.Sit = true});
+    g->dog->t = game_dogStay;
+    double x = g->dog->X, y = g->dog->Y;
+    game_Game_Update(g, dir(1, 0));
+    CHECK(g->dog->homeward && strcmp(game_Game_Note(g), "the dog heads home") == 0, "homeward %d note %s",
+          g->dog->homeward, game_Game_Note(g));
+    run(g, game_dogBye - 2, dir(1, 0));
+    CHECK(g->dog->X == x && g->dog->Y == y, "the dog should pause for its goodbye");
+    bool left;
+    const char *f = game_Dog_Frame(g->dog, g->Tick, &g->Player, &left);
+    CHECK(strcmp(f, "idle") == 0 || strcmp(f, "wag") == 0, "goodbye frame %s", f);
+    game_Game_free(g);
+}
+
+static void test_waterfall(void) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    WorldLandmark l = {0};
+    for (int r = 0; r < 40 && l.Kind != world_LFalls; r++) {
+        for (int cy = -r; cy <= r && l.Kind != world_LFalls; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                WorldLandmark c = world_World_Landmark(g->World, cx, cy);
+                if (c.Kind == world_LFalls) {
+                    l = c;
+                    break;
+                }
+            }
+        }
+    }
+    CHECK(l.Kind == world_LFalls, "no waterfall found");
+    g->Player.X = l.X;
+    g->Player.Y = l.Y;
+    g->camX = l.FX;
+    g->camY = l.FY - 10;
+    g->camZ = world_World_Surface(g->World, l.FX, l.FY);
+    g->Tick = 10;
+    SoundParams a = game_Game_Audio(g);
+    CHECK(a.Falls >= 0.3, "standing by the falls, its sound is only %.2f", a.Falls);
+    g->Player.X += 2000;
+    g->Tick = 20;
+    a = game_Game_Audio(g);
+    CHECK(a.Falls <= 0, "far away the falls should be silent, got %.2f", a.Falls);
+    game_Game_free(g);
+}
+
+static void test_wander_journeys(void) {
+    const uint64_t seeds[3] = {7, 1234, 42};
+    for (int si = 0; si < 3; si++) {
+        Game *g = game_New(seeds[si]);
+        double x0 = g->Player.X, y0 = g->Player.Y;
+        run(g, 30 * 3600, (GameInput){0});
+        double net = hypot(g->Player.X - x0, g->Player.Y - y0);
+        CHECK(net >= 6000, "seed %" PRIu64 ": only %.0f px from start after 30 min", seeds[si], net);
+        game_Game_free(g);
+    }
+}
+
+static void test_detour_around_water(void) {
+    Game *g = game_New(77);
+    double x0 = g->Player.X;
+    run(g, 3 * 3600, dir(1, 0));
+    CHECK(g->Player.X - x0 >= 1500, "held east for 3 min but only gained %.0f px", g->Player.X - x0);
+    game_Game_free(g);
+}
+
+static void test_held_directions_keep_going(void) {
+    const struct {
+        uint64_t seed;
+        double dx, dy;
+    } cs[4] = {{42, 1, 0}, {42, 0, -1}, {7, -1, 0}, {1234, 0, 1}};
+    for (int i = 0; i < 4; i++) {
+        Game *g = game_New(cs[i].seed);
+        double x0 = g->Player.X, y0 = g->Player.Y;
+        int wade = 0;
+        for (int k = 0; k < 5 * 3600; k++) {
+            game_Game_Update(g, dir(cs[i].dx, cs[i].dy));
+            wade += g->Player.Wading;
+        }
+        double got = (g->Player.X - x0) * cs[i].dx + (g->Player.Y - y0) * cs[i].dy, wet = (double)wade / (5 * 3600);
+        CHECK(got >= 6000 && wet <= 0.4, "seed %" PRIu64 " dir %g,%g: %.0f px in 5 min, wading %.0f%%", cs[i].seed,
+              cs[i].dx, cs[i].dy, got, wet * 100);
+        game_Game_free(g);
+    }
+}
+
+static Game *ladderGame(WorldLadder *l) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    for (int r = 0; r < 20; r++) {
+        for (int cy = -r; cy <= r; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                if (world_World_Ladder(g->World, cx, cy, l)) {
+                    return g;
+                }
+            }
+        }
+    }
+    fputs("no ladder near the origin\n", stderr);
+    exit(1);
+}
+
+static void test_ladder_climb(void) {
+    WorldLadder l;
+    Game *g = ladderGame(&l);
+    g->Player.X = l.X;
+    g->Player.Y = l.Foot + 3;
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    int ticks = 0;
+    for (; ticks < 10 * 60 && g->Player.Y > l.Top - 3; ticks++) {
+        game_Game_Update(g, dir(0, -1));
+        if (ticks == 40) {
+            CHECK(g->Player.Climbing && strncmp(game_Player_Frame(&g->Player), "climb", 5) == 0,
+                  "not climbing at the foot: climbing %d frame %s", g->Player.Climbing, game_Player_Frame(&g->Player));
+        }
+    }
+    CHECK(!g->Player.Climbing && g->Player.Y <= l.Top - 3, "never reached the top: y %.0f top %.0f", g->Player.Y,
+          l.Top);
+    double limit = (double)l.H / (game_baseSpeed * 0.5);
+    CHECK((double)ticks <= limit, "climb took %d ticks, want under %.0f", ticks, limit);
+    run(g, 30, (GameInput){0});
+    for (int i = 0; i < 10 * 60 && g->Player.Y < l.Foot + 3; i++) {
+        game_Game_Update(g, dir(0, 1));
+    }
+    CHECK(!g->Player.Climbing && g->Player.Y >= l.Foot + 3 && fabs(g->Player.X - l.X) <= 1,
+          "never got back down: %.0f,%.0f", g->Player.X, g->Player.Y);
+    game_Game_free(g);
+}
+
+static void test_wander_takes_ladder(void) {
+    WorldLadder l;
+    Game *g = ladderGame(&l);
+    g->Player.X = l.X + 20;
+    g->Player.Y = l.Foot + 50;
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->Wandering = true;
+    g->Wander.Journey = -M_PI / 2;
+    g->Wander.Desire = -M_PI / 2;
+    g->Wander.Heading = -M_PI / 2;
+    bool climbed = false;
+    for (int i = 0; i < 20 * 60; i++) {
+        game_Game_Update(g, (GameInput){0});
+        climbed = climbed || g->Player.Climbing;
+    }
+    CHECK(climbed, "wander never took the ladder");
+    game_Game_free(g);
+}
+
+static int lum(const Image *img, int x, int y) {
+    Color c = image_at(img, x, y);
+    return (int)c.r + (int)c.g;
+}
+
+static void test_lit_landmarks(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    g->Sky->Day = 0.95;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    struct {
+        const char *name;
+        double x, y;
+    } spots[8];
+    int ns = 0;
+    const WorldLKind kinds[4] = {world_LShrine, world_LBench, world_LTower, world_LStones};
+    const char *names[] = {"", "", "stones", "tower", "bench", "shrine"};
+    for (int k = 0; k < 4; k++) {
+        bool found = false;
+        for (int cy = -12; cy <= 12 && !found; cy++) {
+            for (int cx = -12; cx <= 12 && !found; cx++) {
+                WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+                if (l.Kind == kinds[k]) {
+                    spots[ns].name = names[kinds[k]];
+                    spots[ns].x = l.X;
+                    spots[ns].y = l.Y;
+                    ns++;
+                    found = true;
+                }
+            }
+        }
+    }
+    for (int cy = -6; cy <= 6 && ns < 5; cy++) {
+        for (int cx = -6; cx <= 6; cx++) {
+            WorldThing dk, bt;
+            if (world_World_Dock(g->World, cx, cy, &dk, &bt)) {
+                double ux, uy;
+                game_dockShore(dk, &spots[ns].x, &spots[ns].y, &ux, &uy);
+                spots[ns++].name = "dock";
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < ns; i++) {
+        g->Player.X = spots[i].x + 170;
+        g->Player.Y = spots[i].y + 90;
+        g->camX = spots[i].x;
+        g->camY = spots[i].y;
+        g->camZ = world_World_Surface(g->World, spots[i].x, spots[i].y);
+        game_Game_Draw(g, r);
+        game_Game_Draw(g, r);
+        int lx = 240, ly = 135 - 6;
+        if (strcmp(spots[i].name, "tower") == 0) {
+            lx = 240 - 3;
+            ly = 135 - game_towerWin + 2;
+        }
+        int nearL = lum(r->Img, lx, ly), farL = lum(r->Img, lx - 60, ly + 40);
+        CHECK(nearL > farL + 20, "%s: no pool of light (%d at the landmark vs %d nearby)", spots[i].name, nearL, farL);
+    }
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+static void test_hollow_log(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    int logs = 0, withAnimal = 0;
+    WorldThing first = {0};
+    for (int cy = -40; cy < 40; cy++) {
+        for (int cx = -40; cx < 40; cx++) {
+            WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+            WorldThings ts = world_Landmark_Things(&l);
+            for (int i = 0; i < ts.len; i++) {
+                if (ts.data[i].Kind == world_HollowLog) {
+                    if (logs == 0) {
+                        first = ts.data[i];
+                    }
+                    logs++;
+                } else if (ts.data[i].Kind == world_Rabbit || ts.data[i].Kind == world_Fox) {
+                    withAnimal++;
+                }
+            }
+            vec_free(&ts);
+        }
+    }
+    CHECK(logs > 0 && withAnimal > 0, "expected log landmarks, some with animals: %d %d", logs, withAnimal);
+    g->Player.X = (double)first.WX + 6;
+    g->Player.Y = (double)first.WY + 8;
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    game_Chunks_get(g->Chunks, game_floorDiv(first.WX, game_CS), game_floorDiv(first.WY, game_CS));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Sitting && g->Player.Lift != 0, "should sit on the log");
+    game_Game_free(g);
+}
+
+static Game *pointerGame(GameRenderer **r) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    double x, y;
+    if (!dryRun(g, 1, 0, &x, &y)) {
+        fputs("no open ground\n", stderr);
+        exit(1);
+    }
+    g->Player.X = x + 200;
+    g->Player.Y = y;
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
+    r[0] = game_NewRenderer(480, 270);
+    game_Game_Draw(g, r[0]);
+    return g;
+}
+
+static void press(Game *g, GameRenderer *r, int x, int y, int ticks, GameInput also) {
+    for (int i = 0; i < ticks; i++) {
+        GameInput in = also;
+        in.Pointer = true;
+        in.PX = x;
+        in.PY = y;
+        in.Down = true;
+        game_Game_Update(g, in);
+        game_Game_Draw(g, r);
+    }
+}
+
+static void idle(Game *g, GameRenderer *r, int x, int y, int ticks) {
+    for (int i = 0; i < ticks; i++) {
+        game_Game_Update(g, (GameInput){.Pointer = true, .PX = x, .PY = y});
+        if (g->Tick % 4 == 0) {
+            game_Game_Draw(g, r);
+        }
+    }
+}
+
+static void freeBoth(Game *g, GameRenderer *r) {
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+static void test_click_to_walk(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    double wx, wy;
+    CHECK(game_Game_pick(g, 240 - 70, 135 + 10, &wx, &wy), "nothing under the click");
+    press(g, r, 240 - 70, 135 + 10, 1, (GameInput){0});
+    CHECK(g->ptr.hasGoal && g->ptr.goal.ring, "a click should set a marked goal");
+    idle(g, r, 240 - 70, 135 + 10, 20 + 6 * 60);
+    double d = hypot(g->Player.X - wx, g->Player.Y - wy);
+    CHECK(d <= game_arrive + 1 && !g->Player.Moving && !g->ptr.hasGoal, "walker %.1f px from the click, moving %d", d,
+          g->Player.Moving);
+    freeBoth(g, r);
+}
+
+static void test_hold_to_steer(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    double x0 = g->Player.X;
+    press(g, r, 400, 135, 3 * 60, (GameInput){0});
+    CHECK(g->ptr.steering && g->Player.X - x0 >= 60, "steering %d, walked %.0f px", g->ptr.steering, g->Player.X - x0);
+    idle(g, r, 400, 135, 30);
+    CHECK(!g->Player.Moving && !g->ptr.hasGoal, "letting go should stop the walker");
+    freeBoth(g, r);
+}
+
+static void test_keys_cancel_click(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    press(g, r, 100, 135, 1, (GameInput){0});
+    game_Game_Update(g, dir(1, 0));
+    CHECK(!g->ptr.hasGoal, "a key should drop the click target");
+    freeBoth(g, r);
+}
+
+static void walkerAt(const Game *g, int *x, int *y) {
+    for (int i = 0; i < g->view.hits.len; i++) {
+        if (g->view.hits.data[i].walker) {
+            x[0] = g->view.hits.data[i].e.x;
+            y[0] = g->view.hits.data[i].e.y - 6;
+        }
+    }
+}
+
+static void test_click_walker_sits(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    int wx = 0, wy = 0;
+    walkerAt(g, &wx, &wy);
+    press(g, r, wx, wy, 1, (GameInput){0});
+    idle(g, r, wx, wy, 2);
+    CHECK(g->Player.Sitting, "clicking the walker should sit");
+    game_Game_Draw(g, r);
+    press(g, r, wx, wy, 1, (GameInput){0});
+    CHECK(!g->Player.Sitting, "clicking again should stand");
+    freeBoth(g, r);
+}
+
+static Game *benchView(GameRenderer **r, int *bx, int *by) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark l = {0};
+    for (int cy = -12; cy <= 12 && l.Kind != world_LBench; cy++) {
+        for (int cx = -12; cx <= 12; cx++) {
+            l = world_World_Landmark(g->World, cx, cy);
+            if (l.Kind == world_LBench) {
+                break;
+            }
+        }
+    }
+    g->Player.X = l.X + 40;
+    g->Player.Y = l.Y + 40;
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
+    r[0] = game_NewRenderer(480, 270);
+    game_Game_Draw(g, r[0]);
+    bx[0] = -1;
+    by[0] = -1;
+    for (int i = 0; i < g->view.hits.len; i++) {
+        if (g->view.hits.data[i].thing.Kind == world_Bench) {
+            bx[0] = g->view.hits.data[i].e.x;
+            by[0] = g->view.hits.data[i].e.y - 3;
+        }
+    }
+    return g;
+}
+
+static void test_click_bench(void) {
+    GameRenderer *r;
+    int bx, by;
+    Game *g = benchView(&r, &bx, &by);
+    CHECK(bx >= 0, "bench not clickable");
+    idle(g, r, bx, by, 1);
+    CHECK(strcmp(game_Game_Prompt(g), "click  sit and rest") == 0, "hover prompt %s", game_Game_Prompt(g));
+    press(g, r, bx, by, 1, (GameInput){0});
+    idle(g, r, bx, by, 6 * 60);
+    CHECK(g->Player.Sitting && g->Player.Lift == 4, "should be sitting on the bench: sitting %d lift %d",
+          g->Player.Sitting, g->Player.Lift);
+    freeBoth(g, r);
+}
+
+static void test_click_over_bank(void) {
+    WorldLadder l;
+    Game *g = ladderGame(&l);
+    g->Player.X = l.X + 10;
+    g->Player.Y = l.Foot + 40;
+    g->camX = l.X;
+    g->camY = l.Foot;
+    g->camZ = world_World_Surface(g->World, l.X, l.Foot);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    game_Game_Draw(g, r);
+    double tx = l.X + 5, ty = l.Top - 20;
+    int sx = (int)tx - g->view.ox;
+    int sy = (int)floor(ty * 0.75 - world_World_Surface(g->World, tx, ty)) - g->view.oy;
+    double wx, wy;
+    CHECK(game_Game_pick(g, sx, sy, &wx, &wy) && wy <= l.Top, "pixel %d,%d picks row %.0f, not above %.0f", sx, sy, wy,
+          l.Top);
+    press(g, r, sx, sy, 1, (GameInput){0});
+    bool climbed = false;
+    for (int i = 0; i < 12 * 60; i++) {
+        game_Game_Update(g, (GameInput){0});
+        climbed = climbed || g->Player.Climbing;
+    }
+    CHECK(climbed && g->Player.Y <= l.Top, "climbed %d, walker at %.0f,%.0f", climbed, g->Player.X, g->Player.Y);
+    freeBoth(g, r);
+}
+
+static void test_slow_click(void) {
+    GameRenderer *r;
+    int bx, by;
+    Game *g = benchView(&r, &bx, &by);
+    press(g, r, bx, by, 45, (GameInput){0});
+    idle(g, r, bx, by, 6 * 60);
+    CHECK(g->Player.Sitting, "a slow click on a bench should still sit");
+    freeBoth(g, r);
+    g = pointerGame(&r);
+    double wx = 0, wy = 0;
+    game_Game_pick(g, 240 - 90, 135, &wx, &wy);
+    press(g, r, 240 - 90, 135, 20, (GameInput){0});
+    idle(g, r, 240 - 90, 135, 6 * 60);
+    double d = hypot(g->Player.X - wx, g->Player.Y - wy);
+    CHECK(d <= game_arrive + 1, "slow ground click stopped %.0f px short", d);
+    freeBoth(g, r);
+}
+
+static void test_parked_cursor_says_nothing(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    idle(g, r, 240, 128, 10);
+    CHECK(game_Game_Prompt(g)[0] != 0, "hovering the walker should offer to sit");
+    idle(g, r, 240, 128, game_cursorRest + 10);
+    CHECK(game_Game_Prompt(g)[0] == 0 && !g->ptr.hovering, "parked cursor still prompts %s", game_Game_Prompt(g));
+    freeBoth(g, r);
+}
+
+static void test_click_walker_by_dock_sits(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
+    game_Game_Draw(g, r);
+    int wx = 0, wy = 0;
+    walkerAt(g, &wx, &wy);
+    press(g, r, wx, wy, 1, (GameInput){0});
+    CHECK(!g->Player.Rowing && g->Player.Sitting, "rowing %d sitting %d", g->Player.Rowing, g->Player.Sitting);
+    freeBoth(g, r);
+}
+
+// find spirals out from the origin for a spot whose sample satisfies ok.
+typedef bool (*findFn)(Game *g, ArtSample s, double x, double y, void *ctx);
+
+static bool find(Game *g, findFn ok, void *ctx, double *ox, double *oy) {
+    for (int ri = 0; ri < 40000; ri += 40) {
+        double r = (double)ri;
+        for (int ai = 0; (double)ai * 0.1 < 2 * M_PI; ai++) {
+            double a = (double)ai * 0.1;
+            double x = r * cos(a), y = r * sin(a);
+            if (ok(g, world_World_AtF(g->World, x, y, NULL), x, y, ctx)) {
+                ox[0] = x;
+                oy[0] = y;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool hasPuddle(Game *g, ArtSample s, double x, double y, void *ctx) {
+    (void)s;
+    WorldPuddles ps = world_World_Puddles(g->World, x - 60, y - 60, x + 60, y + 60);
+    bool any = ps.len > 0;
+    if (any) {
+        ((gameXY *)ctx)[0] = (gameXY){ps.data[0].X, ps.data[0].Y};
+    }
+    vec_free(&ps);
+    return any;
+}
+
+static void test_puddles(void) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    gameXY spot;
+    double x, y;
+    CHECK(find(g, hasPuddle, &spot, &x, &y), "no puddle");
+    g->Player.X = spot.x - 30;
+    g->Player.Y = spot.y;
+    g->camX = spot.x;
+    g->camY = spot.y;
+    g->Sky->Target = 4;
+    g->Sky->Now = game_weathers[4];
+    g->cold = 0;
+    for (int i = 0; i < game_fillTicks; i++) {
+        g->idle = 0;
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(g->wet >= 0.75, "puddles only %.2f full after a minute of rain", g->wet);
+    CHECK(game_Game_inPuddle(g, spot.x, spot.y), "the puddle's centre should hold water");
+    g->Sky->Target = 0;
+    g->Sky->Now = game_weathers[0];
+    for (int i = 0; i < game_dryTicks + 60; i++) {
+        g->idle = 0;
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(g->wet <= 0, "puddles still %.2f full long after the rain", g->wet);
+    game_Game_free(g);
+}
+
+static Game *benchGame(WorldThing *b) {
+    Game *g = game_New(42);
+    for (int r = 0; r < 30; r++) {
+        for (int cy = -r; cy <= r; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+                WorldThings ts = world_Landmark_Things(&l);
+                for (int i = 0; i < ts.len; i++) {
+                    if (ts.data[i].Kind == world_Bench) {
+                        b[0] = ts.data[i];
+                        vec_free(&ts);
+                        g->Player.X = (double)b->WX + 8;
+                        g->Player.Y = (double)b->WY + 6;
+                        g->camX = g->Player.X;
+                        g->camY = g->Player.Y;
+                        game_Chunks_get(g->Chunks, game_floorDiv(b->WX, game_CS), game_floorDiv(b->WY, game_CS));
+                        return g;
+                    }
+                }
+                vec_free(&ts);
+            }
+        }
+    }
+    fputs("no bench\n", stderr);
+    exit(1);
+}
+
+static void test_sit_on_bench(void) {
+    WorldThing b;
+    Game *g = benchGame(&b);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Sitting && (int)g->Player.X == b.WX && g->Player.Lift != 0, "not seated on bench");
+    double day = g->Sky->Day;
+    run(g, 600, (GameInput){0});
+    double rate = (g->Sky->Day - day) / 600 * game_dayTicks;
+    CHECK(rate >= 4, "time not hurrying while resting: %.1fx", rate);
+    CHECK(g->Player.Sitting, "stood up on its own");
+    CHECK(g->Wide, "resting should widen the view");
+    game_Game_Update(g, dir(1, 0));
+    CHECK(!g->Player.Sitting, "moving should stand the walker up");
+    game_Game_free(g);
+}
+
+static void test_wander_rests_then_walks_on(void) {
+    WorldThing b;
+    Game *g = benchGame(&b);
+    g->Wandering = true;
+    bool sat = false;
+    for (int i = 0; i < game_wanderRest + 600; i++) {
+        game_Game_Update(g, (GameInput){0});
+        sat = sat || g->Player.Sitting;
+    }
+    CHECK(sat && !g->Player.Sitting, "sat %d, still sitting %d", sat, g->Player.Sitting);
+    game_Game_free(g);
+}
+
+static void test_wander_day_pace(void) {
+    WorldThing b;
+    Game *g = benchGame(&b);
+    g->Wandering = true;
+    double start = g->Sky->Day;
+    const int ticks = 10 * 60 * 60;
+    run(g, ticks, (GameInput){0});
+    double got = g->Sky->Day - start, want = (double)ticks / game_dayTicks;
+    CHECK(got <= want * 1.05, "10 min wander advanced %.2f days, want %.2f", got, want);
+    int night = 0;
+    for (int i = 0; i < 1000; i++) {
+        g->Sky->Day = (double)i / 1000;
+        double n;
+        game_Sky_Light(g->Sky, NULL, NULL, NULL, &n);
+        night += n > 0.9;
+    }
+    CHECK(night <= 250, "night is %.0f%% of the day", (double)night / 10);
+    game_Game_free(g);
+}
+
+static void test_sit_steps_over(void) {
+    WorldThing b;
+    Game *g = benchGame(&b);
+    g->Player.X += 14;
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Sitting && g->Player.SlideX >= 10, "sitting %d slide %.1f", g->Player.Sitting, g->Player.SlideX);
+    CHECK(strcmp(game_Player_Frame(&g->Player), "sit") != 0, "should be drawn stepping over, not already seated");
+    run(g, 20, (GameInput){0});
+    CHECK(g->Player.SlideX == 0 && strcmp(game_Player_Frame(&g->Player), "sit") == 0 && (int)g->Player.X == b.WX,
+          "slide %.1f frame %s x %.0f", g->Player.SlideX, game_Player_Frame(&g->Player), g->Player.X);
+    game_Game_free(g);
+}
+
+static void test_resume_where_you_left_off(void) {
+    Game *g = game_New(42);
+    run(g, 3600, (GameInput){0});
+    char path[512];
+    snprintf(path, sizeof path, "/tmp/prowalk-test-%d/sub/save.json", (int)getpid());
+    CHECK(game_WriteSave(path, game_Game_Snapshot(g)), "write failed");
+    GameSave s;
+    CHECK(game_ReadSave(path, &s), "save not read back");
+    Game *h = game_Resume(s);
+    CHECK(h->World->Seed == 42 && h->Player.X == g->Player.X && h->Player.Y == g->Player.Y &&
+              h->Sky->Day == g->Sky->Day && h->Sky->Target == g->Sky->Target,
+          "resumed %g,%g, left %g,%g", h->Player.X, h->Player.Y, g->Player.X, g->Player.Y);
+    remove(path);
+    CHECK(!game_ReadSave("/tmp/prowalk-test-missing/missing.json", &s), "missing save should mean a fresh walk");
+    game_Game_free(h);
+    game_Game_free(g);
+}
+
+// test_save_json: Go's exact bytes for a full save, and the trust-boundary checks on the way back in.
+static void test_save_json(void) {
+    GameSave s = {.Seed = 18446744073709551615ULL,
+                  .X = 1427.5,
+                  .Y = -0.1,
+                  .Day = 3.0000000000000004,
+                  .Weather = 4,
+                  .HasDog = true,
+                  .Dog = {.HomeX = -12, .HomeY = 7, .HomeVar = 99, .T = 600}};
+    char buf[1024];
+    CHECK(game_MarshalSave(s, buf, sizeof buf), "marshal failed");
+    const char *want = "{\"seed\":18446744073709551615,\"x\":1427.5,\"y\":-0.1,\"day\":3.0000000000000004,\"weather\":"
+                       "4,\"dog\":{\"HomeX\":-12,\"HomeY\":7,\"HomeVar\":99,\"X\":0,\"Y\":0,\"T\":600}}";
+    CHECK(strcmp(buf, want) == 0, "json %s", buf);
+    const double fs[6] = {1e21, 1e-7, 123456789.0, 0.000001, 5e-324, -2.5e+30};
+    const char *fw[6] = {"1e+21", "1e-7", "123456789", "0.000001", "5e-324", "-2.5e+30"};
+    for (int i = 0; i < 6; i++) {
+        s.X = fs[i];
+        game_MarshalSave(s, buf, sizeof buf);
+        char x[64];
+        snprintf(x, sizeof x, "\"x\":%s,", fw[i]);
+        CHECK(strstr(buf, x) != NULL, "%g wrote %s", fs[i], buf);
+    }
+    GameSave o;
+    CHECK(game_UnmarshalSave(want, strlen(want), &o) && o.Seed == 18446744073709551615ULL && o.HasDog &&
+              o.Dog.T == 600 && !o.HasBoat,
+          "round trip");
+    const char *bad[] = {
+        "{\"seed\":18446744073709551616}", "{\"seed\":-1}", "{\"seed\":1.5}", "{\"x\":1e999}",
+        "{\"weather\":2147483648}",        "{\"x\":NaN}",   "{\"x\":1",       "{\"x\":1}x",
+        "{\"dog\":{\"T\":\"a\"}}",         "[1]",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(!game_UnmarshalSave(bad[i], strlen(bad[i]), &o), "accepted %s", bad[i]);
+    }
+    const char *okj = "{\"Seed\":5,\"extra\":[1,{\"a\":null}],\"boat\":null}";
+    CHECK(game_UnmarshalSave(okj, strlen(okj), &o) && o.Seed == 5 && !o.HasBoat, "unknown keys should be skipped");
+}
+
+static void test_snapshot_on_water_lands_ashore(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 120, dir((double)(bt.WX - dk.WX), (double)(bt.WY - dk.WY)));
+    CHECK(g->Player.Rowing && world_World_Depth(g->World, g->Player.X, g->Player.Y) > 0,
+          "test setup: should be out rowing");
+    GameSave s = game_Game_Snapshot(g);
+    CHECK(world_World_Depth(g->World, s.X, s.Y) < 0, "saved at depth %.1f", world_World_Depth(g->World, s.X, s.Y));
+    game_Game_free(g);
+}
+
+static void test_resume_after_rowing_keeps_the_boat(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 120, dir((double)(bt.WX - dk.WX), (double)(bt.WY - dk.WY)));
+    Game *h = game_Resume(game_Game_Snapshot(g));
+    CHECK(h->boat != NULL, "boat lost on resume");
+    CHECK(h->boat && game_Game_reachableBoat(h, NULL), "boat out of reach");
+    game_Game_free(h);
+    game_Game_free(g);
+}
+
+static void test_resume_on_island_without_boat(void) {
+    Game *g = game_Resume((GameSave){.Seed = 7, .X = 1427, .Y = 1612, .Weather = -1});
+    if (!game_Game_stranded(g)) {
+        fputs("  skip: not an island any more\n", stderr);
+        game_Game_free(g);
+        return;
+    }
+    CHECK(game_Game_reachableBoat(g, NULL), "stranded with no boat in reach");
+    run(g, 5 * 60 * 60, (GameInput){0});
+    double d = hypot(g->Player.X - 1427, g->Player.Y - 1612);
+    CHECK(d >= 250, "still only %.0f px from the island after 5 min", d);
+    game_Game_free(g);
+}
+
+static void test_resume_keeps_the_dog(void) {
+    Game *g = dogGame();
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 600, dir(1, 0));
+    Game *h = game_Resume(game_Game_Snapshot(g));
+    CHECK(h->dog != NULL && h->dog->t == g->dog->t && game_same(h->dog->home, g->dog->home), "dog not kept");
+    game_Game_free(h);
+    game_Game_free(g);
+}
+
+static bool snowStrip(Game *g, ArtSample s, double x, double y, void *ctx) {
+    (void)s;
+    (void)ctx;
+    for (int di = 0; di <= 120; di += 10) {
+        double d = (double)di;
+        if (world_World_AtF(g->World, x + d, y, NULL).Kind != art_KSnow ||
+            fabs(world_World_Surface(g->World, x + d, y) - world_World_Surface(g->World, x, y)) > 8) {
+            return false;
+        }
+    }
+    for (int cy = game_floorDiv((int)y - 40, world_CellH); cy <= game_floorDiv((int)y + 30, world_CellH); cy++) {
+        for (int cx = game_floorDiv((int)x - 20, world_CellW); cx <= game_floorDiv((int)x + 140, world_CellW); cx++) {
+            if (world_World_Cell(g->World, cx, cy).Kind == world_Conifer) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static void test_snow_walk(void) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    double x, y;
+    CHECK(find(g, snowStrip, NULL, &x, &y), "no such place");
+    g->Player.X = x;
+    g->Player.Y = y;
+    g->camX = x + 60;
+    g->camY = y;
+    g->Sky->Target = 4;
+    g->Sky->Now = game_weathers[4];
+    g->cold = 1;
+    run(g, 150, dir(1, 0));
+    CHECK(g->prints.len >= 5, "only %d prints after walking in snow", g->prints.len);
+    CHECK(g->Player.pace <= 0.85, "pace %.2f in snow, want slower", g->Player.pace);
+    for (int i = 0; i < game_printLife + 60; i++) {
+        g->idle = 0;
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(g->prints.len == 0, "%d old prints never cleared", g->prints.len);
+    game_Game_free(g);
+}
+
+static bool iceStrip(Game *g, ArtSample s, double x, double y, void *ctx) {
+    (void)s;
+    (void)ctx;
+    for (int di = 0; di <= 100; di += 10) {
+        double d = (double)di;
+        if (world_World_AtF(g->World, x + d, y, NULL).Kind != art_KIce) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_ice_glide(void) {
+    Game *g = game_New(42);
+    g->Wandering = false;
+    double x, y;
+    CHECK(find(g, iceStrip, NULL, &x, &y), "no ice");
+    g->Player.X = x;
+    g->Player.Y = y;
+    run(g, 90, dir(1, 0));
+    CHECK(!g->Player.Wading && g->Player.X - x >= 20, "ice should be walkable: moved %.0f px, wading %d",
+          g->Player.X - x, g->Player.Wading);
+    double stop = g->Player.X;
+    run(g, 60, (GameInput){0});
+    CHECK(g->Player.X - stop >= 3, "let go on ice and slid only %.1f px", g->Player.X - stop);
+    game_Game_free(g);
+}
+
+static bool frosty(Game *g, ArtSample s, double x, double y, void *ctx) {
+    (void)g;
+    (void)x;
+    (void)y;
+    (void)ctx;
+    return s.Frost > 0.6 && s.Kind == art_KGrass;
+}
+
+static void test_frost(void) {
+    Game *g = game_New(42);
+    double x, y;
+    CHECK(find(g, frosty, NULL, &x, &y), "no frost");
+    g->Player.X = x;
+    g->Player.Y = y;
+    g->camX = x;
+    g->camY = y;
+    g->camZ = world_World_Surface(g->World, x, y);
+    const double cs[4][2] = {{0.15, 1}, {0.26, 0.5}, {0.45, 0}, {0.95, 0.5}};
+    for (int i = 0; i < 4; i++) {
+        g->Sky->Day = cs[i][0];
+        double got = game_Game_dawnFrost(g);
+        CHECK(fabs(got - cs[i][1]) <= 0.01, "dawn frost at %.2f = %.2f, want %.2f", cs[i][0], got, cs[i][1]);
+    }
+    const gameChunk *ch = game_Chunks_get(g->Chunks, game_floorDiv((int)x, game_CS), game_floorDiv((int)y, game_CS));
+    int rimed = 0;
+    for (int i = 0; i < game_CS * game_CS; i++) {
+        rimed += ch->rime[i] > 0;
+    }
+    CHECK(rimed > 0, "cold ground should hold dawn frost");
+    game_Game_free(g);
+}
+
+static void test_view_settles(void) {
+    const GameInput ins[3] = {{0}, {.DX = 1}, {.DY = 1}};
+    const char *names[3] = {"wander", "east", "south"};
+    for (int c = 0; c < 3; c++) {
+        Game *g = game_New(7);
+        int last = 0, switches = 0, minGap = 1 << 30;
+        bool wide = g->Wide;
+        for (int k = 0; k < 40000; k++) {
+            game_Game_Update(g, ins[c]);
+            if (g->Wide != wide) {
+                wide = g->Wide;
+                if (switches > 0) {
+                    minGap = imin(minGap, k - last);
+                }
+                last = k;
+                switches++;
+            }
+        }
+        CHECK(switches == 0 || minGap >= 600, "%s: view flipped after only %.1fs", names[c], (double)minGap / 60);
+        game_Game_free(g);
+    }
+}
+
+// test_api: the window's calls answer sensibly, and freeing is safe.
+static void test_api(void) {
+    game_Renderer_free(NULL);
+    Image *c = game_CursorImage();
+    CHECK(rect_dx(c->rect) == 8 && rect_dy(c->rect) == 10, "cursor size");
+    image_free(c);
+    char p[512];
+    CHECK(game_SavePath(p, sizeof p) && strstr(p, "prowalk/save.json") != NULL, "save path %s", p);
+    Game *g = game_New(3);
+    const char *st = game_Game_Status(g);
+    CHECK(strstr(st, "seed 3") != NULL && strchr(st, '\n') != NULL, "status %s", st);
+    int x, y;
+    CHECK(!game_Game_Cursor(g, &x, &y), "no pointer yet");
+    game_Game_free(g);
+}
+
+int main(void) {
+    RUN(test_pace);
+    RUN(test_bake_independent_of_order);
+    RUN(test_single_threaded_chunks);
+    RUN(test_mouse_follow);
+    RUN(test_far_goal_hurries);
+    RUN(test_long_walk_memory_bounded);
+    RUN(test_wander_never_stuck);
+    RUN(test_walker_faces_travel_direction);
+    RUN(test_animals_shy_but_warm_to_stillness);
+    RUN(test_sector_holds);
+    RUN(test_wander_no_long_stalls);
+    RUN(test_row_across);
+    RUN(test_wander_takes_boats);
+    RUN(test_dog_visit);
+    RUN(test_dog_no_flicker);
+    RUN(test_lost_dog_runs_in);
+    RUN(test_dog_swims_after_boat);
+    RUN(test_dog_rests_on_dry_ground);
+    RUN(test_dog_waits_ashore_for_idle_boat);
+    RUN(test_dog_says_goodbye);
+    RUN(test_waterfall);
+    RUN(test_wander_journeys);
+    RUN(test_detour_around_water);
+    RUN(test_held_directions_keep_going);
+    RUN(test_ladder_climb);
+    RUN(test_wander_takes_ladder);
+    RUN(test_lit_landmarks);
+    RUN(test_hollow_log);
+    RUN(test_click_to_walk);
+    RUN(test_hold_to_steer);
+    RUN(test_keys_cancel_click);
+    RUN(test_click_walker_sits);
+    RUN(test_click_bench);
+    RUN(test_click_over_bank);
+    RUN(test_slow_click);
+    RUN(test_parked_cursor_says_nothing);
+    RUN(test_click_walker_by_dock_sits);
+    RUN(test_puddles);
+    RUN(test_sit_on_bench);
+    RUN(test_wander_rests_then_walks_on);
+    RUN(test_wander_day_pace);
+    RUN(test_sit_steps_over);
+    RUN(test_resume_where_you_left_off);
+    RUN(test_save_json);
+    RUN(test_snapshot_on_water_lands_ashore);
+    RUN(test_resume_after_rowing_keeps_the_boat);
+    RUN(test_resume_on_island_without_boat);
+    RUN(test_resume_keeps_the_dog);
+    RUN(test_snow_walk);
+    RUN(test_ice_glide);
+    RUN(test_frost);
+    RUN(test_view_settles);
+    RUN(test_api);
+    return TEST_END();
+}

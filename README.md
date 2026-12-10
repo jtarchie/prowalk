@@ -1,0 +1,145 @@
+# prowalk
+
+A calm, endless 2.5D pixel-art walk through rolling hills, with a dog. No goals and no score: walk, sit on a bench,
+row across a lake, watch the weather and the day go by. Left alone, the walker wanders on their own.
+
+![The walker on a path through a meadow, a deer near the trees and a stream below](docs/meadow.png)
+
+Written in C17. Every pixel is drawn in software by the game itself, and all the art is generated in code: there are
+no image files. [raylib](https://www.raylib.com) only opens the window, uploads the finished frame, and handles input
+and sound. It runs on the desktop and, through Emscripten, in a browser (phones included).
+
+## Quick start
+
+```sh
+make run        # build and play on the desktop
+make serve      # build for the browser and serve it at http://localhost:8642
+make check      # format, lint, tests, sanitizers: run before every commit
+```
+
+The first build downloads raylib's source (pinned version, checked against a hash) into `vendor/raylib/`.
+
+## What to install
+
+**macOS** (what this is developed on):
+
+```sh
+brew install zig llvm cppcheck emscripten
+```
+
+**Linux** (Debian/Ubuntu names; the Makefile has a Linux branch, but it has not been run on Linux yet, so expect to
+fix a path or a library flag):
+
+```sh
+sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 curl \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
+# zig: https://ziglang.org/download/   emscripten: https://emscripten.org/docs/getting_started/downloads.html
+```
+
+| Tool | For | Needed by |
+| --- | --- | --- |
+| `zig` (0.17) | the C compiler (`zig cc`) | everything native |
+| a system `cc` | building raylib for the desktop | `make run` |
+| LLVM (`clang-format`, `clang-tidy`, `clang`) | format, lint, sanitizer build | `make check`, `make fmt` |
+| `cppcheck` | a second linter | `make check` |
+| `emcc` (Emscripten 7) | the browser build | `make web`, `make serve`, `make pack` |
+| `python3` | the local web server and the packing scripts | `make serve`, `make pack` |
+
+Only want to play or change the game on the desktop? `zig` and a system compiler are enough.
+If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.
+
+## Playing
+
+![The walker beside a river winding between wooded banks](docs/river.png)
+
+| | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Walk | `WASD` or arrows; click to go there; hold to steer | tap to go; hold to steer |
+| Hurry | `Shift` | tap or hold far from the walker |
+| Sit, row, invite the dog | `E` when a prompt shows | tap the thing, or the button at the bottom |
+| Let the walker wander | `Space` | `?` menu |
+| Time speed / weather / sound | `T` / `N` / `M` | `?` menu |
+| Info card / help / full screen | `H` / `?` / `F` | `?` menu |
+
+Desktop flags: `build/prowalk -seed 7` picks a world, `-new` starts a fresh walk (replacing the saved one),
+`-frames 600` runs that many frames and exits with timings, `-shot out.png` saves the last frame.
+Your walk is saved when you quit and picked up next time.
+
+## Testing in a browser
+
+```sh
+make serve       # single-threaded build      -> http://localhost:8642
+make serve-mt    # threaded build (faster)    -> http://localhost:8642
+```
+
+Both build first, then serve until you press ctrl-c. Edit, run it again, reload the page.
+
+<img src="docs/phone.png" width="260" align="right" alt="The game on an upright phone: a tall view of lakes and woods, with the touch menu open in the bottom right corner">
+
+- Add `?new` to the address for a fresh walk and `?seed=7` for a particular world. The browser keeps its own save.
+- Press `H` in the game for the info card: it shows the build and how long a frame takes.
+- **Why two builds:** browsers only allow threads on a page served with two special headers
+  (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). `tools/serve.py` sends
+  them, so `serve-mt` works locally. The single-threaded build runs anywhere, about three times slower per frame.
+- **Trying the phone layout:** in Chrome's developer tools, turn on device emulation and reload; the view takes the
+  screen's shape and the controls become a `?` menu and a button under the thumb (pictured).
+- **On a real phone on your network:** change `127.0.0.1` to `0.0.0.0` in `tools/serve.py`. The threaded build then
+  needs HTTPS (browsers only isolate secure pages); the single-threaded one does not.
+- The browser build opens on a "tap to begin" card, because browsers stay silent until the first tap or key.
+
+<br clear="right">
+
+### Publishing
+
+`make web` leaves a plain static site in `build-web/` (`index.html`, `index.js`, `index.wasm`): put it on any host.
+For threads, build with `make web WEB=build-web-mt WEB_THREADS=1` and have the host send the two headers above.
+
+`make pack` is for hosts that only accept images and pages: it packs each build into one lossless PNG and writes a
+page (`build-web/pack.html`) that unpacks it, plus `build-web/prowalk-fn.js`, the same page as a small server function
+that adds the headers. Skip it unless you need it.
+
+## Make targets
+
+| Target | Does |
+| --- | --- |
+| `make` / `make run` | build `build/prowalk` / build and run it |
+| `make test` | the tests |
+| `make check` | `fmt-check`, `tidy`, `cppcheck`, `test`, `asan`: the gate before a commit |
+| `make fmt` | format the code in place |
+| `make asan` | the tests again under address and undefined-behaviour sanitizers |
+| `make bench` | time the hot drawing paths, at desktop and phone sizes |
+| `make shot` | build `build/shot SEED FRAMES out.png`, a screenshot with no window |
+| `make web` / `serve` / `serve-mt` / `pack` | the browser builds, above |
+| `make clean` | remove the build directories |
+
+## Layout
+
+```
+src/        the game
+  core.*      shared runtime: images, random numbers, lists, maps, threads
+  art_*       every sprite and tile, generated in code
+  world_*     the endless world: terrain, regions, where things stand
+  game_*      the walker, dog, animals, boats, weather, sky, rendering, saving
+  sound_*     the synthesised ambience and footsteps
+  app.*       input, cards and menus, the view; no raylib in here
+  main.c      the only file that touches raylib and the browser
+tests/      one test program per area, plus game_bench.c
+tools/      local web server, PNG packing, headless screenshot
+web/        the page the browser build lives in, icons, manifest
+docs/       the pictures in this file
+vendor/     stb (committed); raylib (downloaded by make)
+```
+
+## Tests
+
+`make test` builds and runs one program per area (`tests/core_test.c`, `world_test.c`, `game_test.c`,
+`sound_test.c`). They play the game in code, with no window: walk for half an hour and check the walker never gets
+stuck, row across a lake, click a bench, save and resume, and so on. Each prints `ok` or `FAIL` per test.
+
+The generated art has no tests of its own; look at it. `make shot` gives a quick before-and-after picture.
+
+The game began as a Go program and was ported to C; some names and comments still show it.
+
+## Code conventions
+
+See [CLAUDE.md](CLAUDE.md): it is written for an AI coding assistant, but it is the same list a person needs.
