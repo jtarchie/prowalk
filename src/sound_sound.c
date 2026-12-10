@@ -17,6 +17,9 @@ static double synth_rand(SoundSynth *s) {
 
 static double noise(SoundSynth *s) { return synth_rand(s) * 2 - 1; }
 
+// osc is a sine by turns, not radians: the wrap keeps hours of play out of libm's slow big-argument path
+static double osc(double turns) { return (double)sinf((float)(2 * M_PI * (turns - floor(turns)))); }
+
 SoundSynth *sound_New(uint64_t seed) {
     SoundSynth *s = xcalloc(1, sizeof *s);
     s->mu = mutex_new();
@@ -181,24 +184,24 @@ static void music(SoundSynth *s, double *lo, double *ro) {
     if (s->t >= s->eighth * eighthS + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
         music_eighth(s, s->eighth++);
     }
-    double wob = 1 + 0.0025 * sin(2 * M_PI * 0.37 * s->t) + 0.0008 * sin(2 * M_PI * 2.9 * s->t); // tape wow and flutter
+    double wob = 1 + 0.0025 * osc(0.37 * s->t) + 0.0008 * osc(2.9 * s->t); // tape wow and flutter
     double ml = 0, mr = 0;
     for (int i = 0; i < sound_Notes; i++) {
         soundNote *v = &s->notes[i];
         if (!v->live) {
             continue;
         }
-        v->ph += 2 * M_PI * v->f * wob * dt;
+        v->ph += v->f * wob * dt;
         double x, env;
         if (v->kind == nPad) {
             env = fmin2(1, v->t / 0.8) * v->dec;
-            x = sin(v->ph) + 0.25 * sin(2 * v->ph) + 0.5 * sin(v->ph * 1.004);
+            x = osc(v->ph) + 0.25 * osc(2 * v->ph) + 0.5 * osc(v->ph * 1.004);
         } else if (v->kind == nBass) {
             env = fmin2(1, v->t * 60) * v->dec;
-            x = sin(v->ph) + 0.2 * sin(2 * v->ph);
+            x = osc(v->ph) + 0.2 * osc(2 * v->ph);
         } else {
             env = fmin2(1, v->t * 250) * v->dec;
-            x = sin(v->ph + 1.1 * env * sin(2 * v->ph)); // an electric-piano bell that mellows as it fades
+            x = osc(v->ph + 1.1 / (2 * M_PI) * env * osc(2 * v->ph)); // an electric-piano bell that mellows as it fades
         }
         if (v->kind != nPad || v->released) {
             v->dec *= v->k; // a pad holds until the next chord lets it go
@@ -211,7 +214,7 @@ static void music(SoundSynth *s, double *lo, double *ro) {
     s->mlpL += (ml - s->mlpL) * 0.25; // rolls off the top like worn tape
     s->mlpR += (mr - s->mlpR) * 0.25;
     // a light 16 Hz pulse, 12 to the beat: Woods et al. 2024 found it helps listeners with ADHD symptoms hold attention
-    double g = 1.425 * (1 - 0.125 * (1 - cos(2 * M_PI * 16 * s->t)));
+    double g = 1.425 * (1 - 0.125 * (1 - osc(16 * s->t + 0.25)));
     lo[0] += s->mlpL * g;
     ro[0] += s->mlpR * g;
 }
@@ -252,7 +255,8 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         s->waterA += (n - s->waterA) * 0.12;
         s->waterB += (s->waterA - s->waterB) * 0.03;
         double bp = s->waterA - s->waterB;
-        double bub = fabs(sin(s->t * 5.3) + sin(s->t * 7.9 + 2) + sin(s->t * 3.1 + 4));
+        double bub = fabs(osc(s->t * 5.3 / (2 * M_PI)) + osc((s->t * 7.9 + 2) / (2 * M_PI)) +
+                          osc((s->t * 3.1 + 4) / (2 * M_PI)));
         double w = bp * c.Water * (0.25 + 0.25 * bub);
         l = l + w * (1 - 0.6 * c.WaterPan);
         r = r + w * (1 + 0.6 * c.WaterPan);
@@ -307,8 +311,8 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
             soundCricket k = s->crickets[i];
             double ph = fmod(s->t + k.off, k.period);
             if (ph < 0.12) {
-                double pulse = sin(M_PI * fmod(ph * 30, 1));
-                double v = sin(2 * M_PI * k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain);
+                double pulse = osc(fmod(ph * 30, 1) / 2);
+                double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain);
                 l = l + v * (0.3 + k.off / 2);
                 r = r + v * (1.3 - k.off / 2);
             }
@@ -355,9 +359,9 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                     break;
                 case sound_Oar:
                     // a slow dip and pull: soft, low water swelling then fading
-                    v.lp += (n - v.lp) * (0.08 + 0.1 * sin(M_PI * e));
+                    v.lp += (n - v.lp) * (0.08 + 0.1 * osc(e / 2));
                     x = v.lp * 0.35;
-                    env = sin(M_PI * e);
+                    env = osc(e / 2);
                     break;
                 default:
                     break;
@@ -369,14 +373,14 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                 x = noise(s) * v.amp * (1 - e);
                 break;
             case vBird: {
-                double f = (v.f0 + (v.f1 - v.f0) * e * e) * (1 + v.vd * sin(2 * M_PI * v.vib * v.t));
-                v.phase += 2 * M_PI * f * dt;
-                double env = sin(M_PI * e);
+                double f = (v.f0 + (v.f1 - v.f0) * e * e) * (1 + v.vd * osc(v.vib * v.t));
+                v.phase += f * dt;
+                double env = osc(e / 2);
                 if (v.song == 0) {
                     env = fmin2(1, e * 10) * (1 - e) * (1 - e); // chips snap on and die away
                 }
                 // a touch of second harmonic so it sounds like a throat, not a test tone
-                x = (sin(v.phase) + 0.25 * sin(2 * v.phase)) * env * v.amp;
+                x = (osc(v.phase) + 0.25 * osc(2 * v.phase)) * env * v.amp;
                 break;
             }
             default:

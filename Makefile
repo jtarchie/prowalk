@@ -121,7 +121,7 @@ WEB_OPT  ?= -O3
 # WEB_THREADS=1 (with its own WEB dir) builds for browsers that allow shared memory: every object needs -pthread, and
 # the workers must exist before the first frame, since the page's own thread can't wait for one to start.
 WEB_PT   := $(if $(WEB_THREADS),-pthread,)
-WEB_LINK := $(if $(WEB_THREADS),-pthread -sPTHREAD_POOL_SIZE=12,)
+WEB_LINK := $(if $(WEB_THREADS),-pthread -sPTHREAD_POOL_SIZE=12 -sAUDIO_WORKLET=1 -sWASM_WORKERS=1,)
 # EM_ASM and EM_JS need GNU extensions, so the web objects build as gnu17; native stays strict c17
 WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128 $(WEB_PT)
 

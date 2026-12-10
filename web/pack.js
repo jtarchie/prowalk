@@ -22,6 +22,8 @@
     Module.instantiateWasm = (imports, done) => { WebAssembly.instantiate(parts[1], imports).then(r => done(r.instance, r.module)); return {}; };
     const s = document.createElement("script");
     s.src = Module.mainScriptUrlOrBlob = URL.createObjectURL(new Blob([parts[0]], { type: "text/javascript" })); // workers load it too
+    const locate = Module.locateFile; // the audio worklet asks for the script by name
+    Module.locateFile = (f, dir) => f.endsWith(".js") ? s.src : locate ? locate(f, dir) : dir + f;
     document.body.appendChild(s);
   } catch (e) {
     document.getElementById("status").textContent = "could not load the game: " + e;

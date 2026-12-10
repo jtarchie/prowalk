@@ -16,6 +16,9 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef __EMSCRIPTEN_PTHREADS__
+#include <emscripten/webaudio.h>
+#endif
 
 #ifndef PROWALK_VERSION
 #define PROWALK_VERSION "dev"
@@ -30,6 +33,71 @@ static double stat_since, tps, fps;
 static bool done;
 
 static void audio_cb(void *buf, unsigned int frames) { sound_Synth_ReadF32(synth, buf, (int)frames); }
+
+static AudioStream stream;
+
+static void stream_start(void) {
+    InitAudioDevice();
+    SetAudioStreamBufferSizeDefault(4096); // ~100 ms at 44.1 kHz, like the Go build's buffer
+    stream = LoadAudioStream(sound_Rate, 32, 2);
+    SetAudioStreamCallback(stream, audio_cb);
+    PlayAudioStream(stream);
+}
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+// raylib's web audio runs the synth on the page's thread, where a slow frame is a dropout; a worklet has its own thread
+enum { worklet_block = 128 };
+static _Alignas(16) uint8_t worklet_stack[128 * 1024];
+
+static bool worklet_process(int nin, const AudioSampleFrame *in, int nout, AudioSampleFrame *out, int np,
+                            const AudioParamFrame *params, void *user) {
+    (void)nin, (void)in, (void)np, (void)params, (void)user;
+    if (nout < 1 || out[0].numberOfChannels < 2) {
+        return true;
+    }
+    int n = out[0].samplesPerChannel;
+    for (int at = 0; at < n; at += worklet_block) {
+        float lr[2 * worklet_block];
+        int m = n - at < worklet_block ? n - at : worklet_block;
+        sound_Synth_ReadF32(synth, lr, m);
+        for (int i = 0; i < m; i++) { // the worklet wants each channel in its own run
+            out[0].data[at + i] = lr[2 * i];
+            out[0].data[n + at + i] = lr[2 * i + 1];
+        }
+    }
+    return true;
+}
+
+static void worklet_processor_ready(EMSCRIPTEN_WEBAUDIO_T ctx, bool ok, void *user) {
+    (void)user;
+    if (!ok) {
+        stream_start();
+        return;
+    }
+    int channels[1] = {2};
+    EmscriptenAudioWorkletNodeCreateOptions o = {
+        .numberOfInputs = 0, .numberOfOutputs = 1, .outputChannelCounts = channels};
+    EMSCRIPTEN_WEBAUDIO_T node = emscripten_create_wasm_audio_worklet_node(ctx, "prowalk", &o, worklet_process, NULL);
+    emscripten_audio_node_connect(node, ctx, 0, 0);
+}
+
+static void worklet_thread_ready(EMSCRIPTEN_WEBAUDIO_T ctx, bool ok, void *user) {
+    (void)user;
+    if (!ok) {
+        stream_start(); // an old browser still gets sound, from the page's thread
+        return;
+    }
+    WebAudioWorkletProcessorCreateOptions o = {.name = "prowalk"};
+    emscripten_create_wasm_audio_worklet_processor_async(ctx, &o, worklet_processor_ready, NULL);
+}
+
+static void worklet_start(void) {
+    EmscriptenWebAudioCreateAttributes a = {.latencyHint = "playback", .sampleRate = sound_Rate};
+    EMSCRIPTEN_WEBAUDIO_T ctx = emscripten_create_audio_context(&a);
+    emscripten_start_wasm_audio_worklet_thread_async(ctx, worklet_stack, sizeof worklet_stack, worklet_thread_ready,
+                                                     NULL);
+}
+#endif
 
 static const int keymap[PK_COUNT] = {
     [PK_LEFT] = KEY_LEFT,
@@ -348,11 +416,11 @@ int main(int argc, char **argv) {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
     InitWindow(APP_W * 3, APP_H * 3, "prowalk");
     SetExitKey(KEY_NULL); // Escape shouldn't end a walk
-    InitAudioDevice();
-    SetAudioStreamBufferSizeDefault(4096); // ~100 ms at 44.1 kHz, like the Go build's buffer
-    AudioStream stream = LoadAudioStream(sound_Rate, 32, 2);
-    SetAudioStreamCallback(stream, audio_cb);
-    PlayAudioStream(stream);
+#ifdef __EMSCRIPTEN_PTHREADS__
+    worklet_start();
+#else
+    stream_start();
+#endif
     last_time = stat_since = GetTime();
 #ifdef __EMSCRIPTEN__
     fit_canvas_css();
