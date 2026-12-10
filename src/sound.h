@@ -44,6 +44,15 @@ typedef struct {
     double f, period, off;
 } soundCricket;
 
+#define sound_Notes 32
+
+// soundNote is one note of the music: phase, pitch, age, and a loudness that decays by k each sample.
+typedef struct {
+    uint8_t kind;
+    bool live, released;
+    double ph, f, t, amp, pan, dec, k;
+} soundNote;
+
 // SoundSynth yields float32 stereo samples; Set and Step are safe to call from the game loop.
 typedef struct {
     Mutex *mu;
@@ -51,6 +60,7 @@ typedef struct {
     VEC(SoundGround) queued;
     // ponytail: unsynchronised like Go's, a missed toggle frame is harmless; make it _Atomic if TSan complains
     bool Muted;
+    bool MusicOff; // ambience alone: tests weigh a footstep against the bare bed
     SoundParams cur;
     uint64_t rng;
     double t;
@@ -63,6 +73,9 @@ typedef struct {
     soundCricket crickets[3];
     double foot;
     double fallsLP;
+    soundNote notes[sound_Notes];
+    int eighth, chord, lead;
+    double mlpL, mlpR; // the music's tape filter
 } SoundSynth;
 
 SoundSynth *sound_New(uint64_t seed);

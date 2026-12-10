@@ -120,7 +120,7 @@ src/        the game
   art_*       every sprite and tile, generated in code
   world_*     the endless world: terrain, regions, where things stand
   game_*      the walker, dog, animals, boats, weather, sky, rendering, saving
-  sound_*     the synthesised ambience and footsteps
+  sound_*     the synthesised ambience, music and footsteps
   app.*       input, cards and menus, the view; no raylib in here
   main.c      the only file that touches raylib and the browser
 tests/      one test program per area, plus game_bench.c

@@ -21,6 +21,7 @@ SoundSynth *sound_New(uint64_t seed) {
     SoundSynth *s = xcalloc(1, sizeof *s);
     s->mu = mutex_new();
     s->rng = seed | 1;
+    s->lead = 4; // the melody starts mid-scale with room to wander either way
     for (int i = 0; i < 3; i++) {
         s->crickets[i].f = 3200 + synth_rand(s) * 600;
         s->crickets[i].period = 0.7 + synth_rand(s) * 0.6;
@@ -109,6 +110,112 @@ static double step_dur(SoundGround g) {
 
 static void voice_push(SoundSynth *s, soundVoice v) { vec_push(&s->voices, v); }
 
+enum { nPad, nKeys, nLead, nBass };
+
+// 80 bpm, chosen so a full-pace footstep (18 px at 48 px/s) lands once per eighth
+static const double eighthS = 0.375;
+
+// bass note then four pad notes, all inside A minor so no change of chord jars
+static const int chords[6][5] = {
+    {45, 60, 64, 67, 71}, // Am9
+    {41, 57, 60, 64, 67}, // Fmaj9
+    {38, 53, 57, 60, 64}, // Dm9
+    {48, 55, 59, 60, 64}, // Cmaj7
+    {40, 55, 59, 62, 64}, // Em7
+    {43, 57, 59, 62, 67}, // Gadd9
+};
+static const int penta[] = {57, 60, 62, 64, 67, 69, 72, 74, 76};
+
+static void note_play(SoundSynth *s, uint8_t kind, int midi, double amp, double pan) {
+    static const double fade[] = {1.6, 2.2, 3.2, 1.3}; // how fast each instrument dies away, per second
+    for (int i = 0; i < sound_Notes; i++) {
+        if (!s->notes[i].live) {
+            s->notes[i] = (soundNote){.kind = kind,
+                                      .live = true,
+                                      .f = 440 * pow(2, (midi - 69) / 12.0),
+                                      .amp = amp,
+                                      .pan = pan,
+                                      .dec = 1,
+                                      .k = exp(-fade[kind] * dt)};
+            return;
+        }
+    }
+}
+
+// music_eighth picks what sounds on this eighth; every choice is a dice roll, so the tune never comes round again.
+static void music_eighth(SoundSynth *s, int n) {
+    int inBar = n % 8;
+    if (inBar == 0) {
+        for (int i = 0; i < sound_Notes; i++) {
+            s->notes[i].released = true;
+        }
+        int next = s->chord;
+        while (next == s->chord) {
+            next = synth_rand(s) < 0.35 ? (int)(synth_rand(s) * 2) : (int)(synth_rand(s) * 6); // lean home to Am and F
+        }
+        s->chord = next;
+        for (int i = 1; i < 5; i++) {
+            note_play(s, nPad, chords[next][i], 0.05, 0.3 + 0.1 * i);
+        }
+        note_play(s, nBass, chords[next][0], 0.16, 0.5);
+    }
+    const int *ch = chords[s->chord];
+    if (inBar == 5 && synth_rand(s) < 0.4) {
+        note_play(s, nBass, ch[0], 0.10, 0.5);
+    }
+    if (inBar % 2 == 0 && synth_rand(s) < 0.55) {
+        note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)], 0.07, 0.35);
+        if (synth_rand(s) < 0.3) {
+            note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)] + 12, 0.04, 0.6);
+        }
+    }
+    if (synth_rand(s) < 0.28) { // a wandering melody, mostly rests
+        int at = s->lead + (int)(synth_rand(s) * 5) - 2;
+        s->lead = at < 0 ? 0 : at > 8 ? 8 : at;
+        note_play(s, nLead, penta[s->lead] + 12, 0.045, 0.65);
+    }
+}
+
+// music is quiet lofi under the ambience: pad chords, soft keys, a sparse melody and a bass, on worn tape.
+static void music(SoundSynth *s, double *lo, double *ro) {
+    if (s->t >= s->eighth * eighthS + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
+        music_eighth(s, s->eighth++);
+    }
+    double wob = 1 + 0.0025 * sin(2 * M_PI * 0.37 * s->t) + 0.0008 * sin(2 * M_PI * 2.9 * s->t); // tape wow and flutter
+    double ml = 0, mr = 0;
+    for (int i = 0; i < sound_Notes; i++) {
+        soundNote *v = &s->notes[i];
+        if (!v->live) {
+            continue;
+        }
+        v->ph += 2 * M_PI * v->f * wob * dt;
+        double x, env;
+        if (v->kind == nPad) {
+            env = fmin2(1, v->t / 0.8) * v->dec;
+            x = sin(v->ph) + 0.25 * sin(2 * v->ph) + 0.5 * sin(v->ph * 1.004);
+        } else if (v->kind == nBass) {
+            env = fmin2(1, v->t * 60) * v->dec;
+            x = sin(v->ph) + 0.2 * sin(2 * v->ph);
+        } else {
+            env = fmin2(1, v->t * 250) * v->dec;
+            x = sin(v->ph + 1.1 * env * sin(2 * v->ph)); // an electric-piano bell that mellows as it fades
+        }
+        if (v->kind != nPad || v->released) {
+            v->dec *= v->k; // a pad holds until the next chord lets it go
+        }
+        v->t += dt;
+        v->live = v->dec > 0.02; // a tail this faint is under the wind, and every live note costs a phone
+        ml += x * env * v->amp * (1 - v->pan);
+        mr += x * env * v->amp * v->pan;
+    }
+    s->mlpL += (ml - s->mlpL) * 0.25; // rolls off the top like worn tape
+    s->mlpR += (mr - s->mlpR) * 0.25;
+    // a light 16 Hz pulse, 12 to the beat: Woods et al. 2024 found it helps listeners with ADHD symptoms hold attention
+    double g = 1.425 * (1 - 0.125 * (1 - cos(2 * M_PI * 16 * s->t)));
+    lo[0] += s->mlpL * g;
+    ro[0] += s->mlpR * g;
+}
+
 static void sample(SoundSynth *s, double *lo, double *ro) {
     SoundParams c = s->cur;
     double l = 0, r = 0;
@@ -190,12 +297,9 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         voice_push(s, v);
     }
 
-    // a very quiet low drone underneath, a fifth that swells slowly, lower at night, for warmth
-    double root = 110 - 23 * c.Night;
-    double pad =
-        (sin(2 * M_PI * root * s->t) + 0.6 * sin(2 * M_PI * root * 1.5 * s->t)) * (0.012 + 0.006 * sin(s->t * 0.13));
-    l = l + pad;
-    r = r + pad;
+    if (!s->MusicOff) {
+        music(s, &l, &r);
+    }
 
     // crickets at night: short trains of pulses on a high carrier
     if (c.Night > 0.05) {
@@ -258,7 +362,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                 default:
                     break;
                 }
-                x *= env * v.amp * 1.75;
+                x *= env * v.amp * (v.ground == sound_Oar ? 1.75 : 1.05); // feet sit under the music; an oar is no hit
                 break;
             }
             case vDrop:
