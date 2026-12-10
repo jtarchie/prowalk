@@ -1,0 +1,13 @@
+# The walker above the legs. A legs file comes first and sets dz (how far the body rides up) and swing.
+cloak = revolve([(0, 3.2), (3.2, 3.2), (4.7, 4.6), (4.6, 6.5), (3.6, 8.6), (2.6, 9.6), (0, 9.6)], segs=16) | move(0, 0, dz)
+pack = box(2.6, 5, 4.6) | move(-4.6, 0, 6.6) | move(0, 0, dz)
+scarf = cyl(3.1, 1.2, segs=16) | move(0, 0, 9.9) | move(0, 0, dz)
+head = sphere(2.2, segs=16) | move(0.5, 0, 11.7) | move(0, 0, dz)
+_front = box(5, 6, 6) | move(2.3, 0, 0)
+hair = sphere(2.4, segs=16) | cut(_front) | move(0.5, 0, 11.8) | move(0, 0, dz)
+eye_l = box(0.5, 0.7, 0.8) | move(2.15, 1.4, 11.86) | move(0, 0, dz)
+eye_r = box(0.5, 0.7, 0.8) | move(2.15, -1.4, 11.86) | move(0, 0, dz)
+hand_l = sphere(0.8, segs=8) | move(0.6 + swing, 4.5, 5.4) | move(0, 0, dz)
+hand_r = sphere(0.8, segs=8) | move(0.6 - swing, -4.5, 5.4) | move(0, 0, dz)
+brim = cyl(7, 0.7, segs=20) | move(0, 0, 13.7) | move(0, 0, dz)
+crown = cone(4, 2.2, 3, segs=16) | move(0, 0, 15.5) | move(0, 0, dz)

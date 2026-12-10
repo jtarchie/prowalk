@@ -1,0 +1,24 @@
+# The fox. Units are sprite pixels, Z is up, it faces +X.
+# The tool sets ang first: the stride angle in degrees, 0 to stand. Legs swing in diagonal pairs.
+hip = 3.9
+leg = 3.8
+dz = leg * cos(rad(abs(ang))) + 0.95 * sin(rad(abs(ang))) - leg  # the body dips so the lowest paw edge stays on the ground
+# the near and far legs are staggered a pixel so all four show from the side
+leg_fl = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(5.2, 1.4, hip + dz)
+leg_fr = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(3.0, -1.4, hip + dz)
+leg_bl = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(-3.8, 1.4, hip + dz)
+leg_br = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(-6.0, -1.4, hip + dz)
+body = sphere(1, segs=16) | scale(7.5, 2.6, 2.6) | move(0, 0, 5.6 + dz)
+chest = sphere(1, segs=12) | scale(1.8, 1.9, 2.0) | move(6.3, 0, 5.3 + dz)
+head = sphere(1, segs=16) | scale(3.3, 3.0, 2.9) | move(7.6, 0, 10.0 + dz)
+cheek = sphere(1, segs=12) | scale(2.3, 2.9, 1.5) | move(9.0, 0, 8.6 + dz)
+snout = cone(1.6, 0.8, 3.2, segs=10) | rot(0, 90, 0) | move(11.4, 0, 9.0 + dz)
+nose = sphere(0.7, segs=8) | move(13.2, 0, 9.1 + dz)
+eye_l = box(0.6, 0.8, 0.9) | move(9.5, 2.2, 10.6 + dz)
+eye_r = box(0.6, 0.8, 0.9) | move(9.5, -2.2, 10.6 + dz)
+ear_l = cone(1.4, 0.7, 2.0, segs=8) | move(6.4, 1.7, 13.4 + dz)
+ear_r = cone(1.4, 0.7, 2.0, segs=8) | move(6.4, -1.7, 13.4 + dz)
+eartip_l = cone(0.7, 0.1, 1.3, segs=8) | move(6.4, 1.7, 15.0 + dz)
+eartip_r = cone(0.7, 0.1, 1.3, segs=8) | move(6.4, -1.7, 15.0 + dz)
+tail = sphere(1, segs=12) | scale(4.6, 2.0, 2.0) | rot(0, 25, 0) | move(-9.6, 0, 7.4 + dz)
+tip = sphere(1.6, segs=10) | move(-13.0, 0, 9.2 + dz)

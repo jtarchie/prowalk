@@ -44,7 +44,7 @@ sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 
 | `cppcheck` | a second linter | `make check` |
 | `emcc` (Emscripten 7) | the browser build | `make web`, `make serve`, `make pack` |
 | `python3` | the local web server and the packing scripts | `make serve`, `make pack` |
-| `node`, `numpy` | rebuilding the walker's sprites from its 3D model | `python3 tools/walker3d.py` |
+| `node`, `numpy` | rebuilding the walker's sprites from its 3D model | `python3 tools/sprites3d.py walker` |
 
 Only want to play or change the game on the desktop? `zig` and a system compiler are enough.
 If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.

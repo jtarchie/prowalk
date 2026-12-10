@@ -1,0 +1,10 @@
+# The walker's legs, standing or mid-stride. Units are sprite pixels, Z is up, the walker faces +X.
+# The tool sets ang first: the stride angle in degrees, 0 to stand.
+hip = 4.5
+leg = 3.4
+dz = (leg + 1.1) * cos(rad(abs(ang))) + 1.7 * sin(rad(abs(ang))) - hip  # the lowest boot corner stays on the ground
+swing = ang / 28 * 1.2  # hands swing against the legs
+leg_l = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(0, 1.3, hip + dz)
+boot_l = box(2.6, 1.9, 1.2) | move(0.4, 0, 0 - leg - 0.5) | rot(0, 0 - ang, 0) | move(0, 1.3, hip + dz)
+leg_r = cyl(0.95, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(0, -1.3, hip + dz)
+boot_r = box(2.6, 1.9, 1.2) | move(0.4, 0, 0 - leg - 0.5) | rot(0, ang, 0) | move(0, -1.3, hip + dz)
