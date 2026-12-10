@@ -52,27 +52,8 @@ static const ArtRamp fur_dog = ART_RAMP_OF(fur_dog_);
 static const Color fur_ear_[] = {ART_RGB(0x3e2a2e), ART_RGB(0x60402e), ART_RGB(0x805640)};
 static const ArtRamp fur_ear = ART_RAMP_OF(fur_ear_);
 
-static const char *const dogBody[] = {"...............EE.....", "..............EDDDD...", "..............DDDeDD..",
-                                      "..............DDDDDDn.", "..TT..........DDDCC...", ".TT...........DDCC....",
-                                      ".T..DDDDDDDDDDDDCC....", "..DDDDDDDDDDDDDDC.....", "..DDDDDDDDDDDDDD......",
-                                      "...DDDDDDDDDDDD.......", "...DD.DD....DD.DD.....", "...DD.DD....DD.DD.....",
-                                      "...DD.DD....DD.DD.....", "...ss.ss....ss.ss....."};
-static const char *const dogSniff[] = {"......................", "......................", "......................",
-                                       "......................", "..TT..................", ".TT...................",
-                                       ".T..DDDDDDDDDDDE......", "..DDDDDDDDDDDDDEDD....", "..DDDDDDDDDDDDDDDeD...",
-                                       "...DDDDDDDDDDDDCDDDn..", "...DD.DD....DD.DD.....", "...DD.DD....DD.DD.....",
-                                       "...DD.DD....DD.DD.....", "...ss.ss....ss.ss....."};
-static const char *const dogSit[] = {"......................", "............EE........", "...........EDDDD......",
-                                     "..........DDDDeDD.....", "..........DDDDDDDn....", "..........DDDDCC......",
-                                     ".........DDDDDCC......", "........DDDDDDCC......", "..T....DDDDDDDCC......",
-                                     "..TT...DDDDDDDCC......", "...TTDDDDDDDDD.CC.....", ".....DDDDDDDDs.ss.....",
-                                     ".....ssss.....ss......"};
 static const Color fur_marmot_[] = {ART_RGB(0x5a4038), ART_RGB(0x86644a), ART_RGB(0xae8a5e), ART_RGB(0xcaa878)};
 static const ArtRamp fur_marmot = ART_RAMP_OF(fur_marmot_);
-
-static const char *const dogLie[] = {"......................", "......................", "........DDDDDDD.......",
-                                     "......DDDDDDDDDDD.....", ".....DDDDDDDDDDDDDEE..", "....DDDDDDDDDDDDDDEDD.",
-                                     "...TDDDDDDDDDDDDDDDDDn", "...TTDDDDDDDDDDDDDCCs.", "....TTTTCCCCCCCCCCss.."};
 
 #define MAXFRAMES 40
 
@@ -102,7 +83,7 @@ static const struct {
 } turned[] = {{"walker", &art_walkerTurns}, {"fox", &art_foxTurns},     {"deer", &art_deerTurns},
               {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
               {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
-              {"duck", &art_duckTurns}};
+              {"duck", &art_duckTurns},     {"dog", &art_dogTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -115,21 +96,6 @@ ArtRows art_rows(const char *const *r, int n) {
         out.r[i] = r[i];
     }
     return out;
-}
-
-ArtRows art_append(ArtRows a, const char *const *more, int n) {
-    if (a.n + n > ART_MAXROWS) {
-        abort();
-    }
-    for (int i = 0; i < n; i++) {
-        a.r[a.n++] = more[i];
-    }
-    return a;
-}
-
-ArtRows art_with(ArtRows body, const char *const *legs, int n) {
-    body.n -= n;
-    return art_append(body, legs, n);
 }
 
 static creature *findCreature(const char *name) {
@@ -320,20 +286,6 @@ static void defineCreatures(void) {
     c->ramps['s'] = &fur_dog;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";
-    ArtRows dog = ART_ROWS(dogBody);
-    art_setFrame("dog", "idle", dog);
-    ArtRows wag = art_rows(ART_LIST(dogBody[0], dogBody[1], dogBody[2], "TT............DDDDDDn.",
-                                    ".TT...........DDDCC...", "..TT..........DDCC....", "...TDDDDDDDDDDDDCC...."));
-    art_setFrame("dog", "wag", art_append(wag, dogBody + 7, ART_N(dogBody) - 7));
-    art_setFrame("dog", "walkA",
-                 art_with(dog, ART_LIST("...DD..DD...DD..DD....", "..DD....DD.DD....DD...", "..DD.....DDDD.....DD..",
-                                        "..ss......ssss.....ss.")));
-    art_setFrame("dog", "walkB",
-                 art_with(dog, ART_LIST("....DDDD.....DDDD.....", "....DDDD.....DDDD.....", "....DD.DD....DD.DD....",
-                                        "....ss.ss....ss.ss....")));
-    art_setFrame("dog", "sniff", ART_ROWS(dogSniff));
-    art_setFrame("dog", "sit", ART_ROWS(dogSit));
-    art_setFrame("dog", "lie", ART_ROWS(dogLie));
 
     c = newCreature("walker", 6);
     c->ramps['H'] = &fur_hat;
@@ -366,7 +318,6 @@ static void shadeTurned(void) {
 
 void art_initCreatures(void) {
     defineCreatures();
-    art_viewsInit();
     creature none = {0};
     ArtRows empty = {{0}, 0};
     nobody = shadeRegions(&empty, &none);

@@ -647,11 +647,10 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         const GameDog *dg = g->dog;
         bool left;
         const char *f = game_Dog_Frame(dg, g->Tick, p, &left);
-        gameDrawable e = {.s = art_Creature("dog", f),
+        gameDrawable e = {.s = art_Turned("dog", f, dg->turn),
                           .x = (int)round(dg->X) - ox,
                           .y = ground(g, dg->X, dg->Y, oy),
                           .row = (int)floor(dg->Y),
-                          .flip = left,
                           .shadow = !dg->Swimming};
         double dep = world_World_Depth(g->World, dg->X, dg->Y);
         if (dep > 0 && !dg->Swimming) {

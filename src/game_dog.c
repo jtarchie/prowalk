@@ -72,6 +72,8 @@ void game_Game_adopt(Game *g, WorldThing t) {
     d->ty = (double)t.WY;
     d->wait = 40;
     d->sector = 2;
+    d->HX = d->ex = 1;
+    d->turn = art_Turns / 4;
     d->rng = rand_pcg(t.Var, (uint64_t)(int64_t)g->Tick);
     g->dog = d;
 }
@@ -129,6 +131,11 @@ static void lost(Game *g, GameDog *d) {
 
 // turn faces the dog along (x,y) with the walker's 8-way steadying, and holds each view a moment.
 static void turn(GameDog *d, double x, double y) {
+    double l = hypot(x, y);
+    if (l > 0) {
+        d->HX = x / l;
+        d->HY = y / l;
+    }
     if (d->hold < dogHold) {
         return;
     }
@@ -137,10 +144,8 @@ static void turn(GameDog *d, double x, double y) {
         d->sector = s;
         d->hold = 0;
     }
-    if (game_sectorViews[s].side == 1) {
-        d->left = false;
-    } else if (game_sectorViews[s].side == -1) {
-        d->left = true;
+    if (game_sectorSide[s] != 0) {
+        d->left = game_sectorSide[s] < 0;
     }
 }
 
@@ -164,6 +169,7 @@ void game_Game_updateDog(Game *g) {
     const GamePlayer *p = &g->Player;
     d->t++;
     d->hold++;
+    d->turn = game_easeTurn(&d->ex, &d->ey, d->HX, d->HY, d->turn);
     int n = d->trail.len;
     if (p->Moving && (n == 0 || hypot(p->X - d->trail.data[n - 1].x, p->Y - d->trail.data[n - 1].y) >= 2)) {
         vec_push(&d->trail, ((gameXY){p->X, p->Y}));
@@ -309,7 +315,7 @@ void game_Game_updateDog(Game *g) {
     }
 }
 
-// Frame picks the dog's sprite frame and whether it is mirrored to face left.
+// Frame picks the dog's pose, and reports whether it faces left (for its wake).
 const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool *left) {
     left[0] = d->left;
     if (d->Swimming) {
@@ -323,12 +329,8 @@ const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool
     }
     if (d->moving) {
         int step = (int)(d->dist / 5) % 4;
-        static const char *const cycle[5][4] = {
-            {"frontA", "front", "frontB", "front"}, {"backA", "back", "backB", "back"},
-            {"walkA", "idle", "walkB", "idle"},     {"front3A", "front3", "front3B", "front3"},
-            {"back3A", "back3", "back3B", "back3"},
-        };
-        return cycle[game_sectorViews[d->sector].v][step];
+        static const char *const cycle[4] = {"walkA", "idle", "walkB", "idle"};
+        return cycle[step];
     }
     if (p->Sitting && !d->homeward) {
         return "lie";

@@ -228,7 +228,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Signpost:
         return art_Signpost(t->Var);
     case world_Dog:
-        return art_Creature("dog", "lie");
+        return art_Turned("dog", "lie", art_Turns / 4);
     case world_Cairn:
         return art_Cairn(t->Var);
     case world_HollowLog:

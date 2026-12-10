@@ -1,0 +1,12 @@
+{"cols": 27, "rows": 21, "below": 4, "elev": 25.0, "letters": {"leg": "s", "body": "D", "chest": "C", "neck": "D", "throat": "C", "head": "D", "snout": "C", "nose": "n", "eye": "e", "ear": "E", "tail": "T", "foot": "s", "haunch": "D", "thigh": "D"}, "detail": {"e": 4, "n": 4}, "poses": [
+  ["idle", ["dog", "dog_head"], {"ang": 0, "tilt": 35, "yaw": 0, "nod": 0, "drop": 0, "roll": 0, "twist": 0, "earl": 18, "earr": 18}],
+  ["walkA", ["dog", "dog_head"], {"ang": 20, "tilt": 35, "yaw": 0, "nod": 0, "drop": 0, "roll": 0, "twist": 0, "earl": 18, "earr": 18}],
+  ["walkB", ["dog", "dog_head"], {"ang": -20, "tilt": 35, "yaw": 0, "nod": 0, "drop": 0, "roll": 0, "twist": 0, "earl": 18, "earr": 18}],
+  ["wag", ["dog", "dog_head"], {"ang": 0, "tilt": 55, "yaw": 45, "nod": 0, "drop": 0, "roll": 0, "twist": 0, "earl": 18, "earr": 18}],
+  ["sniff", ["dog", "dog_head"], {"ang": 0, "tilt": 25, "yaw": 0, "nod": 75, "drop": 1.5, "roll": 0, "twist": 0, "earl": 5, "earr": 5}],
+  ["shakeA", ["dog", "dog_head"], {"ang": 0, "tilt": 35, "yaw": -30, "nod": 0, "drop": 0, "roll": 15, "twist": 15, "earl": 85, "earr": 18}],
+  ["shakeB", ["dog", "dog_head"], {"ang": 0, "tilt": 35, "yaw": 30, "nod": 0, "drop": 0, "roll": -15, "twist": -15, "earl": 18, "earr": 85}],
+  ["sit", ["dog_sit", "dog_head"], {"nod": -8, "twist": 0, "roll": 0, "earl": 18, "earr": 18}],
+  ["lie", ["dog_lie", "dog_head"], {"nod": -10, "twist": 0, "roll": 0, "earl": 18, "earr": 18}],
+  ["swim", ["dog_swim", "dog_head"], {"nod": 0, "twist": 0, "roll": 0, "earl": 18, "earr": 18, "bob": 0, "tilt": 55}],
+  ["swimB", ["dog_swim", "dog_head"], {"nod": -5, "twist": 0, "roll": 0, "earl": 18, "earr": 18, "bob": 1.1, "tilt": 40}]]}

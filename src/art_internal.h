@@ -29,13 +29,10 @@ typedef struct {
 } ArtRows;
 
 ArtRows art_rows(const char *const *r, int n);
-ArtRows art_with(ArtRows body, const char *const *legs, int n);
-ArtRows art_append(ArtRows a, const char *const *more, int n);
 #define ART_N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define ART_ROWS(a) art_rows((a), ART_N(a))
 #define ART_LIST(...) (const char *const[]){__VA_ARGS__}, ART_N(((const char *const[]){__VA_ARGS__}))
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
-void art_viewsInit(void);
 // artTurns is one generated table: grids holds nposes * art_Turns sprites of rows strings, each cols + 1 chars.
 typedef struct {
     const char *const *poses;
@@ -43,7 +40,7 @@ typedef struct {
     const char *grids;
 } artTurns;
 extern const artTurns art_walkerTurns, art_foxTurns, art_deerTurns, art_rabbitTurns, art_goatTurns, art_marmotTurns,
-    art_heronTurns, art_squirrelTurns, art_duckTurns;
+    art_heronTurns, art_squirrelTurns, art_duckTurns, art_dogTurns;
 
 // ponytail: thin libm aliases kept so game_*.c compiles; a later sweep renames callers to libm directly.
 static inline double art_hypot(double p, double q) { return hypot(p, q); }

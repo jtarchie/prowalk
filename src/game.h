@@ -27,16 +27,6 @@ typedef struct {
 
 // ---------- player.go ----------
 
-// GameView is which way the dog's sprite faces; the side and three-quarter views are mirrored.
-typedef uint8_t GameView;
-enum {
-    game_Front,
-    game_Back,
-    game_Side,
-    game_FrontSide, // three-quarter, walking down and across
-    game_BackSide,  // three-quarter, walking up and across
-};
-
 typedef struct {
     double X, Y;
     double pace;
@@ -208,8 +198,10 @@ typedef struct {
     int shake; // ticks left shaking off water
     int swum;  // ticks since it started swimming
     double dist;
-    int sector; // 8-way view, as for the walker
-    int hold;   // ticks since the view last changed
+    int sector;            // 8-way heading, steadied as for the walker; picks left
+    double HX, HY, ex, ey; // heading and its eased copy, as for the walker
+    int turn;
+    int hold; // ticks since the view last changed
     bool left;
     Rand rng;
     VEC(gameXY) trail; // the walker's footsteps, oldest first, about 2 px apart

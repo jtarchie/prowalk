@@ -1,0 +1,19 @@
+# The dog, standing. Units are sprite pixels, Z is up, it faces +X.
+# Joined with dog_head. The tool sets ang (stride, degrees), tilt and yaw (tail lean back and swing aside),
+# drop (px the neck root sinks to sniff) and roll (torso roll for the shake), plus dog_head's variables.
+hip = 4.4
+leg = 4.4
+dz = leg * cos(rad(abs(ang))) + 1.0 * sin(rad(abs(ang))) - leg  # the body dips so the lowest paw edge stays on the ground
+# the near and far legs are staggered so all four show from the side
+leg_fl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(5.0, 2.0, hip + dz)
+leg_fr = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(2.8, -2.0, hip + dz)
+leg_bl = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, ang, 0) | move(-4.4, 2.0, hip + dz)
+leg_br = cyl(1.0, leg, segs=8) | move(0, 0, 0 - leg / 2) | rot(0, 0 - ang, 0) | move(-6.6, -2.0, hip + dz)
+# the torso rolls about its own middle when shaking
+body = sphere(1, segs=16) | scale(7.0, 3.4, 2.7) | move(-1.2, 0, 0.3) | rot(roll, 0, 0) | move(0, 0, 6.4 + dz)
+chest = sphere(1, segs=12) | scale(1.6, 2.0, 2.1) | move(5.5, 0, 0.9) | rot(roll, 0, 0) | move(0, 0, 6.4 + dz)
+hx = 4.8
+hz = 7.6 - drop + dz
+_water = box(40, 40, 10) | move(0, 0, -20)  # nothing to cut on land
+# the tail rises from the rump; tilt leans it back, yaw swings it aside
+tail = sphere(1, segs=12) | scale(0.95, 0.95, 2.3) | move(0, 0, 2.0) | rot(0, 0 - tilt, 0) | rot(0, 0, yaw) | move(-7.8, 0, 7.2 + dz)

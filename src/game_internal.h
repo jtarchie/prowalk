@@ -34,11 +34,7 @@ void game_Player_easeTurn(GamePlayer *p);
 int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn);
 const ArtSprite *game_Actor_Sprite(const GameActor *a);
 
-typedef struct {
-    GameView v;
-    double side;
-} gameSectorView;
-extern const gameSectorView game_sectorViews[8];
+extern const int game_sectorSide[8];
 
 // ---------- chunks.go ----------
 

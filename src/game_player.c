@@ -23,11 +23,8 @@ static double groundPace(ArtSample s) {
     return 1;
 }
 
-// sectorViews maps the 8 sectors (0 = down-screen, then down-right, right… round to down-left) to a view and a side.
-const gameSectorView game_sectorViews[8] = {
-    {game_Front, 0}, {game_FrontSide, 1}, {game_Side, 1},  {game_BackSide, 1},
-    {game_Back, 0},  {game_BackSide, -1}, {game_Side, -1}, {game_FrontSide, -1},
-};
+// sectorSide is which way each of the 8 sectors (0 = down-screen, then round by the right) leans: 1 right, -1 left.
+const int game_sectorSide[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 
 #define sectorHold                                                                                                     \
     (10.0 / 45) // how far past a sector's edge a heading must swing before the view changes, as a fraction of 45°
@@ -61,9 +58,9 @@ void game_Player_face(GamePlayer *p, double ux, double uy) {
     p->HX = ux;
     p->HY = uy;
     p->sector = game_Sector(ux, uy, p->sector);
-    gameSectorView sv = game_sectorViews[p->sector];
-    if (sv.side != 0) {
-        p->Facing = sv.side;
+    int side = game_sectorSide[p->sector];
+    if (side != 0) {
+        p->Facing = side;
     } else if (fabs(ux) > 0.05) {
         p->Facing = copysign(1, ux);
     }

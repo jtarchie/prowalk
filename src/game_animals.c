@@ -50,8 +50,9 @@ GameActor *game_newActor(WorldThing t) {
     a->Y = (double)t.WY;
     a->tx = (double)t.WX;
     a->ty = (double)t.WY;
-    a->HX = a->ex = t.Flip ? -1 : 1;
-    a->turn = t.Flip ? art_Turns * 3 / 4 : art_Turns / 4;
+    a->turn = (int)((t.Var >> 8) % art_Turns); // each starts facing its own way, so one that never walks still varies
+    a->HX = a->ex = sin((double)a->turn * 2 * M_PI / art_Turns);
+    a->HY = a->ey = cos((double)a->turn * 2 * M_PI / art_Turns);
     a->rng = rand_pcg(t.Var, 5);
     a->wait = (int)(t.Var % 180);
     return a;

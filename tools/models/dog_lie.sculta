@@ -1,0 +1,14 @@
+# The dog lying on its belly, forelegs out in front, head up. Joined with dog_head. Units are sprite pixels, Z is up, it faces +X.
+_water = box(40, 40, 10) | move(0, 0, -20)  # nothing to cut on land
+hx = 4.6
+hz = 3.4
+body = sphere(1, segs=16) | scale(6.6, 3.5, 2.4) | move(-1.2, 0, 2.4)
+chest = sphere(1, segs=12) | scale(1.6, 2.2, 1.9) | move(4.0, 0, 2.6)
+# the folded hind legs bulge out at the sides, paws tucked forward
+thigh_l = sphere(1, segs=12) | scale(2.4, 1.0, 1.7) | move(-4.2, 2.9, 1.7)
+thigh_r = sphere(1, segs=12) | scale(2.4, 1.0, 1.7) | move(-4.2, -2.9, 1.7)
+foot_l = box(2.4, 1.8, 1.1) | move(-1.6, 3.0, 0.55)
+foot_r = box(2.4, 1.8, 1.1) | move(-1.6, -3.0, 0.55)
+leg_l = cyl(1.0, 5.0, segs=8) | rot(0, 90, 0) | move(6.4, 1.5, 1.0)
+leg_r = cyl(1.0, 5.0, segs=8) | rot(0, 90, 0) | move(6.4, -1.5, 1.0)
+tail = sphere(1, segs=12) | scale(2.8, 1.0, 0.95) | rot(0, 0, -20) | move(-9.4, -1.0, 0.95)

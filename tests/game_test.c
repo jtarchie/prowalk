@@ -340,7 +340,9 @@ static void test_animal_sprites(void) {
         {"fox", "idle"},    {"fox", "walkA"},  {"fox", "walkB"},     {"deer", "idle"},     {"deer", "walkA"},
         {"deer", "walkB"},  {"goat", "idle"},  {"goat", "walkA"},    {"goat", "walkB"},    {"rabbit", "idle"},
         {"hare", "idle"},   {"heron", "idle"}, {"heron", "step"},    {"squirrel", "idle"}, {"squirrel", "run"},
-        {"marmot", "idle"}, {"duck", "idle"},  {"marmot", "burrow"},
+        {"marmot", "idle"}, {"duck", "idle"},  {"marmot", "burrow"}, {"dog", "idle"},      {"dog", "walkA"},
+        {"dog", "walkB"},   {"dog", "wag"},    {"dog", "sniff"},     {"dog", "sit"},       {"dog", "lie"},
+        {"dog", "shakeA"},  {"dog", "shakeB"}, {"dog", "swim"},      {"dog", "swimB"},
     };
     const Color dark = {0x2a, 0x1e, 0x26, 255};
     int front = 0, away = 0, ahead = 0, behind = 0;
@@ -392,6 +394,32 @@ static void test_fox_faces_its_flight(void) {
         free(a);
     }
     world_World_free(w);
+}
+
+// the dog trots after a wandering walker without its facing twitching there and back
+static void test_dog_turns_do_not_flicker(void) {
+    Game *g = game_New(7);
+    game_Game_adopt(
+        g, (WorldThing){.Kind = world_Dog, .Var = 5, .WX = (int)g->Player.X + 25, .WY = (int)g->Player.Y + 10});
+    int flips = 0, changes = 0, prev = g->dog->turn, before = prev, since = 1000;
+    for (int i = 0; i < 5 * 60 * 60 && g->dog != NULL; i++) {
+        game_Game_Update(g, (GameInput){0});
+        if (g->dog == NULL) {
+            break;
+        }
+        int t = g->dog->turn;
+        since++;
+        if (t == prev) {
+            continue;
+        }
+        changes++;
+        flips += t == before && since < 12;
+        before = prev;
+        prev = t;
+        since = 0;
+    }
+    CHECK(changes > 50 && flips * 33 <= changes, "%d of %d dog turns flipped straight back", flips, changes);
+    game_Game_free(g);
 }
 
 // wandering turns smoothly: under 1 turn in 50 goes there and straight back within a fifth of a second
@@ -627,7 +655,7 @@ static void test_dog_no_flicker(void) {
         game_Game_adopt(g,
                         (WorldThing){.Kind = world_Dog, .WX = (int)(x - dx * 20), .WY = (int)(y - dy * 20), .Var = 5});
         run(g, 60, dir(dx, dy));
-        int turns = 0, sec = g->dog->sector;
+        int turns = 0, sec = g->dog->sector, facing = g->dog->turn, swings = 0;
         bool left = g->dog->left;
         for (int i = 0; i < 20 * 60; i++) {
             game_Game_Update(g, dir(dx, dy));
@@ -636,7 +664,11 @@ static void test_dog_no_flicker(void) {
                 sec = g->dog->sector;
                 left = g->dog->left;
             }
+            swings += g->dog->turn != facing;
+            facing = g->dog->turn;
         }
+        CHECK(swings == 0 && facing == s * art_Turns / 8,
+              "heading %d: the dog's sprite turned %d times, ended at turn %d", s, swings, facing);
         CHECK(turns == 0 && g->dog->sector == s, "heading %d: dog turned %d times, ended facing sector %d", s, turns,
               g->dog->sector);
         game_Game_free(g);
@@ -1527,6 +1559,7 @@ int main(void) {
     RUN(test_animal_sprites);
     RUN(test_fox_faces_its_flight);
     RUN(test_wander_turns_do_not_flicker);
+    RUN(test_dog_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);
     RUN(test_row_across);
     RUN(test_wander_takes_boats);

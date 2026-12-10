@@ -1,0 +1,8 @@
+# The dog swimming: z=0 is the water, everything under it is cut away. Joined with dog_head.
+# The tool sets bob (px the head rises) and tilt (how far back the tail lies), plus dog_head's variables.
+_water = box(40, 40, 10) | move(0, 0, -5)
+hx = 4.4
+hz = 1.6 + bob
+body = sphere(1, segs=16) | scale(7.0, 3.4, 2.7) | move(-1.2, 0, -0.4) | cut(_water)
+# the tail is a rudder: it rises from under the water and only its tip shows
+tail = sphere(1, segs=12) | scale(0.95, 0.95, 2.6) | move(0, 0, 2.2) | rot(0, 0 - tilt, 0) | move(-7.6, 0, -0.8) | cut(_water)
