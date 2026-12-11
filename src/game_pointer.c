@@ -43,6 +43,13 @@ bool game_Game_pick(Game *g, int x, int y, double *wx, double *wy) {
     return true;
 }
 
+// shown is the renderer's own test for a sprite's pixel: nearer ground hides it, and what is hidden cannot be pointed
+// at.
+static bool shown(const Game *g, int x, int y, int row) {
+    const gameView *v = &g->view;
+    return x >= 0 && y >= 0 && x < v->w && y < v->h && (int)v->rows[y * v->w + x] <= row;
+}
+
 // under finds the front-most actionable sprite (or the walker) at a frame pixel.
 static bool under(Game *g, int x, int y, gameHit *out) {
     for (int i = g->view.hits.len - 1; i >= 0; i--) {
@@ -53,7 +60,7 @@ static bool under(Game *g, int x, int y, gameHit *out) {
             dx = -dx;
         }
         int sx = s->AX + dx, sy = s->AY + y - h->e.y;
-        if (pt_in(pt(sx, sy), s->Img->rect) && image_at(s->Img, sx, sy).a != 0) {
+        if (pt_in(pt(sx, sy), s->Img->rect) && image_at(s->Img, sx, sy).a != 0 && shown(g, x, y, h->e.row)) {
             out[0] = *h;
             return true;
         }
@@ -254,7 +261,9 @@ void game_Game_drawPointer(Game *g, Image *img, int ox, int oy) {
                     if (e.flip) {
                         dx = s->AX - sx;
                     }
-                    image_set(img, e.x + dx, e.y + sy - s->AY, cursorCream);
+                    if (shown(g, e.x + dx, e.y + sy - s->AY, e.row)) { // a thing half behind a rise is outlined by half
+                        image_set(img, e.x + dx, e.y + sy - s->AY, cursorCream);
+                    }
                 }
             }
         }

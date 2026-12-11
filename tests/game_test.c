@@ -403,6 +403,34 @@ static GameActor *animal(WorldKind k, double x, double y, uint64_t var) {
     return game_newActor((WorldThing){.Kind = k, .Var = var, .WX = (int)x, .WY = (int)y});
 }
 
+// a seat behind a rise is not drawn, so the pointer must not find it: its outline used to hang over bare ground
+static void test_hidden_things_cannot_be_pointed_at(void) {
+    Game *g = game_New(7);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    game_Game_Draw(g, r);
+    const ArtSprite *s = art_Turned("bench", "rest", 0);
+    int x = 100, y = 100, row = g->view.rows[y * g->view.w + x];
+    int sx = 0, sy = 0; // any solid pixel of the bench goes under the cursor
+    for (int i = 0; i < rect_dx(s->Img->rect) * rect_dy(s->Img->rect) && image_at(s->Img, sx, sy).a == 0; i++) {
+        sx = i % rect_dx(s->Img->rect);
+        sy = i / rect_dx(s->Img->rect);
+    }
+    gameDrawable e = {
+        .s = s, .x = x - (sx - s->AX), .y = y - (sy - s->AY), .row = row, .acts = true, .thing = {.Kind = world_Bench}};
+    vec_clear(&g->view.hits);
+    vec_push(&g->view.hits, ((gameHit){e, e.thing, false}));
+    GameInput in = {.Pointer = true, .PX = x, .PY = y};
+    game_Game_usePointer(g, &in);
+    CHECK(g->ptr.hovering, "a bench standing on the ground under the cursor should be found");
+    g->view.hits.data[0].e.row = row - 10;
+    in.PX++; // a moved cursor, so it has not faded
+    g->view.hits.data[0].e.x++;
+    game_Game_usePointer(g, &in);
+    CHECK(!g->ptr.hovering, "ground ten rows nearer than the bench hides it, so there is nothing to point at");
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
 // a fox running from the walker faces the way it is going; it arcs, so its eased turn may trail by two facings
 static void test_fox_faces_its_flight(void) {
     World *w = world_New(7);
@@ -2095,6 +2123,7 @@ int main(void) {
     RUN(test_marmot_ducks_into_its_burrow);
     RUN(test_walker_faces_travel_direction);
     RUN(test_animals_shy_but_warm_to_stillness);
+    RUN(test_hidden_things_cannot_be_pointed_at);
     RUN(test_sector_holds);
     RUN(test_turn_holds);
     RUN(test_walker_sprites);
