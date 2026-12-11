@@ -94,8 +94,6 @@ typedef struct {
     int bi;
 } GameWander;
 
-void game_Wander_Dir(GameWander *wd, World *w, const GamePlayer *p, double *dx, double *dy);
-
 // ---------- sky.go ----------
 
 typedef struct {
@@ -364,6 +362,9 @@ typedef struct {
     GameChunks *Chunks;
     GamePlayer Player;
     GameWander Wander;
+    GameWander wanderWas;    // Wander before it was run a tick ahead, in case the walker is not where it planned from
+    double wanderX, wanderY; // where the walker stood for that run
+    bool wanderSat, wanderAhead;
     int idle;
     int Tick;
     double camX, camY;

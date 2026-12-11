@@ -66,17 +66,32 @@ typedef struct {
 } gameSpecies;
 gameSpecies game_Script_species(WorldKind k);
 bool game_Script_canStand(World *w, WorldKind k, double x, double y);
-// step runs one tick of as[0..n) in the script; false (an error, or no script) leaves every animal untouched.
-bool game_Script_step(GameActor *const *as, int n, World *w, double px, double py, int still, double night,
-                      double rain);
+// gameTick is everything one tick of the scripts needs; a character left NULL (or animals false) sits the tick out.
+typedef struct {
+    World *w;
+    Game *g; // NULL when a test steps animals with no game round them
+    const GamePlayer *p;
+    int still;
+    double night, rain;
+    GameActor *const *actors;
+    int n;
+    bool animals;
+    GameDog *dog;
+    GameWander *wander;
+    bool dogGone; // out: the dog has gone home
+} gameTick;
+void game_Script_tick(gameTick *t);
+bool game_Wander_seen(const GameWander *wd, int cx, int cy);
+void game_Wander_remember(GameWander *wd, int cx, int cy);
+bool game_Game_dogBefore(Game *g);
+void game_Game_dropDog(Game *g);
 bool game_Script_Load(const char *path); // C only: tests point it at other files
 const char *game_Script_Error(void);     // "" while the script is healthy
-bool game_Script_dog(Game *g);
 int game_Script_dogStay(void);
 int game_Script_dogBye(void);
 bool game_Game_animalComing(Game *g);
 bool game_isAnimal(WorldKind k);
-void game_Game_updateActors(Game *g);
+void game_Game_updateCharacters(Game *g);
 void game_Game_updateFlock(Game *g);
 
 bool game_Game_reachableBoat(Game *g, WorldThing *t);
@@ -97,7 +112,6 @@ int game_planDetour(World *w, double x0, double y0, double ux, double uy, double
 bool game_Game_homeDog(Game *g, WorldThing *t);
 bool game_Game_invite(Game *g);
 void game_Game_adopt(Game *g, WorldThing t);
-void game_Game_updateDog(Game *g);
 void game_Dog_free(GameDog *d);
 const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool *left);
 void game_Dog_face(GameDog *d, double x, double y);

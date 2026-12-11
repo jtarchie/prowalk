@@ -5,7 +5,7 @@ local depth, surface, hypot, random, random_int = depth, surface, hypot, random,
 local pace, face, dry_near, paw_print, say = pace, face, dry_near, paw_print, say
 local trail_count, trail_at, trail_clear = trail_count, trail_at, trail_clear
 
-dog = {
+local dog = {
   stay = 15 * 60 * 60, -- ticks it walks with you before heading home (60 a second)
   bye = 90, -- ticks it stops, looks back and wags before it goes
 }
@@ -61,8 +61,9 @@ local function lost(d, p)
   d.next = 1
 end
 
--- dog_step moves the dog one tick; returning "home" sends it back to doze where it was found.
-function dog_step(d, p, still)
+-- tick moves the dog one tick; setting d.gone sends it back to doze where it was found.
+function dog.tick(d, world)
+  local p, still = world.walker, world.still
   local toP = hypot(p.X - d.X, p.Y - d.Y)
   if not d.homeward and d.t > dog.stay and not p.sitting and not p.rowing then
     d.homeward = true
@@ -79,11 +80,17 @@ function dog_step(d, p, still)
   local following = false
   d.sniffing = false
   if d.homeward then
-    if toP > forget then return "home" end -- out of sight it is already home, curled up where it started
+    if toP > forget then
+      d.gone = true
+      return
+    end -- out of sight it is already home, curled up where it started
     d.tx = d.homeX
     d.ty = d.homeY
     speed = 1.0
-    if hypot(d.tx - d.X, d.ty - d.Y) < 2 then return "home" end
+    if hypot(d.tx - d.X, d.ty - d.Y) < 2 then
+      d.gone = true
+      return
+    end
   elseif toP > lost_at then
     lost(d, p)
     return
@@ -175,3 +182,5 @@ function dog_step(d, p, still)
   d.moving = true
   if ml > 1 then face(mx, my) end -- a dog nudging the last pixel onto its spot keeps the way it faces
 end
+
+characters.dog = dog

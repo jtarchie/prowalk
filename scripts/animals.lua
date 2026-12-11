@@ -6,12 +6,55 @@ local depth, height, hypot, random, random_int = depth, height, hypot, random, r
 local leash = 150 -- no animal goes farther than this from its home
 local gap = 9 -- two animals keep at least this far apart
 
-species = {
-  deer = { shy = 90, speed = 0.9, stroll = 0.3, bolt = 70, range = 50, pause = 240, when = "twilight", herd = 2, watch = true, friendly = true },
+local species = {
+  deer = {
+    shy = 90,
+    speed = 0.9,
+    stroll = 0.3,
+    bolt = 70,
+    range = 50,
+    pause = 240,
+    when = "twilight",
+    herd = 2,
+    watch = true,
+    friendly = true,
+  },
   rabbit = { shy = 60, speed = 1.1, stroll = 0.35, bolt = 25, range = 30, pause = 120, how = "zig", friendly = true },
-  fox = { shy = 80, speed = 1.0, stroll = 0.4, bolt = 40, range = 90, pause = 300, how = "arc", when = "night", watch = true },
-  duck = { shy = 50, speed = 0.5, stroll = 0.15, bolt = 20, range = 40, pause = 240, herd = 3, file = true, wet = true, water = true },
-  goat = { shy = 75, speed = 1.0, stroll = 0.3, bolt = 45, range = 40, pause = 240, how = "up", herd = 2, watch = true, wet = true },
+  fox = {
+    shy = 80,
+    speed = 1.0,
+    stroll = 0.4,
+    bolt = 40,
+    range = 90,
+    pause = 300,
+    how = "arc",
+    when = "night",
+    watch = true,
+  },
+  duck = {
+    shy = 50,
+    speed = 0.5,
+    stroll = 0.15,
+    bolt = 20,
+    range = 40,
+    pause = 240,
+    herd = 3,
+    file = true,
+    wet = true,
+    water = true,
+  },
+  goat = {
+    shy = 75,
+    speed = 1.0,
+    stroll = 0.3,
+    bolt = 45,
+    range = 40,
+    pause = 240,
+    how = "up",
+    herd = 2,
+    watch = true,
+    wet = true,
+  },
   marmot = { shy = 55, burrow = true },
   heron = { shy = 60, speed = 0.5, stroll = 0.1, bolt = 15, range = 25, pause = 600, wet = true, wade = true },
   squirrel = { shy = 70, speed = 1.5, stroll = 0.5, bolt = 20, range = 25, pause = 90, how = "tree" },
@@ -19,20 +62,21 @@ species = {
 }
 
 for _, s in pairs(species) do
-  for _, k in ipairs { "shy", "speed", "stroll", "bolt", "range", "pause", "herd" } do s[k] = s[k] or 0 end
+  for _, k in ipairs({ "shy", "speed", "stroll", "bolt", "range", "pause", "herd" }) do
+    s[k] = s[k] or 0
+  end
 end
 
 -- an animal's var is its own fixed 64-bit number; this is var % m with var read as unsigned, as the game reads it
 local function part(var, m) return ((var >> 1) % m * 2 + (var & 1)) % m end
 
 -- can_stand says whether an animal of this kind may be at a spot: ducks out on the water, herons in the shallows.
-function can_stand(kind, x, y)
+local function can_stand(kind, x, y)
   local s, d = species[kind], depth(x, y)
   if s.water then return d > 3 end
   if s.wade then return d > 0.2 and d < 2.3 end
   return d < 0.5
 end
-local can_stand = can_stand
 
 -- awake is how lively a kind is at this hour and in this weather, 0.3 (mostly standing) to 1.
 local function awake(s, night, rain)
@@ -51,7 +95,7 @@ end
 local function flight_dir(a, s, close, ax, ay)
   local rot = 0
   if close then
-    -- the walker is nearly on it: no style, just away
+    rot = 0 -- the walker is nearly on it: no style, just away
   elseif s.how == "arc" then
     rot = (a.var & 1) ~= 0 and 0.9 or -0.9 -- a fox circles off to one side, always the same side
   elseif s.how == "zig" then
@@ -190,8 +234,13 @@ local function move(a, px, py, still, night, rain, seen, n, self, s)
     a.ty = a.Y
     a.wait = 90 + random_int(a, 120)
     a.watch = s.watch and a.wait or 0
-  elseif s.friendly and still > 300 and d > 1 and d < s.shy + s.bolt + 60 and
-      hypot(dx / d * near + px - hx, dy / d * near + py - hy) < leash then
+  elseif
+    s.friendly
+    and still > 300
+    and d > 1
+    and d < s.shy + s.bolt + 60
+    and hypot(dx / d * near + px - hx, dy / d * near + py - hy) < leash
+  then
     if d < near + (a.moving and 4 or 10) then
       a.moving = false -- beside the still walker it keeps them company; strolling off only brings it back
       return
@@ -289,8 +338,10 @@ end
 
 local seen = {}
 
--- step_all moves the first n animals one tick; each sees the others as they were, so their order cannot matter.
-function step_all(actors, n, px, py, still, night, rain)
+-- tick moves every animal awake one tick; each sees the others as they were, so their order cannot matter.
+local function tick(actors, world)
+  local n, px, py = actors.n, world.walker.X, world.walker.Y
+  local still, night, rain = world.still, world.night, world.rain
   for i = 1, n do
     local a, o = actors[i], seen[i]
     if not o then
@@ -304,3 +355,5 @@ function step_all(actors, n, px, py, still, night, rain)
     step(actors[i], px, py, still, night, rain, seen, n, i)
   end
 end
+
+characters.animals = { species = species, tick = tick, can_stand = can_stand }

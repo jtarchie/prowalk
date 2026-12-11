@@ -22,12 +22,19 @@ where phones matter most. README.md has setup, controls and the full list of mak
   Use these; don't add parallel versions.
 - `src/art_*`, `world_*`, `game_*`, `sound_*`: one area each, one public header per area (`art.h`, ...) and an
   `*_internal.h` for what its files share. All art is generated in code; there are no image assets.
-- `scripts/animals.lua` and `scripts/dog.lua`: how the animals and the dog behave, in Lua, so people can change it
-  without a compiler; `scripts/README.md` is written for them. Both load into one Lua state. `src/game_script.c` hosts it: every bit of state stays in the C structs and is copied in and out
-  each tick, the dice and world queries stay in C, and a script error shows on the note card and moves nothing. The
-  scripts are compiled into every build (`build/gen/*_lua.h`); files in a `scripts` folder where the game starts
-  override them and are reloaded when they change. The dog's trail, facing and lifecycle (adopt, drop) stay in C. `game_isAnimal` must stay pure C
-  (bakers call it off the main thread). Move more behaviour to scripts the same way: state in C, one call a tick.
+- `scripts/*.lua`: how the animals (`animals.lua`), the dog (`dog.lua`) and the idle walker (`wander.lua`) behave, in
+  Lua, so people can change it without a compiler; `scripts/README.md` is written for them. All load into one Lua
+  state, and the game makes one call a tick: `tick(world)` in `main.lua`, which runs `characters.<name>.tick` for each
+  character present and hands back who failed. `src/game_script.c` hosts it: every bit of state stays in the C structs
+  and is copied in and out each tick through one field table per struct (`dogFields`, ...), the dice and world queries
+  stay in C, and a script error shows on the note card and leaves that character as it was. The scripts are compiled
+  into every build (`build/gen/*_lua.h`); files in a `scripts` folder where the game starts override them and are
+  reloaded when they change. To script another character: a field table, a slot in `gameTick`, a name in `main.lua`.
+- The wanderer plans a tick ahead so it can share that one call: `wanderSettle` in `src/game_game.c` keeps the plan
+  only if the walker is still where it was made from, else undoes it and plans again. The dog's trail and facing, the
+  landmarks the wanderer has passed and every lifecycle (wake, adopt, drop) stay in C. `game_isAnimal` must stay pure
+  C (bakers call it off the main thread).
+- `make lualint` (part of `make check`) runs `luacheck` and `stylua --check` on the scripts; `make fmt` formats them.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
@@ -82,8 +89,9 @@ where phones matter most. README.md has setup, controls and the full list of mak
 
 ## Tests
 
-- Tests run the real `scripts/animals.lua` from the repository's top folder. To prove a script port, step the old C and
-  the script side by side in a wasm build: there the two match bit for bit (natively C fuses multiply-adds).
+- Tests run the real scripts from the repository's top folder. To prove a script port or a change to the host, print a
+  running hash of every character's state from a wasm build before and after, over 100,000 ticks or more, and compare:
+  there the two match bit for bit (natively C fuses multiply-adds, so a script and the C it replaced differ).
 - `tests/<area>_test.c`, each its own program using `tests/test.h` (`CHECK`, `RUN`, `TEST_END`, `near`). They drive
   the game headless: scripted walks, clicks, boats, the dog, saving. Add a test with any behaviour change.
 - Nothing checks pictures. For a change to how something looks, take `build/shot` before and after and look at both.

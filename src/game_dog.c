@@ -91,12 +91,13 @@ void game_Dog_face(GameDog *d, double x, double y) {
     }
 }
 
-static void dropDog(Game *g) {
+void game_Game_dropDog(Game *g) {
     game_Dog_free(g->dog);
     g->dog = NULL;
 }
 
-void game_Game_updateDog(Game *g) {
+// dogBefore does the dog's part that stays in C, before its script runs; false when there is no dog to step.
+bool game_Game_dogBefore(Game *g) {
     GameDog *d = g->dog;
     if (d == NULL) {
         // the idle walker befriends about half the dogs it passes
@@ -106,7 +107,7 @@ void game_Game_updateDog(Game *g) {
                 game_Game_adopt(g, t);
             }
         }
-        return;
+        return false;
     }
     const GamePlayer *p = &g->Player;
     d->t++;
@@ -128,9 +129,7 @@ void game_Game_updateDog(Game *g) {
         d->trail.len = keep;
         d->next = 0;
     }
-    if (game_Script_dog(g)) { // scripts/dog.lua decides where it goes; true when it is home again
-        dropDog(g);
-    }
+    return true;
 }
 
 // Frame picks the dog's pose, and reports whether it faces left (for its wake).

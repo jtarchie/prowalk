@@ -411,7 +411,7 @@ static void test_dog_script_errors_are_survivable(void) {
     snprintf(dogPath, sizeof dogPath, "%s/dog.lua", dir);
     snprintf(animals, sizeof animals, "%s/no_such_animals.lua", dir); // its folder is where dog.lua is looked for
     FILE *f = fopen(dogPath, "w");
-    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) d.X = 1e9 error('woof') end\n", f);
+    fputs("characters.dog = { stay = 7, bye = 3, tick = function(d) d.X = 1e9 error('woof') end }\n", f);
     fclose(f);
     CHECK(game_Script_Load(animals), "a dog script that only fails when run still loads: %s", game_Script_Error());
     unlink(dogPath);
@@ -431,7 +431,7 @@ static void test_dog_script_errors_are_survivable(void) {
     game_Game_free(g);
     // a loop that never ends must still be caught when the dog turns up long after the script was loaded
     f = fopen(dogPath, "w");
-    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) face(0 / 0, 1) end\n", f);
+    fputs("characters.dog = { stay = 7, bye = 3, tick = function() face(0 / 0, 1) end }\n", f);
     fclose(f);
     g = game_New(7);
     CHECK(game_Script_Load(animals), "%s", game_Script_Error());
@@ -440,7 +440,7 @@ static void test_dog_script_errors_are_survivable(void) {
     CHECK(strstr(game_Script_Error(), "not a number") != NULL, "a NaN should be refused: %s", game_Script_Error());
     game_Game_free(g);
     f = fopen(dogPath, "w");
-    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) while true do end end\n", f);
+    fputs("characters.dog = { stay = 7, bye = 3, tick = function() while true do end end }\n", f);
     fclose(f);
     CHECK(game_Script_Load(animals), "%s", game_Script_Error());
     unlink(dogPath);
@@ -452,6 +452,37 @@ static void test_dog_script_errors_are_survivable(void) {
     game_Game_Update(g, (GameInput){.DX = 1});
     CHECK(strstr(game_Script_Error(), "ran too long") != NULL, "the loop should be cut short: %s", game_Script_Error());
     CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real scripts should load again");
+    game_Game_free(g);
+}
+
+// each character's script fails alone: a broken wanderer leaves its state untouched and the dog still follows
+static void test_one_broken_script_spares_the_rest(void) {
+    char wanderPath[512], animals[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(wanderPath, sizeof wanderPath, "%s/wander.lua", tmp ? tmp : "/tmp");
+    snprintf(animals, sizeof animals, "%s/no_such_animals.lua", tmp ? tmp : "/tmp");
+    FILE *f = fopen(wanderPath, "w");
+    fputs("characters.wander = { tick = function(wd) wd.heading = 9 remember(1, 1) error('lost') end }\n", f);
+    fclose(f);
+    CHECK(game_Script_Load(animals), "a wander script that only fails when run still loads: %s", game_Script_Error());
+    unlink(wanderPath);
+    Game *g = game_New(7);
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X + 12, .WY = (int)g->Player.Y});
+    double heading = g->Wander.Heading, dogX = g->dog->X, walkerX = g->Player.X;
+    g->Wandering = true;
+    for (int i = 0; i < 120; i++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(strstr(game_Script_Error(), "lost") != NULL, "the error should be there to show: %s", game_Script_Error());
+    CHECK(g->Wander.Heading == heading && g->Wander.rn == 0,
+          "a failed tick should leave the wanderer's mind as it was");
+    CHECK(g->Player.X != walkerX, "the walker should still walk on, the way it was heading");
+    CHECK(g->dog != NULL && g->dog->X != dogX, "and the dog should still follow");
+    CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real scripts should load again");
+    for (int i = 0; i < 120; i++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(g->Wander.Heading != heading, "and the wanderer should steer again");
     game_Game_free(g);
 }
 
@@ -498,11 +529,11 @@ static bool scriptFrom(const char *src) {
 // a contributor's broken file must cost nothing but a message: no crash, no hang, no animal moved by half a tick
 static void test_script_errors_are_survivable(void) {
     static const char *const stub =
-        "species = {}\n"
+        "local species = {}\n"
         "for _, k in ipairs { 'deer', 'rabbit', 'fox', 'duck', 'goat', 'marmot', 'heron', 'squirrel', 'hare' } do\n"
         "  species[k] = {}\n"
         "end\n"
-        "function can_stand() return true end\n";
+        "characters.animals = { species = species, can_stand = function() return true end }\n";
     World *w = world_New(7);
     double x, y;
     drySpot(w, 220, &x, &y);
@@ -510,7 +541,7 @@ static void test_script_errors_are_survivable(void) {
     CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real script should load: %s",
           game_Script_Error());
 
-    CHECK(!scriptFrom("species = {\n  deer = { shy = 90,\n"), "half a table should not load");
+    CHECK(!scriptFrom("local species = {\n  deer = { shy = 90,\n"), "half a table should not load");
     CHECK(strstr(game_Script_Error(), "prowalk_script_test.lua:") == game_Script_Error(),
           "the message should start at the file and line, to fit its card: %s", game_Script_Error());
     double x0 = a->X;
@@ -518,26 +549,27 @@ static void test_script_errors_are_survivable(void) {
     CHECK(a->X != x0, "the last script that loaded should keep running, so the rabbit still bolts");
 
     char src[1024];
-    snprintf(src, sizeof src, "%sfunction step_all(actors) actors[1].X = 1e9 error('boom') end\n", stub);
+    snprintf(src, sizeof src, "%sfunction characters.animals.tick(actors) actors[1].X = 1e9 error('boom') end\n", stub);
     CHECK(scriptFrom(src), "a script that only fails when run still loads: %s", game_Script_Error());
     x0 = a->X;
     game_Actor_Update(a, w, x, y, 0);
     CHECK(a->X == x0, "a tick that failed should move nothing, but X went %.1f to %.1f", x0, a->X);
     CHECK(strstr(game_Script_Error(), "boom") != NULL, "the error should be there to show: %s", game_Script_Error());
 
-    snprintf(src, sizeof src, "%sfunction step_all(actors) while true do end end\n", stub);
+    snprintf(src, sizeof src, "%sfunction characters.animals.tick(actors) while true do end end\n", stub);
     CHECK(scriptFrom(src), "a script with an endless loop still loads: %s", game_Script_Error());
     game_Actor_Update(a, w, x, y, 0);
     CHECK(strstr(game_Script_Error(), "ran too long") != NULL, "an endless loop should be cut short: %s",
           game_Script_Error());
 
-    snprintf(src, sizeof src, "%sfunction step_all(actors) actors[1].X = 0/0 actors[1].wait = 'soon' end\n", stub);
+    snprintf(src, sizeof src,
+             "%sfunction characters.animals.tick(actors) actors[1].X = 0/0 actors[1].wait = 'soon' end\n", stub);
     CHECK(scriptFrom(src), "a script that writes nonsense still loads: %s", game_Script_Error());
     int wait = a->wait;
     game_Actor_Update(a, w, x, y, 0);
     CHECK(a->X == x0 && a->wait == wait, "not-a-number and a word for a number should both be refused");
 
-    CHECK(!scriptFrom("species = { deer = {} }\nfunction step_all() end\nfunction can_stand() end\n"),
+    CHECK(!scriptFrom("characters.animals = { species = { deer = {} }, tick = print, can_stand = print }\n"),
           "a script missing an animal should not load");
     CHECK(game_Script_Load("no/such/file.lua") && game_Script_Error()[0] == 0,
           "with no file the copy built into the game should run: %s", game_Script_Error());
@@ -2243,6 +2275,7 @@ int main(void) {
     RUN(test_script_errors_are_survivable);
     RUN(test_hidden_things_cannot_be_pointed_at);
     RUN(test_dog_script_errors_are_survivable);
+    RUN(test_one_broken_script_spares_the_rest);
     RUN(test_sector_holds);
     RUN(test_turn_holds);
     RUN(test_walker_sprites);

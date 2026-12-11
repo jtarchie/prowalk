@@ -35,16 +35,24 @@ void game_Actor_Update(GameActor *a, World *w, double px, double py, int still) 
     game_actorsStep(&a, 1, w, px, py, still, 0, 0);
 }
 
-// actorsStep moves every animal one tick, by scripts/animals.lua; with no working script they stand where they are.
-void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
-                     double rain) {
+// inOrder is the animals sorted by home, so pushes add up in a fixed order whatever order the map gave; free it.
+static GameActor **inOrder(GameActor *const *all, int n) {
     GameActor **as = xcalloc((size_t)(n ? n : 1), sizeof *as);
     memcpy(as, all, (size_t)n * sizeof *as);
-    qsort(as, (size_t)n, sizeof *as, byHome); // pushes add up in a fixed order, whatever order the map gave
+    qsort(as, (size_t)n, sizeof *as, byHome);
     for (int i = 0; i < n; i++) {
         as[i]->turn = game_easeTurn(&as[i]->ex, &as[i]->ey, as[i]->HX, as[i]->HY, as[i]->turn);
     }
-    game_Script_step(as, n, w, px, py, still, night, rain);
+    return as;
+}
+
+// actorsStep moves these animals one tick, by scripts/animals.lua; with no working script they stand where they are.
+void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
+                     double rain) {
+    GameActor **as = inOrder(all, n);
+    GamePlayer p = {.X = px, .Y = py};
+    gameTick t = {.w = w, .p = &p, .still = still, .night = night, .rain = rain, .actors = as, .n = n, .animals = true};
+    game_Script_tick(&t);
     free(as);
 }
 
@@ -100,8 +108,8 @@ static void wake(Game *g, const gameChunk *ch, WorldThing t, gameKey lead, int s
     slotp[0] = a;
 }
 
-// updateActors wakes animals near the walker and drops those far away.
-void game_Game_updateActors(Game *g) {
+// updateCharacters wakes animals near the walker, drops those far away, and gives every character its tick.
+void game_Game_updateCharacters(Game *g) {
     double px = g->Player.X, py = g->Player.Y;
     int r = actorRadius;
     static const int off[3][2] = {{9, 5}, {-8, 6}, {3, -9}};
@@ -145,7 +153,31 @@ void game_Game_updateActors(Game *g) {
     }
     double night;
     game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
-    game_actorsStep(live.data, live.len, g->World, px, py, g->still, night, g->Sky->Now.Rain);
+    GameActor **as = inOrder(live.data, live.len);
+    gameTick t = {.w = g->World,
+                  .g = g,
+                  .p = &g->Player,
+                  .still = g->still,
+                  .night = night,
+                  .rain = g->Sky->Now.Rain,
+                  .actors = as,
+                  .n = live.len,
+                  .animals = true};
+    if (game_Game_dogBefore(g)) {
+        t.dog = g->dog;
+    }
+    if (g->Wandering && !g->Player.Rowing) {
+        // the wanderer plans its next step now, in the same call; game_Game_Update checks the plan still holds
+        g->wanderWas = g->Wander;
+        g->wanderX = px, g->wanderY = py, g->wanderSat = g->Player.Sitting;
+        g->wanderAhead = true;
+        t.wander = &g->Wander;
+    }
+    game_Script_tick(&t);
+    if (t.dogGone) {
+        game_Game_dropDog(g);
+    }
+    free(as);
     vec_free(&live);
     for (int i = 0; i < gone.len; i++) {
         free(((GameActor **)map_get(&g->actors, &gone.data[i]))[0]);

@@ -31,7 +31,7 @@ BUILD   := build
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all test fmt fmt-check lint tidy cppcheck clean asan tsan prowalk
+.PHONY: all test fmt fmt-check lint lualint tidy cppcheck clean asan tsan prowalk
 
 all: $(BUILD)/prowalk
 
@@ -80,6 +80,7 @@ tsan:
 
 fmt:
 	$(LLVM)/clang-format -i src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
+	stylua scripts
 
 fmt-check:
 	$(LLVM)/clang-format --dry-run -Werror src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
@@ -94,7 +95,12 @@ cppcheck: $(GEN_H)
 	cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --inline-suppr \
 	  --suppress=missingIncludeSystem -U__EMSCRIPTEN__ -Isrc -I$(GEN) $(SRC)
 
-lint: fmt-check tidy cppcheck
+# The scripts are written by people who may never run a compiler: luacheck catches a misspelt name before the game does.
+lualint:
+	luacheck -q scripts
+	stylua --check scripts
+
+lint: fmt-check tidy cppcheck lualint
 
 clean:
 	rm -rf build build-asan build-tsan build-web build-web-mt
@@ -191,7 +197,7 @@ bench: $(BUILD)/tests/game_bench
 
 # The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
-check: fmt-check tidy cppcheck test asan tsan
+check: fmt-check tidy cppcheck lualint test asan tsan
 
 # raylib's source is fetched at a pinned version and checked against its hash rather than committed (14 MB).
 RAYLIB_VERSION := 6.2
