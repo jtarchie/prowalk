@@ -1,5 +1,6 @@
 #include "game_internal.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -604,6 +605,20 @@ typedef struct {
     int H;
 } spriteJob;
 
+// nearRows is how far a model's facing reaches toward the camera past its anchor, in ground rows: a log end-on
+// hangs well below its middle, and ordered by its middle the ground in front would cut it off.
+static int nearRows(const ArtSprite *s) {
+    const Image *im = s->Img;
+    for (int y = rect_dy(im->rect) - 1; y > s->AY; y--) {
+        for (int x = 0; x < rect_dx(im->rect); x++) {
+            if (im->pix[y * im->stride + x * 4 + 3] != 0) {
+                return (int)ceil((double)(y - s->AY) / art_Squash);
+            }
+        }
+    }
+    return 0;
+}
+
 static void spriteBand(void *ctx, int y0, int y1) {
     const spriteJob *j = ctx;
     const Game *g = j->g;
@@ -784,6 +799,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     vec_push(&g->lights,
              ((gameLight){0, 0, game_lanternR, 1, game_plain})); // the walker's own lantern, placed once the walker is
     vec_clear(&g->ds);                                           // reused frame to frame: a few thousand sprites
+    int seatRow = INT_MIN;
     int ty0 = game_floorDiv((int)((double)(oy - 60) / art_Squash), game_CS), ty1 = game_floorDiv(near, game_CS);
     int tx0 = game_floorDiv(ox - 40, game_CS), tx1 = game_floorDiv(ox + W + 40, game_CS);
     if (turned) {
@@ -816,6 +832,17 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                                   .row = (int)floor(vy) + (th.Kind == world_Boat ? boatNear : 0),
                                   .flip = th.Flip,
                                   .shadow = th.Shadow};
+                int mt;
+                const char *model = world_Thing_Model(&th, &mt);
+                if (model) {
+                    e.s =
+                        art_Turned(model, "rest", viewTurn(g, mt)); // seats turn with the camera, other props stay flat
+                    e.flip = false;
+                    e.row += nearRows(e.s);
+                    if (g->Player.Sitting && th.WX == (int)g->Player.X && th.WY == (int)g->Player.Y) {
+                        seatRow = e.row; // the walker on it sorts with it, pushed after
+                    }
+                }
                 if (lit) {
                     e.s = game_Game_light(g, th, &e);
                 }
@@ -904,7 +931,9 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     slx -= pvx;
     sly -= pvy;
     int wt = game_Player_Turn(p);
-    if (!game_Player_Posed(p)) {
+    if (p->Sitting && p->Seat >= 0) {
+        wt = viewTurn(g, p->Seat);
+    } else if (!game_Player_Posed(p)) {
         wt = viewTurn(g, wt);
     } else if (fabs(slx) > 0.5 && g->yaw != 0) {
         wt = slx > 0 ? art_Turns * 3 / 4 : art_Turns / 4; // sliding onto a bench, which faces the camera from any side
@@ -912,7 +941,8 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), wt),
                        .x = (int)round(pvx) - ox,
                        .y = ground(g, p->X, p->Y, pvy, oy) - lift,
-                       .row = (int)floor(pvy) + (p->Rowing ? boatNear : 0), // same row as the boat, pushed after it
+                       .row = imax((int)floor(pvy) + (p->Rowing ? boatNear : 0),
+                                   seatRow), // same row as the boat or seat, pushed after it
                        .shadow = !p->Wading && !p->Rowing,
                        .walker = true};
     wk.x += (int)round(slx);

@@ -108,21 +108,19 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         break;
     case world_LLog: {
         WorldThing lg = at(l, world_HollowLog, 0, 0, l->Var);
-        lg.Flip = (l->Var >> 30) % 2 == 0;
         vec_push(&out, lg);
         if ((l->Var >> 50) % 3 == 0) {
             // curled up in the hollow, a rabbit or a fox
             WorldKind k = world_Rabbit;
-            double dx = 10.0;
             if ((l->Var >> 52) % 2 == 0) {
                 k = world_Fox;
             }
-            if (lg.Flip) {
-                dx = -dx;
-            }
-            WorldThing a = at(l, k, dx, 1, l->Var);
-            a.Flip = lg.Flip;
-            vec_push(&out, a);
+            int turn;
+            world_Thing_Model(&lg, &turn);
+            double a = (double)turn * 2 * M_PI / art_Turns; // the model's +X, where the hollow end lies
+            WorldThing c = at(l, k, 10 * sin(a), 10 * cos(a) + 1, l->Var);
+            c.Flip = sin(a) < 0;
+            vec_push(&out, c);
         }
         break;
     }

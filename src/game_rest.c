@@ -39,25 +39,35 @@ bool game_Game_nearest(Game *g, double r, bool (*ok)(const WorldThing *t), World
     return bd < r;
 }
 
+// acrossLog is which way the walker faces sitting across a trunk: of the two sides, the one nearer the camera.
+static int acrossLog(int turn) {
+    int a = (turn + art_Turns / 4) % art_Turns, b = (turn + art_Turns * 3 / 4) % art_Turns;
+    int da = imin(a, art_Turns - a), db = imin(b, art_Turns - b);
+    return da <= db ? a : b;
+}
+
 // sit settles onto a nearby seat, or the grass where the walker stands.
 void game_Game_sit(Game *g) {
     GamePlayer *p = &g->Player;
     p->Sitting = true;
     p->Lift = 0;
     p->Moving = false;
+    p->Seat = -1;
     WorldThing t;
     if (game_Game_nearestSeat(g, 24, &t)) {
-        double x = (double)t.WX, y = (double)t.WY + 1; // one row nearer so the walker sorts in front of the seat
+        // on the seat's own spot: the walker is drawn after it in the same row, so in front from every side
+        double x = (double)t.WX, y = (double)t.WY;
+        int turn;
         switch (t.Kind) {
         case world_Bench:
             p->Lift = 4;
+            world_Thing_Model(&t, &turn);
+            p->Seat = turn;
             break;
         case world_HollowLog:
-            p->Lift = 4;
-            x = x - 4; // astride the trunk, clear of the hollow end
-            if (t.Flip) {
-                x += 8;
-            }
+            p->Lift = 6;
+            world_Thing_Model(&t, &turn);
+            p->Seat = acrossLog(turn);
             break;
         default:
             y += 4; // lean against stones rather than perch on them

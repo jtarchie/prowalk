@@ -1,0 +1,7 @@
+# A fallen hollow trunk lying along X, its hollow end at +X. Units are sprite pixels, Z is up, z=0 is the ground.
+bark = cyl(5.4, 28, segs=16) | rot(0, 90, 0) | move(0, 0, 5)
+ring = cyl(4.4, 0.3, segs=16) | rot(0, 90, 0) | move(14.05, 0, 5)
+hollow = cyl(3.3, 0.4, segs=14) | rot(0, 90, 0) | move(14.1, 0, 5)
+stump = cyl(4.6, 0.3, segs=16) | rot(0, 90, 0) | move(0 - 14.05, 0, 5)
+moss_a = sphere(1, segs=12) | scale(7, 3.4, 1.4) | move(-4, 0.6, 10.1)
+moss_b = sphere(1, segs=12) | scale(3.5, 2.6, 1.1) | move(6.5, -1, 10.2)

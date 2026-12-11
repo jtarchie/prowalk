@@ -101,35 +101,6 @@ ArtSprite *art_Tower(uint64_t seed) {
     return s;
 }
 
-ArtSprite *art_Bench(uint64_t seed) {
-    (void)seed;
-    ArtSprite *s = art_newSprite(20, 12, 10, 10);
-    for (int x = 2; x <= 17; x++) {
-        art_Sprite_set(s, x, 1, art_Bark.data[3]);
-        art_Sprite_set(s, x, 2, art_Bark.data[2]);
-        art_Sprite_set(s, x, 5, art_Bark.data[4]);
-        art_Sprite_set(s, x, 6, art_Bark.data[3]);
-        art_Sprite_set(s, x, 7, art_Bark.data[1]);
-    }
-    static const int legs[2] = {3, 16};
-    for (int li = 0; li < 2; li++) {
-        int x = legs[li];
-        for (int y = 3; y <= 10; y++) {
-            if (y == 3 || y == 4) {
-                art_Sprite_set(s, x, y, art_Bark.data[2]);
-                continue;
-            }
-            if (y > 7) {
-                art_Sprite_set(s, x, y, art_Bark.data[1]);
-            }
-        }
-    }
-    s->ShadowRX = 9;
-    s->ShadowRY = 2;
-    s->ShadowOX = 2;
-    return s;
-}
-
 static void shrineBox(ArtSprite *s, uint64_t seed, int x0, int y0, int x1, int y1, double v, bool mossy) {
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
@@ -212,43 +183,5 @@ ArtSprite *art_Cairn(uint64_t seed) {
     s->ShadowRX = 5;
     s->ShadowRY = 2;
     s->ShadowOX = 1;
-    return s;
-}
-
-ArtSprite *art_HollowLog(uint64_t seed) {
-    int w = 30 + (int)(seed % 3) * 2, h = 13;
-    ArtSprite *s = art_newSprite(w, h, w / 2, h - 1);
-    for (int x = 2; x < w - 6; x++) {
-        for (int y = 2; y < h - 1; y++) {
-            double v = 0.85 - (double)(y - 2) / (double)(h - 3) * 0.75;
-            Color c = art_Ramp_Pick(&art_Bark, v, x, y, 0.3);
-            if ((x * 5 + y * 3) % 11 == 0) {
-                c = art_Bark.data[1]; // furrows in the bark
-            }
-            if (y <= 4 && art_Noise(seed, (double)x / 4, (double)y) > 0.45) {
-                c = art_Ramp_Pick(&art_Grass, (double)(4 - y) * 0.1 + 0.55, x, y, 0.3); // moss along the top
-            }
-            if (y == h - 2) {
-                c = art_Bark.data[0];
-            }
-            art_Sprite_set(s, x, y, c);
-        }
-    }
-    int cx = w - 7, cy = h / 2 + 1;
-    for (int y = 1; y < h; y++) {
-        for (int x = w - 12; x < w; x++) {
-            double d = hypot((double)(x - cx) / 5.5, (double)(y - cy) / 5.5);
-            if (d < 0.55) {
-                art_Sprite_set(s, x, y, (Color){0x2a, 0x1e, 0x2a, 255});
-            } else if (d < 0.8) {
-                art_Sprite_set(s, x, y, art_Bark.data[1]);
-            } else if (d < 1) {
-                art_Sprite_set(s, x, y, art_Bark.data[4]);
-            }
-        }
-    }
-    s->ShadowRX = w / 2 - 2;
-    s->ShadowRY = 3;
-    s->ShadowOX = 2;
     return s;
 }

@@ -1,0 +1,4 @@
+{"cols": 24, "rows": 18, "below": 4, "elev": 25,
+ "letters": {"seat": "s", "back": "s", "leg": "l"},
+ "detail": {},
+ "poses": [["rest", ["bench"], {}]]}

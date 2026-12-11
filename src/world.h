@@ -102,6 +102,8 @@ ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame);
 const char *world_Kind_Creature(WorldKind k);
 bool world_Thing_SpriteShared(const WorldThing *self); // true when Sprite's result must not be freed
 bool world_Thing_Seat(const WorldThing *self);
+// Model names the 3D model a prop is drawn from and sets its turn at the camera's first view; NULL when it is flat.
+const char *world_Thing_Model(const WorldThing *self, int *turn);
 
 // ---------- landmarks.go ----------
 

@@ -40,7 +40,7 @@ typedef struct {
     const char *grids;
 } artTurns;
 extern const artTurns art_walkerTurns, art_foxTurns, art_deerTurns, art_rabbitTurns, art_goatTurns, art_marmotTurns,
-    art_heronTurns, art_squirrelTurns, art_duckTurns, art_dogTurns, art_rowboatTurns;
+    art_heronTurns, art_squirrelTurns, art_duckTurns, art_dogTurns, art_rowboatTurns, art_benchTurns, art_logTurns;
 
 // ponytail: thin libm aliases kept so game_*.c compiles; a later sweep renames callers to libm directly.
 static inline double art_hypot(double p, double q) { return hypot(p, q); }

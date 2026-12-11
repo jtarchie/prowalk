@@ -83,7 +83,8 @@ static const struct {
 } turned[] = {{"walker", &art_walkerTurns}, {"fox", &art_foxTurns},     {"deer", &art_deerTurns},
               {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
               {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
-              {"duck", &art_duckTurns},     {"dog", &art_dogTurns},     {"rowboat", &art_rowboatTurns}};
+              {"duck", &art_duckTurns},     {"dog", &art_dogTurns},     {"rowboat", &art_rowboatTurns},
+              {"bench", &art_benchTurns},   {"log", &art_logTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -197,6 +198,14 @@ static void defineCreatures(void) {
     b->flat['i'] = "3e2c3a";
     b->flat['B'] = "b89a72";
     b->flat['o'] = "5c4044";
+    creature *s = newCreature("bench", 9); // the seats turn with the camera, so they come from models too
+    s->ramps['s'] = &art_Bark;
+    s->ramps['l'] = &art_Bark;
+    s = newCreature("log", 13);
+    s->ramps['k'] = &art_Bark;
+    s->ramps['m'] = &art_Grass;
+    s->ramps['r'] = &art_Dirt;
+    s->flat['h'] = "2a1e2a";
     creature *c = newCreature("fox", 11);
     c->ramps['F'] = &fur_fox;
     c->ramps['T'] = &fur_fox;

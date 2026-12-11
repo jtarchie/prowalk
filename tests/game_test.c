@@ -950,7 +950,7 @@ static void test_lit_landmarks(void) {
 static void test_hollow_log(void) {
     Game *g = game_New(7);
     g->Wandering = false;
-    int logs = 0, withAnimal = 0;
+    int logs = 0, withAnimal = 0, turns = 0;
     WorldThing first = {0};
     for (int cy = -40; cy < 40; cy++) {
         for (int cx = -40; cx < 40; cx++) {
@@ -962,6 +962,9 @@ static void test_hollow_log(void) {
                         first = ts.data[i];
                     }
                     logs++;
+                    int t;
+                    world_Thing_Model(&ts.data[i], &t);
+                    turns |= 1 << t;
                 } else if (ts.data[i].Kind == world_Rabbit || ts.data[i].Kind == world_Fox) {
                     withAnimal++;
                 }
@@ -977,6 +980,35 @@ static void test_hollow_log(void) {
     game_Chunks_get(g->Chunks, game_floorDiv(first.WX, game_CS), game_floorDiv(first.WY, game_CS));
     game_Game_Update(g, (GameInput){.Sit = true});
     CHECK(g->Player.Sitting && g->Player.Lift != 0, "should sit on the log");
+    CHECK(__builtin_popcount((unsigned)turns) > 4, "logs should lie every which way: turns %x", (unsigned)turns);
+    int lt;
+    world_Thing_Model(&first, &lt);
+    int across = (g->Player.Seat - lt + art_Turns) % art_Turns;
+    CHECK(across == art_Turns / 4 || across == art_Turns * 3 / 4, "should sit across the trunk: log %d walker %d", lt,
+          g->Player.Seat);
+    CHECK(g->Player.Seat <= art_Turns / 4 || g->Player.Seat >= art_Turns * 3 / 4,
+          "should face the camera's side of the log: %d", g->Player.Seat);
+    // from every side the seated walker is drawn after the log, never under its near end
+    GameRenderer *r = game_NewRenderer(480, 270);
+    for (int v = 0; v < 4; v++) {
+        pinDraw(g, r);
+        game_Game_Draw(g, r);
+        int logAt = -1, walkerAt = -1;
+        for (int i = 0; i < g->ds.len; i++) {
+            for (int t = 0; t < art_Turns && logAt < 0; t++) {
+                if (g->ds.data[i].s == art_Turned("log", "rest", t)) {
+                    logAt = i;
+                }
+            }
+            if (g->ds.data[i].walker) {
+                walkerAt = i;
+            }
+        }
+        CHECK(logAt >= 0 && walkerAt > logAt, "view %d: log drawn at %d, walker at %d", v, logAt, walkerAt);
+        run(g, game_spinTicks, (GameInput){.Turn = 1});
+        CHECK(g->Player.Sitting, "turning the view should not stand the walker up");
+    }
+    game_Renderer_free(r);
     game_Game_free(g);
 }
 

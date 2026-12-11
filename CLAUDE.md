@@ -25,7 +25,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
-- The walker, every animal and the rowboat are drawn from 3D models; `## 3D sprites` below says how.
+- The walker, every animal, the rowboat and the seats (bench, hollow log) are drawn from 3D models; `## 3D sprites`
+  below says how. Other props are flat cut-outs on purpose.
 
 ## 3D sprites
 
@@ -48,7 +49,7 @@ where phones matter most. README.md has setup, controls and the full list of mak
   depth tests compare view rows); taps come back through `game_Game_fromView`. At yaw 0 both are exact identities.
 - In the game a creature keeps a heading and eases its turn with `game_easeTurn`; don't flip sprites. A sprite that is
   anchored above its bottom edge (the rowboat) must be ordered by its near edge, as `boatNear` does, or the ground in
-  front hides its lower half.
+  front hides its lower half. Seats do it per facing with `nearRows`, since an end-on log reaches far past its middle.
 - Check a model by eye in the real renderer at turns 0, 8, 16 and 24 before wiring it in: head-on and tail-on views
   are where animals go thin. Each pose costs about 18 KB of wasm before compression.
 

@@ -149,6 +149,8 @@ const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
 
 bool world_Thing_SpriteShared(const WorldThing *self) {
     switch (self->Kind) {
+    case world_Bench:
+    case world_HollowLog:
     case world_Boat:
     case world_Deer:
     case world_Rabbit:
@@ -221,7 +223,10 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Tower:
         return art_Tower(t->Var);
     case world_Bench:
-        return art_Bench(t->Var);
+    case world_HollowLog: {
+        int turn;
+        return art_Turned(world_Thing_Model(t, &turn), "rest", turn);
+    }
     case world_Shrine:
         return art_Shrine(t->Var);
     case world_Maple:
@@ -232,8 +237,6 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Turned("dog", "lie", art_Turns / 4);
     case world_Cairn:
         return art_Cairn(t->Var);
-    case world_HollowLog:
-        return art_HollowLog(t->Var);
     case world_Dock:
         return art_Dock(t->Var, (int)(t->Var % 4));
     case world_Boat:
@@ -258,6 +261,19 @@ ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame) {
         return capped;
     }
     return s;
+}
+
+const char *world_Thing_Model(const WorldThing *self, int *turn) {
+    switch (self->Kind) {
+    case world_Bench:
+        *turn = 0;
+        return "bench";
+    case world_HollowLog:
+        *turn = (int)((self->Var >> 24) % art_Turns); // fallen trees never line up
+        return "log";
+    default:
+        return NULL;
+    }
 }
 
 // Seat reports things the walker can sit on.

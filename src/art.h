@@ -132,11 +132,9 @@ ArtSprite *art_Stump(uint64_t seed);
 
 ArtSprite *art_StandingStone(uint64_t seed);
 ArtSprite *art_Tower(uint64_t seed);
-ArtSprite *art_Bench(uint64_t seed);
 ArtSprite *art_Shrine(uint64_t seed);
 ArtSprite *art_Signpost(uint64_t seed);
 ArtSprite *art_Cairn(uint64_t seed);
-ArtSprite *art_HollowLog(uint64_t seed);
 
 #define art_DockLen 24 // how far a dock reaches out from the shore, in world px
 ArtSprite *art_Dock(uint64_t seed, int dir);

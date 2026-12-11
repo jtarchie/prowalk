@@ -1,0 +1,7 @@
+# A plank bench with a back. Units are sprite pixels, Z is up, the seat's front faces +X, z=0 is the ground.
+seat = box(4, 17, 1) | move(0.4, 0, 4.8)
+back = box(0.9, 17, 2.4) | move(-1.9, 0, 8.4)
+leg_fl = box(0.9, 0.9, 4.4) | move(1.9, 7.4, 2.2)
+leg_fr = box(0.9, 0.9, 4.4) | move(1.9, 0 - 7.4, 2.2)
+leg_bl = box(0.9, 0.9, 9.4) | move(-1.9, 7.4, 4.7)
+leg_br = box(0.9, 0.9, 9.4) | move(-1.9, 0 - 7.4, 4.7)

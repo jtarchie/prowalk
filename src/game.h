@@ -39,6 +39,7 @@ typedef struct {
     double Climb; // current grade, for lean/stride
     bool Sitting;
     int Lift; // pixels raised while sitting on a bench
+    int Seat; // the turn the walker faces on a bench or log, at the camera's first view; -1 on the grass or a stone
     bool Rowing;
     double SlideX; // drawn this far from where they are; eases to 0 after sitting or boarding moves them
     double SlideY;
