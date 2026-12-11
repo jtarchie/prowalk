@@ -75,6 +75,15 @@ enum {
     world_Heron,     // stands in the shallows
     world_Squirrel,  // woods
     world_Hare,      // snow
+    world_Column,    // one pillar of a ruin
+    world_Steam,     // over a hot spring, whose pool is painted into the ground
+    world_Shroom,    // one clump of a mushroom ring
+    world_Lighthouse,
+    world_Den,   // a fox's earth; drawn from a model, since its mouth faces one way
+    world_Wreck, // a ship aground in the shallows; a model too
+    world_FruitTree,
+    world_Gate, // a ruin's gateway; a model, like the hall corner
+    world_Hall,
 };
 
 // WorldThing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -119,6 +128,14 @@ enum {
     world_LCairn, // a plain trail junction; real landmarks are rarer, so finding one means something
     world_LLog,
     world_LFalls,
+    world_LRuin, // from here on: rare places, which take the spot of a cairn where the land suits them
+    world_LSpring,
+    world_LRing,
+    world_LLighthouse, // stands at FX, FY on the shore
+    world_LDen,
+    world_LWreck, // lies at FX, FY in the shallows
+    world_LOrchard,
+    world_LLookout,
 };
 
 #define world_LmW 640
@@ -127,7 +144,7 @@ enum {
 typedef struct {
     WorldLKind Kind;
     double X, Y;
-    double FX, FY; // a waterfall's foot, in the pool below its bank
+    double FX, FY; // a waterfall's foot, in the pool below its bank; or where a lighthouse or wreck lies
     uint64_t Var;
 } WorldLandmark;
 
@@ -145,6 +162,16 @@ typedef struct {
 typedef VEC(WorldPuddle) WorldPuddles;
 
 WorldLandmark world_World_Landmark(World *w, int cx, int cy);
+const char *world_LKind_Name(WorldLKind k); // what a signpost calls it
+// SignTo fills the nearest named places a signpost at a landmark points to, nearest first, and returns how many.
+int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2]);
+int world_TurnTo(double dx, double dy);                            // the sprite turn that faces along a world direction
+uint64_t world_World_SignVar(World *w, const WorldLandmark *from); // a signpost thing's Var: its boards' turns
+int world_Sign_Arms(uint64_t var, int turns[2]);                   // unpacks SignVar, returning how many boards
+#define world_SignDX 16                                            // where a landmark's signpost stands from its middle
+#define world_SignDY 16
+#define world_RuinDY (-14) // a ruin's floor lies back from its landmark, leaving the signpost clear in front
+#define world_SpringR 10   // a hot spring's pool, px across its middle to the edge
 WorldThings world_Landmark_Things(const WorldLandmark *self);                         // caller vec_frees
 WorldSegs world_World_Segments(World *w, double x0, double y0, double x1, double y1); // caller vec_frees
 double world_SegDist(const WorldSeg *segs, int n, double x, double y);

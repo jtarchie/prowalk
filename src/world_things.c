@@ -34,6 +34,9 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
         world_World_PathDist(w, (double)wx, (double)wy) < 7) {
         return (WorldThing){0}; // keep trails and landmark clearings open
     }
+    if ((l.Kind == world_LLighthouse || l.Kind == world_LWreck) && hypot((double)wx - l.FX, (double)wy - l.FY) < 26) {
+        return (WorldThing){0}; // and the shore where a lighthouse or a wreck stands
+    }
     if (world_World_nearDock(w, (double)wx, (double)wy, 30)) {
         return (WorldThing){0};
     }
@@ -151,6 +154,10 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     switch (self->Kind) {
     case world_Bench:
     case world_HollowLog:
+    case world_Den:
+    case world_Wreck:
+    case world_Gate:
+    case world_Hall:
     case world_Boat:
     case world_Deer:
     case world_Rabbit:
@@ -223,10 +230,24 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Tower:
         return art_Tower(t->Var);
     case world_Bench:
-    case world_HollowLog: {
+    case world_HollowLog:
+    case world_Den:
+    case world_Wreck:
+    case world_Gate:
+    case world_Hall: {
         int turn;
         return art_Turned(world_Thing_Model(t, &turn), "rest", turn);
     }
+    case world_Column:
+        return art_Column(t->Var);
+    case world_Steam:
+        return art_Steam(t->Var);
+    case world_Shroom:
+        return art_Mushrooms(t->Var);
+    case world_Lighthouse:
+        return art_Lighthouse(t->Var);
+    case world_FruitTree:
+        return art_FruitTree(t->Var);
     case world_Shrine:
         return art_Shrine(t->Var);
     case world_Maple:
@@ -255,7 +276,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
 ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame) {
     ArtSprite *s = sprite(self, frame);
     if (self->Snowy && s && !world_Thing_SpriteShared(self) && self->Kind != world_Torch &&
-        self->Kind != world_Campfire) {
+        self->Kind != world_Campfire && self->Kind != world_Signpost && self->Kind != world_Steam) {
         ArtSprite *capped = art_SnowCap(s);
         art_Sprite_free(s);
         return capped;
@@ -271,6 +292,18 @@ const char *world_Thing_Model(const WorldThing *self, int *turn) {
     case world_HollowLog:
         *turn = (int)((self->Var >> 24) % art_Turns); // fallen trees never line up
         return "log";
+    case world_Den:
+        *turn = (int)((self->Var >> 24) % art_Turns);
+        return "den";
+    case world_Wreck:
+        *turn = (int)((self->Var >> 24) % art_Turns);
+        return "wreck";
+    case world_Gate:
+        *turn = (int)((self->Var >> 24) % art_Turns);
+        return "gate";
+    case world_Hall:
+        *turn = (int)((self->Var >> 24) % art_Turns);
+        return "hall";
     default:
         return NULL;
     }

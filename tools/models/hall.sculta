@@ -1,0 +1,15 @@
+# The corner of a ruined hall: a long wall with an empty window, a short wall returning from it, tops broken in steps.
+# Units are sprite pixels, Z is up, z=0 is the ground. The long wall's outer face looks to +X.
+_win = box(8, 6, 11) | move(0, 0 - 4, 13)
+_arc = cyl(3, 8, segs=14) | rot(0, 90, 0) | move(0, 0 - 4, 18.5)
+long_a = box(4, 16, 26) | move(0, 0 - 4, 13) | cut(_win) | cut(_arc)
+long_b = box(4, 9, 19) | move(0, 8.5, 9.5)
+long_c = box(4, 7, 11) | move(0, 16.5, 5.5)
+top_a = box(4.6, 16.6, 1.6) | move(0, 0 - 4, 26.6)
+side_a = box(12, 4, 22) | move(-8, 0 - 14, 11)
+side_b = box(8, 4, 13) | move(-18, 0 - 14, 6.5)
+side_c = box(6, 4, 6) | move(-25, 0 - 14, 3)
+fallen_a = box(5, 4, 3) | rot(0, 0, 20) | move(7, 6, 1.5)
+fallen_b = box(3.6, 3, 2.4) | rot(0, 0, 0 - 35) | move(-9, 2, 1.2)
+ivy_a = sphere(1, segs=10) | scale(1.2, 4, 7) | move(2.4, 9, 8)
+ivy_b = sphere(1, segs=10) | scale(5, 1.2, 5) | move(-8, 0 - 16.4, 12)

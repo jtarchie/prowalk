@@ -950,7 +950,8 @@ static void test_lit_landmarks(void) {
 static void test_hollow_log(void) {
     Game *g = game_New(7);
     g->Wandering = false;
-    int logs = 0, withAnimal = 0, turns = 0;
+    int logs = 0, withAnimal = 0;
+    unsigned turns = 0;
     WorldThing first = {0};
     for (int cy = -40; cy < 40; cy++) {
         for (int cx = -40; cx < 40; cx++) {
@@ -964,8 +965,8 @@ static void test_hollow_log(void) {
                     logs++;
                     int t;
                     world_Thing_Model(&ts.data[i], &t);
-                    turns |= 1 << t;
-                } else if (ts.data[i].Kind == world_Rabbit || ts.data[i].Kind == world_Fox) {
+                    turns |= 1u << t;
+                } else if (l.Kind == world_LLog && (ts.data[i].Kind == world_Rabbit || ts.data[i].Kind == world_Fox)) {
                     withAnimal++;
                 }
             }
@@ -1672,6 +1673,175 @@ static void test_view_saved(void) {
     game_Game_free(g);
 }
 
+static WorldLandmark findPlace(Game *g, WorldLKind kind) {
+    for (int r = 0; r < 40; r++) {
+        for (int cy = -r; cy <= r; cy++) {
+            for (int cx = -r; cx <= r; cx++) {
+                WorldLandmark l = world_World_Landmark(g->World, cx, cy);
+                if (imax(abs(cx), abs(cy)) == r && l.Kind == kind) {
+                    return l;
+                }
+            }
+        }
+    }
+    return (WorldLandmark){0};
+}
+
+static void standAt(Game *g, double x, double y) {
+    g->Player.X = x;
+    g->Player.Y = y;
+    g->camX = x;
+    g->camY = y;
+    g->camZ = world_World_Surface(g->World, x, y);
+}
+
+// test_rare_places_draw: every rare place bakes, draws at each view turn and frees; the painted floors are on the
+// ground, the modelled ones turn with the view, and the lighthouse shines at night.
+static void test_rare_places_draw(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    for (int k = world_LRuin; k <= world_LLookout; k++) {
+        WorldLandmark l = findPlace(g, (WorldLKind)k);
+        CHECK(l.Kind == k, "no %s near the start of world 7", world_LKind_Name((WorldLKind)k));
+        bool shore = k == world_LLighthouse || k == world_LWreck;
+        double x = shore ? l.FX : l.X, y = shore ? l.FY : l.Y;
+        const char *model = k == world_LDen ? "den" : k == world_LWreck ? "wreck" : NULL;
+        if (k == world_LRuin && (l.Var >> 58) % 3 != 0) {
+            model = (l.Var >> 58) % 3 == 1 ? "gate" : "hall";
+        }
+        const ArtSprite *seen[4] = {NULL, NULL, NULL, NULL};
+        for (int q = 0; q < 4; q++) {
+            g->yaw = q * M_PI / 2;
+            g->Sky->Day = 0.5;
+            standAt(g, l.X + 30, l.Y + 30);
+            pinDraw(g, r);
+            for (int i = 0; i < g->ds.len && model; i++) {
+                for (int t = 0; t < art_Turns; t++) {
+                    if (g->ds.data[i].s == art_Turned(model, "rest", t)) {
+                        seen[q] = g->ds.data[i].s;
+                    }
+                }
+            }
+            CHECK(!model || seen[q] != NULL, "no %s drawn at view %d", model, q);
+        }
+        CHECK(!model || (seen[0] != seen[1] && seen[1] != seen[2]), "the %s did not turn with the view", model);
+        g->yaw = 0;
+        int i;
+        const gameChunk *ch = game_Chunks_at(g->Chunks, (int)l.X, (int)l.Y, &i);
+        if (k == world_LSpring) {
+            CHECK(ch->col[i].b > ch->col[i].r + 30, "no pool painted at the hot spring: %d,%d,%d", ch->col[i].r,
+                  ch->col[i].g, ch->col[i].b);
+        }
+        if (k == world_LRuin) {
+            int paved = 0;
+            for (int dx = -30; dx <= 30; dx += 3) {
+                const gameChunk *c2 = game_Chunks_at(g->Chunks, (int)l.X + dx, (int)l.Y + world_RuinDY, &i);
+                paved += abs((int)c2->col[i].r - (int)c2->col[i].b) < 24; // grey stone, where the land is gold
+            }
+            CHECK(paved > 10, "%d of 21 spots across the ruin's floor are paved", paved);
+        }
+        if (k == world_LLighthouse) {
+            g->Sky->Day = 0.0;
+            standAt(g, x - 20, y + 20);
+            pinDraw(g, r);
+            int far = 0;
+            for (int j = 0; j < g->lights.len; j++) {
+                far += g->lights.data[j].r == game_lanternR && g->lights.data[j].y < 135 - 40;
+            }
+            CHECK(far >= 1, "the lighthouse is dark at night (%d lights)", g->lights.len);
+        }
+    }
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+// test_signpost: beside a landmark's post its boards can be read; the words follow the view, as the boards do.
+static void test_signpost(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark l = {0}, to[2];
+    int n = 0;
+    for (int cy = -12; cy <= 12 && n < 2; cy++) {
+        for (int cx = -12; cx <= 12 && n < 2; cx++) {
+            l = world_World_Landmark(g->World, cx, cy);
+            n = l.Kind == world_LOak ? world_World_SignTo(g->World, &l, to) : 0;
+        }
+    }
+    CHECK(n == 2, "no oak with a two-board sign");
+    const char *lines[2] = {NULL, NULL};
+    g->Player.X = l.X + world_SignDX + 80;
+    g->Player.Y = l.Y + world_SignDY;
+    CHECK(game_Game_Sign(g, lines) == 0, "read a sign from 80 px away");
+    g->Player.X = l.X + world_SignDX + 6;
+    CHECK(game_Game_Sign(g, lines) == 2, "the sign beside the walker says nothing");
+    CHECK(strstr(lines[0], world_LKind_Name(to[0].Kind)) == lines[0] &&
+              strstr(lines[1], world_LKind_Name(to[1].Kind)) == lines[1],
+          "boards read '%s' and '%s'", lines[0], lines[1]);
+    CHECK(strlen(lines[0]) <= 30 && strlen(lines[1]) <= 30, "a board too long for a phone: '%s' / '%s'", lines[0],
+          lines[1]);
+    static const char *const round[4] = {"south", "east", "north", "west"};
+    for (int q = 0; q < 4; q++) {
+        g->yaw = q * M_PI / 2;
+        game_Game_Sign(g, lines);
+        // a place straight toward the camera reads south, and a quarter turn of the view carries it round to the east
+        int t = world_TurnTo(to[0].X - l.X, to[0].Y - l.Y), want = ((t + 4) / 8 + q) % 4;
+        if (t % 8 == 0) {
+            CHECK(strcmp(strrchr(lines[0], ' ') + 1, round[want]) == 0, "view %d: '%s', want %s", q, lines[0],
+                  round[want]);
+        }
+        CHECK(game_Game_viewTurn(g, t) == (t + q * 8) % art_Turns, "view %d turns a board from %d to %d", q, t,
+              game_Game_viewTurn(g, t));
+    }
+    g->yaw = 0;
+    g->Player.Sitting = true;
+    CHECK(game_Game_Sign(g, lines) == 0, "reading a sign while sitting");
+    g->Player.Sitting = false;
+    WorldLandmark cairn = findPlace(g, world_LCairn);
+    double px = g->Player.X, py = g->Player.Y;
+    g->Player.X = cairn.X + world_SignDX;
+    g->Player.Y = cairn.Y + world_SignDY;
+    CHECK(cairn.Kind == world_LCairn && game_Game_Sign(g, lines) == 0, "a cairn has no post, yet a sign was read");
+    g->Player.X = px;
+    g->Player.Y = py;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    pinDraw(g, r);
+    int boards = 0;
+    for (int i = 0; i < g->ds.len; i++) {
+        for (int t = 0; t < art_Turns; t++) {
+            boards += g->ds.data[i].s == art_Turned("signarm", "rest", t);
+        }
+    }
+    CHECK(boards >= 2, "%d boards drawn on the post in view", boards);
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+// test_wander_through_places: left to wander, the walker goes on through a ruin and an orchard and is not held there.
+static void test_wander_through_places(void) {
+    const WorldLKind kinds[2] = {world_LRuin, world_LOrchard};
+    for (int k = 0; k < 2; k++) {
+        Game *g = game_New(7);
+        WorldLandmark l = findPlace(g, kinds[k]);
+        double px, py, dx, dy;
+        bool on = world_World_NearestOnTrail(g->World, l.X + 70, l.Y, 90, &px, &py, &dx, &dy);
+        CHECK(on, "no trail by the %s", world_LKind_Name(kinds[k]));
+        standAt(g, px, py);
+        g->Wandering = true;
+        double far = 0, last = 0;
+        for (int i = 0; i < 40 * 60; i++) {
+            game_Game_Update(g, (GameInput){0});
+            far = fmax(far, hypot(g->Player.X - l.X, g->Player.Y - l.Y));
+            last = hypot(g->Player.X - px, g->Player.Y - py);
+        }
+        CHECK(far > 150 && last > 100, "wandering by the %s got %.0f px from it and ended %.0f px from the start",
+              world_LKind_Name(kinds[k]), far, last);
+        game_Game_free(g);
+    }
+}
+
 int main(void) {
     RUN(test_pace);
     RUN(test_bake_independent_of_order);
@@ -1735,5 +1905,8 @@ int main(void) {
     RUN(test_turn_view);
     RUN(test_pick_turned);
     RUN(test_view_saved);
+    RUN(test_signpost);
+    RUN(test_rare_places_draw);
+    RUN(test_wander_through_places);
     return TEST_END();
 }

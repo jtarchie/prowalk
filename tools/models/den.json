@@ -1,0 +1,4 @@
+{"cols": 60, "rows": 44, "below": 15, "elev": 25,
+ "letters": {"bank": "d", "turf": "g", "mouth": "h", "spoil": "s", "stone": "r"},
+ "detail": {},
+ "poses": [["rest", ["den"], {}]]}

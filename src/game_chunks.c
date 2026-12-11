@@ -230,6 +230,44 @@ void game_Chunks_ageDead(GameChunks *c) {
 
 int game_Chunks_Len(const GameChunks *c) { return (int)c->m.len; }
 
+static int wrap(int a, int b) { return (a % b + b) % b; }
+
+// placeFloor is the ground a rare place lays down: a ruin's paving, a hot spring's pool. Painted like a trail, so it
+// turns with the view and the walker stands on it.
+static bool placeFloor(const WorldLandmark *l, int wx, int wy, Color *c) {
+    double dx = (double)wx - l->X, dy = (double)wy - l->Y;
+    if (l->Kind == world_LSpring) {
+        static const Color pool[4] = {
+            {0x3f, 0x8f, 0x98, 255}, {0x5c, 0xb8, 0xb4, 255}, {0x8e, 0xdc, 0xcc, 255}, {0xd2, 0xf4, 0xe8, 255}};
+        double d = hypot(dx, dy) + (art_Noise(l->Var, (double)wx / 5, (double)wy / 5) - 0.5) * 3;
+        if (d < world_SpringR) {
+            double v = art_Noise(l->Var + 1, (double)wx / 4, (double)wy / 3);
+            c[0] = d > world_SpringR - 1.4 ? pool[3] : pool[v > 0.62 ? 2 : v < 0.36 ? 0 : 1];
+        } else if (d < world_SpringR + 2.6) {
+            uint64_t h = art_Hash(l->Var + 2, wx / 3, wy / 2);
+            c[0] = art_Ramp_Pick(&art_Stone, h % 4 == 0 ? 0.3 : 0.5 + (double)(h >> 8 & 63) / 180, wx, wy, 0.2);
+        } else if (d < world_SpringR + 8 && art_Bayer(wx, wy) > (d - world_SpringR - 2.6) / 5.4) {
+            c[0] = art_Ramp_Pick(&art_Dirt, 0.5, wx, wy, 0.4); // the snow has melted back from the warmth
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if (l->Kind == world_LRuin) {
+        dy -= world_RuinDY;
+        double edge = fmax(fabs(dx) / 34, fabs(dy) / 23);
+        int off = wrap(game_floorDiv(wy, 6), 2) * 5;
+        uint64_t h = art_Hash(l->Var + 7, game_floorDiv(wx + off, 10), game_floorDiv(wy, 6));
+        if (edge > 1 || h % 100 < (edge > 0.7 ? 55u : 10u)) {
+            return false; // slabs are missing, more of them toward the edge
+        }
+        bool joint = wrap(wx + off, 10) == 0 || wrap(wy, 6) == 0;
+        c[0] = art_Ramp_Pick(&art_Stone, 0.56 + (double)(h >> 8 & 63) / 250 - (joint ? 0.22 : 0), wx, wy, 0.2);
+        return true;
+    }
+    return false;
+}
+
 // bake reads only the pure world function (with a margin for slopes), so a chunk never depends on its neighbours or on
 // visit order.
 gameChunk *game_bake(World *w, int cx, int cy) {
@@ -253,6 +291,17 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     WorldSegs segs =
         world_World_Segments(w, (double)(x0 - 8), (double)(y0 - 8), (double)(x0 + CS + 8), (double)(y0 + CS + 8));
     gameChunk *ch = xcalloc(1, sizeof *ch);
+    WorldLandmark floors[4];
+    int nfloors = 0;
+    for (int ly = game_floorDiv(y0 - 48, world_LmH); ly <= game_floorDiv(y0 + CS + 48, world_LmH); ly++) {
+        for (int lx = game_floorDiv(x0 - 48, world_LmW); lx <= game_floorDiv(x0 + CS + 48, world_LmW); lx++) {
+            WorldLandmark l = world_World_Landmark(w, lx, ly);
+            if ((l.Kind == world_LSpring || l.Kind == world_LRuin) && nfloors < 4 && l.X > x0 - 48 &&
+                l.X < x0 + CS + 48 && l.Y > y0 - 48 && l.Y < y0 + CS + 48) {
+                floors[nfloors++] = l;
+            }
+        }
+    }
     for (int y = 0; y < CS; y++) {
         for (int x = 0; x < CS; x++) {
             int i = y * CS + x;
@@ -282,6 +331,9 @@ gameChunk *game_bake(World *w, int cx, int cy) {
                         ch->col[i] = art_Darken(ch->col[i], 0.25); // trodden fringe where grass meets the trail
                     }
                 }
+                for (int f = 0; f < nfloors; f++) {
+                    placeFloor(&floors[f], x0 + x, y0 + y, &ch->col[i]);
+                }
             }
         }
     }
@@ -296,6 +348,9 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             WorldThings ts = world_Landmark_Things(&l);
             for (int i = 0; i < ts.len; i++) {
                 if (INSIDE(ts.data[i])) {
+                    if (ts.data[i].Kind == world_Signpost) {
+                        ts.data[i].Var = world_World_SignVar(w, &l); // which way its boards point
+                    }
                     vec_push(&ch->things, ts.data[i]);
                 }
             }

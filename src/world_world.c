@@ -192,8 +192,8 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
                     continue;
                 }
                 WorldLandmark l = world_World_Landmark(w, cx, cy);
-                if (l.Kind == world_LNone || l.Kind == world_LCairn) {
-                    continue;
+                if (l.Kind == world_LNone || l.Kind == world_LCairn || l.Kind >= world_LRuin) {
+                    continue; // rare places are for finding, not for waking up beside
                 }
                 // start in the lowlands, so the first highland is a climb and not where you woke up
                 WorldTheme th;

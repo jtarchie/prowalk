@@ -411,6 +411,7 @@ typedef struct {
     VEC(gameLight) lights;
     VEC(gameChunk *) cols; // Draw's chunk columns, kept to reuse the memory
     char status[256], prompt[64];
+    char sign[2][48]; // what the signpost beside the walker says
     bool Wandering;
     bool chose; // the player sat down themselves
     bool Wide;  // the view should zoom out: a hilltop, or resting
@@ -423,6 +424,8 @@ const char *game_Game_Status(Game *g);
 const char *game_Game_Region(Game *g);
 const char *game_Game_Note(Game *g);
 const char *game_Game_Prompt(Game *g);
+// Sign fills the lines of the signpost the walker stands at, top board first, and returns how many (0 away from one).
+int game_Game_Sign(Game *g, const char *lines[2]);
 SoundParams game_Game_Audio(Game *g);
 void game_Game_Warm(Game *g, int w, int h);
 void game_Game_Draw(Game *g, GameRenderer *r);

@@ -136,23 +136,15 @@ ArtSprite *art_Shrine(uint64_t seed) {
     return s;
 }
 
+// Signpost is only the post: its boards are the signarm model, drawn on top by the game at the turns they point.
 ArtSprite *art_Signpost(uint64_t seed) {
     (void)seed;
-    ArtSprite *s = art_newSprite(16, 18, 8, 16);
-    for (int y = 2; y <= 16; y++) {
-        art_Sprite_set(s, 7, y, art_Bark.data[3]);
-        art_Sprite_set(s, 8, y, art_Bark.data[1]);
+    ArtSprite *s = art_newSprite(5, 32, 2, 30);
+    for (int y = 1; y <= 30; y++) {
+        art_Sprite_set(s, 1, y, art_Bark.data[4]);
+        art_Sprite_set(s, 2, y, art_Bark.data[2]);
+        art_Sprite_set(s, 3, y, art_Bark.data[0]);
     }
-    for (int x = 2; x <= 12; x++) {
-        art_Sprite_set(s, x, 4, art_Bark.data[4]);
-        art_Sprite_set(s, x, 5, art_Bark.data[2]);
-    }
-    art_Sprite_set(s, 1, 5, art_Bark.data[2]);
-    for (int x = 4; x <= 14; x++) {
-        art_Sprite_set(s, x, 8, art_Bark.data[3]);
-        art_Sprite_set(s, x, 9, art_Bark.data[1]);
-    }
-    art_Sprite_set(s, 15, 8, art_Bark.data[2]);
     s->ShadowRX = 4;
     s->ShadowRY = 1;
     s->ShadowOX = 2;

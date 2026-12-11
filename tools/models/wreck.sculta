@@ -1,0 +1,28 @@
+# A small ship long aground, bow to +X, heeled onto her side. Units are sprite pixels, Z is up, z=0 is the water.
+# Below the turn of the bilge she is still planked; above it only the ribs stand, with the dark hold between them.
+heel = 28
+_under = box(90, 60, 30) | move(0, 0, -15)
+_open = box(90, 60, 30) | move(0, 0, 15 + 3)
+_slab = box(90, 60, 0.4) | move(0, 0, 3.15)
+hull = sphere(1, segs=24) | scale(18, 5.6, 7) | move(0, 0, 4) | cut(_open) | rot(heel, 0, 0) | cut(_under)
+inner = sphere(1, segs=24) | scale(17.4, 4.9, 7) | move(0, 0, 4) | intersect(_slab) | rot(heel, 0, 0) | cut(_under)
+_r0 = box(1.8, 20, 5.4) | move(-13, 0, 5.6)
+_r1 = box(1.8, 20, 5.4) | move(-8, 0, 5.6)
+_r2 = box(1.8, 20, 5.4) | move(-3, 0, 5.6)
+_r3 = box(1.8, 20, 5.4) | move(2, 0, 5.6)
+_r4 = box(1.8, 20, 5.4) | move(7, 0, 5.6)
+_r5 = box(1.8, 20, 5.4) | move(12, 0, 5.6)
+_shell = sphere(1, segs=24) | scale(18, 5.6, 7) | move(0, 0, 4)
+_hold = sphere(1, segs=24) | scale(17, 3.9, 6.4) | move(0, 0, 4.6)
+rib_0 = _shell | cut(_hold) | intersect(_r0) | rot(heel, 0, 0) | cut(_under)
+rib_1 = _shell | cut(_hold) | intersect(_r1) | rot(heel, 0, 0) | cut(_under)
+rib_2 = _shell | cut(_hold) | intersect(_r2) | rot(heel, 0, 0) | cut(_under)
+rib_3 = _shell | cut(_hold) | intersect(_r3) | rot(heel, 0, 0) | cut(_under)
+rib_4 = _shell | cut(_hold) | intersect(_r4) | rot(heel, 0, 0) | cut(_under)
+rib_5 = _shell | cut(_hold) | intersect(_r5) | rot(heel, 0, 0) | cut(_under)
+# three deck beams still span her, so from above she reads as a hull and not a trough
+beam_0 = _shell | intersect(box(1.4, 20, 1.2) | move(-10.5, 0, 7.6)) | rot(heel, 0, 0)
+beam_1 = _shell | intersect(box(1.4, 20, 1.2) | move(-0.5, 0, 7.6)) | rot(heel, 0, 0)
+beam_2 = _shell | intersect(box(1.4, 20, 1.2) | move(9.5, 0, 7.6)) | rot(heel, 0, 0)
+stem = box(1.2, 1.2, 9) | rot(0, 24, 0) | move(17.5, 0, 6) | rot(heel, 0, 0)
+mast = cyl(0.8, 11, segs=8) | rot(0, 0 - 10, 0) | move(-2, 0, 8) | rot(heel, 0, 0)

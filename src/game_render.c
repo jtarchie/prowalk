@@ -593,7 +593,7 @@ static void turnedBox(const Game *g, double yaw, int ox, int oy, int W, int near
 }
 
 // viewTurn is which of a sprite's turns shows a heading once the camera has turned.
-static int viewTurn(const Game *g, int turn) {
+int game_Game_viewTurn(const Game *g, int turn) {
     int k = (int)lround(g->yaw * art_Turns / (2 * M_PI));
     return ((turn + k) % art_Turns + art_Turns) % art_Turns;
 }
@@ -835,8 +835,8 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                 int mt;
                 const char *model = world_Thing_Model(&th, &mt);
                 if (model) {
-                    e.s =
-                        art_Turned(model, "rest", viewTurn(g, mt)); // seats turn with the camera, other props stay flat
+                    e.s = art_Turned(model, "rest",
+                                     game_Game_viewTurn(g, mt)); // seats turn with the camera, other props stay flat
                     e.flip = false;
                     e.row += nearRows(e.s);
                     if (g->Player.Sitting && th.WX == (int)g->Player.X && th.WY == (int)g->Player.Y) {
@@ -860,6 +860,14 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                     e.phase = (double)th.WX * 0.045 + ((double)g->Tick * 0.05);
                 }
                 vec_push(&g->ds, e);
+                int arms[2], narms = th.Kind == world_Signpost ? world_Sign_Arms(th.Var, arms) : 0;
+                for (int k = 0; k < narms; k++) {
+                    gameDrawable b = e; // each board is its own sprite on the post, turned to where it points
+                    b.s = art_Turned("signarm", "rest", game_Game_viewTurn(g, arms[k]));
+                    b.y -= game_signTop - game_signGap * k;
+                    b.shadow = false;
+                    vec_push(&g->ds, b);
+                }
             }
         }
     }
@@ -871,11 +879,12 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         WorldThing th = a->T;
         double vx, vy;
         game_Game_toView(g, a->X, a->Y, &vx, &vy);
-        gameDrawable e = {.s = art_Turned(world_Kind_Creature(th.Kind), game_Actor_Frame(a), viewTurn(g, a->turn)),
-                          .x = (int)round(vx) - ox,
-                          .y = ground(g, a->X, a->Y, vy, oy),
-                          .row = (int)floor(vy),
-                          .shadow = th.Shadow};
+        gameDrawable e = {
+            .s = art_Turned(world_Kind_Creature(th.Kind), game_Actor_Frame(a), game_Game_viewTurn(g, a->turn)),
+            .x = (int)round(vx) - ox,
+            .y = ground(g, a->X, a->Y, vy, oy),
+            .row = (int)floor(vy),
+            .shadow = th.Shadow};
         vec_push(&g->ds, e);
     }
     GamePlayer *p = &g->Player;
@@ -887,7 +896,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         const char *f = game_Dog_Frame(dg, g->Tick, p, &left);
         double vx, vy;
         game_Game_toView(g, dg->X, dg->Y, &vx, &vy);
-        gameDrawable e = {.s = art_Turned("dog", f, viewTurn(g, dg->turn)),
+        gameDrawable e = {.s = art_Turned("dog", f, game_Game_viewTurn(g, dg->turn)),
                           .x = (int)round(vx) - ox,
                           .y = ground(g, dg->X, dg->Y, vy, oy),
                           .row = (int)floor(vy),
@@ -914,7 +923,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         bt.WY = (int)b->Y;
         double vx, vy;
         game_Game_toView(g, b->X, b->Y, &vx, &vy);
-        gameDrawable e = {.s = art_Turned("rowboat", oars, viewTurn(g, b->turn)),
+        gameDrawable e = {.s = art_Turned("rowboat", oars, game_Game_viewTurn(g, b->turn)),
                           .x = (int)round(vx) - ox,
                           .y = ground(g, b->X, b->Y, vy, oy) + bob,
                           .row = (int)floor(vy) + boatNear,
@@ -932,9 +941,9 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     sly -= pvy;
     int wt = game_Player_Turn(p);
     if (p->Sitting && p->Seat >= 0) {
-        wt = viewTurn(g, p->Seat);
+        wt = game_Game_viewTurn(g, p->Seat);
     } else if (!game_Player_Posed(p)) {
-        wt = viewTurn(g, wt);
+        wt = game_Game_viewTurn(g, wt);
     } else if (fabs(slx) > 0.5 && g->yaw != 0) {
         wt = slx > 0 ? art_Turns * 3 / 4 : art_Turns / 4; // sliding onto a bench, which faces the camera from any side
     }

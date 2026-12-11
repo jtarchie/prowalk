@@ -95,6 +95,11 @@ double game_Game_nearFire(Game *g);
 #define game_lanternR 80 // wide enough to light the path a few steps ahead
 #define game_towerWin 42 // a tower's lit window, px above its foot
 
+int game_Game_viewTurn(const Game *g, int turn);
+#define game_signTop 23   // a signpost's upper board, px above its foot
+#define game_signGap 9    // and how far below it the second hangs
+#define game_signReach 14 // how close the walker stands to read it: nearer than where a walk begins
+
 void game_Game_usePointer(Game *g, GameInput *in);
 const char *game_Game_pointerPrompt(Game *g);
 bool game_actionable(WorldThing t);

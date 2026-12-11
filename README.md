@@ -128,7 +128,7 @@ src/        the game
   app.*       input, cards and menus, the view; no raylib in here
   main.c      the only file that touches raylib and the browser
 tests/      one test program per area, plus game_bench.c
-tools/      local web server, site layout, headless screenshot, the 3D models for the walker and animals
+tools/      local web server, site layout, headless screenshot, the 3D models for the walker, animals and turning props
 web/        the page the browser build lives in, icons, manifest
 docs/       the pictures in this file
 vendor/     stb (committed); raylib (downloaded by make)

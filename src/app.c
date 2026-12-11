@@ -701,6 +701,13 @@ void app_draw(App *a, int sw, int sh) {
         // still says what E would do here, without shouting at someone just watching
         app_card(a->ui, &prompt, 1, low, true, a->g->Wandering ? 0.55f : 1.0f);
     }
+    const char *sign[2];
+    int nsign = note[0] ? 0 : game_Game_Sign(a->g, sign);
+    if (nsign > 0) {
+        // above whatever E would do here, so a seat beside the post never hides what the post says
+        int up = action ? BUTTON + 4 : prompt[0] ? 24 : 0;
+        app_card(a->ui, sign, nsign, low + up, true, a->g->Wandering ? 0.55f : 1.0f);
+    }
     a->tex[TEX_UI] = a->ui;
     a->dirty[TEX_UI] = true;
     if (a->shot[0] && a->frames == a->max_frames && !a->wide) {

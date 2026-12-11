@@ -1,0 +1,4 @@
+{"cols": 76, "rows": 64, "below": 16, "elev": 25,
+ "letters": {"pier": "p", "cap": "c", "arch": "a", "wall": "w", "fallen": "f", "ivy": "g"},
+ "detail": {},
+ "poses": [["rest", ["gate"], {}]]}

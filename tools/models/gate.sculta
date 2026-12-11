@@ -1,0 +1,17 @@
+# A ruined gateway: two piers and a round arch whose crown has fallen, with stubs of wall either side.
+# Units are sprite pixels, Z is up, z=0 is the ground. The way through runs along X, so the gate faces +X.
+pier_l = box(7, 7, 26) | move(0, 11, 13)
+pier_r = box(7, 7, 26) | move(0, 0 - 11, 13)
+cap_l = box(8.4, 8.4, 2) | move(0, 11, 27)
+cap_r = box(8.4, 8.4, 2) | move(0, 0 - 11, 27)
+_ring = cyl(14.5, 6, segs=28) | cut(cyl(8.5, 8, segs=28)) | rot(0, 90, 0) | move(0, 0, 28)
+_low = box(40, 60, 40) | move(0, 0, 8)
+_crown = box(20, 9, 30) | move(0, 1.5, 44)
+arch = _ring | cut(_low) | cut(_crown)
+wall_l = box(5, 12, 15) | move(0, 20.5, 7.5)
+wall_m = box(5, 7, 8) | move(0, 29.5, 4)
+wall_r = box(5, 9, 10) | move(0, 0 - 19, 5)
+fallen_a = box(5, 4, 3) | rot(0, 0, 25) | move(9, 3, 1.5)
+fallen_b = box(4, 3.4, 2.6) | rot(0, 0, 0 - 30) | move(6, 0 - 5, 1.3)
+ivy_a = sphere(1, segs=10) | scale(1.2, 4.2, 6) | move(3.6, 11, 9)
+ivy_b = sphere(1, segs=10) | scale(1.2, 3, 4.5) | move(-3.6, 0 - 11, 16)

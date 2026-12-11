@@ -1,0 +1,10 @@
+# A grassy earth bank with a fox's way in on its +X face. Units are sprite pixels, Z is up, z=0 is the ground.
+# The mouth is a dark lump standing a little proud of the bank, not a real hole.
+_under = box(80, 80, 40) | move(0, 0, -20)
+_top = box(80, 80, 40) | move(0, 0, 20 + 8.5)
+bank = sphere(1, segs=20) | scale(15, 19, 14) | cut(_under)
+turf = sphere(1, segs=20) | scale(15.4, 19.4, 14.4) | intersect(_top)
+mouth = sphere(1, segs=14) | scale(3.2, 6, 8.6) | move(13, 0, 0) | cut(_under)
+spoil = cyl(8.5, 0.5, segs=14) | move(19, 0, 0.25)
+stone_a = sphere(2.2, segs=8) | move(13.2, 8.6, 1.6)
+stone_b = sphere(1.8, segs=8) | move(13.6, 0 - 8.2, 1.3)

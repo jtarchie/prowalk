@@ -263,3 +263,24 @@ const char *game_Game_Prompt(Game *g) {
     }
     return "";
 }
+
+int game_Game_Sign(Game *g, const char *lines[2]) {
+    static const char *const way[8] = {"south", "south-east", "east", "north-east",
+                                       "north", "north-west", "west", "south-west"};
+    const GamePlayer *p = &g->Player;
+    WorldLandmark l =
+        world_World_Landmark(g->World, game_floorDiv((int)p->X, world_LmW), game_floorDiv((int)p->Y, world_LmH));
+    if (world_LKind_Name(l.Kind)[0] == 0 || p->Sitting || p->Rowing || // a cairn is only a junction: it has no post
+        hypot(l.X + world_SignDX - p->X, l.Y + world_SignDY - p->Y) > game_signReach) {
+        return 0;
+    }
+    WorldLandmark to[2];
+    int n = world_World_SignTo(g->World, &l, to);
+    for (int i = 0; i < n; i++) {
+        // north is up the screen, so the words turn with the view and always agree with the boards
+        int t = game_Game_viewTurn(g, world_TurnTo(to[i].X - l.X, to[i].Y - l.Y));
+        snprintf(g->sign[i], sizeof g->sign[i], "%s  %s", world_LKind_Name(to[i].Kind), way[(t + 2) / 4 % 8]);
+        lines[i] = g->sign[i];
+    }
+    return n;
+}

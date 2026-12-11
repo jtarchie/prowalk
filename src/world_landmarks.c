@@ -4,6 +4,82 @@
 
 static bool fallsNear(World *w, WorldLandmark *l);
 
+// shoreNear seeks a spot by the landmark for a lighthouse (dry, with wide water beyond) or a wreck (shallows under a
+// bank), and keeps it in FX, FY.
+static bool shoreNear(World *w, WorldLandmark *l, bool light) {
+    for (int iy = -66; iy <= 66; iy += 6) {
+        for (int ix = -66; ix <= 66; ix += 6) {
+            double x = l->X + (double)ix, y = l->Y + (double)iy, d = world_World_Depth(w, x, y);
+            if (light ? (d > -1.5 || d < -7) : (d < 0.4 || d > 1.6)) {
+                continue;
+            }
+            for (int k = 0; k < 8; k++) {
+                double c = cos(k * M_PI / 4), s = sin(k * M_PI / 4);
+                bool ok = light ? world_World_Depth(w, x + c * 22, y + s * 22) > 1 &&
+                                      world_World_Depth(w, x + c * 60, y + s * 60) > 4 &&
+                                      world_World_Depth(w, x + c * 110, y + s * 110) > 4
+                                : world_World_Depth(w, x + c * 10, y + s * 10) < 0 &&
+                                      world_World_Depth(w, x - c * 24, y - s * 24) > 1;
+                if (ok) {
+                    l->FX = x;
+                    l->FY = y;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// rim reports a highland edge where the land falls away toward the camera's first view, which is the way a bench
+// faces: a lookout is only worth the name if the seat looks out.
+static bool rim(World *w, const WorldLandmark *l, const WorldTheme *th) {
+    return th->High > 0.5 && world_World_Surface(w, l->X, l->Y + 90) < world_World_Surface(w, l->X, l->Y) - 60;
+}
+
+// rarePlace turns a cairn into one of the rare places if the land here suits any, starting from a different one each
+// time so none crowds out the rest.
+static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme *th) {
+    bool snow = sm.Kind == art_KSnow;
+    if (rim(w, l, th)) {
+        l->Kind = world_LLookout;
+        return;
+    }
+    for (int i = 0; i < 8; i++) {
+        WorldLKind k = (WorldLKind)(world_LRuin + ((l->Var >> 56) + (uint64_t)i) % 8);
+        bool ok = false;
+        switch (k) {
+        case world_LRuin:
+            ok = th->Gold > 0.7 && !snow;
+            break;
+        case world_LSpring:
+            ok = snow;
+            break;
+        case world_LRing:
+            ok = th->Wood > 0.5 && !snow;
+            break;
+        case world_LLighthouse:
+            ok = shoreNear(w, l, true);
+            break;
+        case world_LDen:
+            ok = (th->Wood > 0.3 || th->Autumn > 0.5) && !snow;
+            break;
+        case world_LWreck:
+            ok = shoreNear(w, l, false);
+            break;
+        case world_LOrchard:
+            ok = th->Wood < 0.35 && th->Gold < 0.5 && th->High < 0.3 && !snow;
+            break;
+        default:
+            break; // the lookout was tried first, above: rims are scarce
+        }
+        if (ok) {
+            l->Kind = k;
+            return;
+        }
+    }
+}
+
 static WorldLandmark placeLandmark(World *w, int cx, int cy) {
     uint64_t h = art_Hash(w->Seed + 30, cx, cy);
     if (h % 10 >= 8) {
@@ -22,6 +98,11 @@ static WorldLandmark placeLandmark(World *w, int cx, int cy) {
         WorldLandmark l = {.X = x, .Y = y, .Var = hh};
         if ((hh >> 44) % 6 != 0) {
             l.Kind = world_LCairn;
+            if ((hh >> 28) % 12 == 0) {
+                rarePlace(w, &l, sm, &th);
+            } else if ((hh >> 28) % 12 < 5 && rim(w, &l, &th)) {
+                l.Kind = world_LLookout; // rims are scarce, so one gets more chances than other ground
+            }
         } else if (fallsNear(w, &l)) {
             l.Kind = world_LFalls;
         } else if (sm.H - sm.Base > 40) {
@@ -72,6 +153,14 @@ double world_Landmark_clearing(const WorldLandmark *l) {
         return 12;
     case world_LNone:
         return 0;
+    case world_LRuin:
+        return 50;
+    case world_LOrchard:
+    case world_LDen:
+    case world_LLookout: // open enough that the view is not behind a wall of pines
+        return 62;
+    case world_LRing:
+        return 56;
     }
     return 28;
 }
@@ -124,6 +213,58 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         }
         break;
     }
+    case world_LRuin:
+        // three ruins on the same paved floor: a gateway, the corner of a hall, or a hall's pillars
+        if ((l->Var >> 58) % 3 != 0) {
+            vec_push(&out, at(l, (l->Var >> 58) % 3 == 1 ? world_Gate : world_Hall, 0, world_RuinDY, l->Var));
+            break;
+        }
+        for (int i = 0; i < 10; i++) { // some whole, some broken, some gone
+            int col = i < 8 ? i % 4 : (i - 8) * 3, row = i < 4 ? 0 : i < 8 ? 2 : 1;
+            uint64_t v = art_Hash(l->Var, i, 3);
+            if (v % 4 != 0 || (col % 3 == 0 && row != 1)) { // the corners always stand, so it reads as a hall
+                vec_push(&out, at(l, world_Column, (col - 1.5) * 18, world_RuinDY + (row - 1) * 16, v >> 8));
+            }
+        }
+        break;
+    case world_LSpring: {
+        WorldThing st = at(l, world_Steam, 0, 3, l->Var);
+        st.Shadow = false;
+        vec_push(&out, st);
+        break;
+    }
+    case world_LRing:
+        for (int i = 0; i < 11; i++) { // beside the junction, not under it: nobody walks through a ring
+            double a = (double)i / 11 * 2 * M_PI + 0.2;
+            WorldThing m = at(l, world_Shroom, cos(a) * 18 - 30, sin(a) * 13 - 24, l->Var + (uint64_t)i);
+            m.Shadow = false;
+            vec_push(&out, m);
+        }
+        break;
+    case world_LLighthouse:
+        vec_push(&out,
+                 ((WorldThing){
+                     .Kind = world_Lighthouse, .Var = l->Var, .WX = (int)l->FX, .WY = (int)l->FY, .Shadow = true}));
+        break;
+    case world_LDen:
+        vec_push(&out, at(l, world_Den, -32, -22, l->Var)); // back from the trail
+        vec_push(&out, at(l, world_Fox, -8, -14, l->Var));  // the family is at home
+        vec_push(&out, at(l, world_Fox, -52, -6, l->Var + 1));
+        break;
+    case world_LWreck:
+        vec_push(&out, ((WorldThing){.Kind = world_Wreck, .Var = l->Var, .WX = (int)l->FX, .WY = (int)l->FY}));
+        break;
+    case world_LOrchard:
+        for (int i = 0; i < 6; i++) { // planted in rows, which no wild wood is; the trail runs between two of them
+            uint64_t v = art_Hash(l->Var, i, 4);
+            vec_push(&out, at(l, world_FruitTree, (i % 3) * 30 - 45 + (double)(v % 5), i < 3 ? -28 : -2, v));
+        }
+        vec_push(&out, at(l, world_Deer, -42, 12, l->Var)); // windfalls bring the deer
+        break;
+    case world_LLookout:
+        vec_push(&out, at(l, world_Bench, 0, 0, l->Var));
+        vec_push(&out, at(l, world_Lantern, -16, -2, l->Var));
+        break;
     case world_LStones:
     case world_LMaples: {
         int n = 7;
@@ -146,12 +287,75 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
     }
     }
     if (l->Kind != world_LNone) {
-        vec_push(&out, at(l, world_Signpost, 16, 16, l->Var));
+        vec_push(&out, at(l, world_Signpost, world_SignDX, world_SignDY, l->Var));
     }
     if (l->Kind != world_LNone && (l->Var >> 48) % 3 == 0) {
         vec_push(&out, at(l, world_Dog, -20, 12, l->Var)); // about one landmark in three has a dog dozing by it
     }
     return out;
+}
+
+const char *world_LKind_Name(WorldLKind k) {
+    static const char *const names[] = {
+        "",        "great oak",  "standing stones", "old tower", "hilltop bench", "shrine",        "maple grove",
+        "",        "hollow log", "waterfall",       "ruin",      "hot spring",    "mushroom ring", "lighthouse",
+        "fox den", "wreck",      "orchard",         "lookout"};
+    return k < sizeof names / sizeof names[0] ? names[k] : "";
+}
+
+int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2]) {
+    int cx = world_floorDiv((int)from->X, world_LmW), cy = world_floorDiv((int)from->Y, world_LmH), n = 0;
+    double d[2] = {HUGE_VAL, HUGE_VAL};
+    for (int j = cy - 3; j <= cy + 3; j++) {
+        for (int i = cx - 3; i <= cx + 3; i++) {
+            WorldLandmark l = world_World_Landmark(w, i, j);
+            double dd = hypot(l.X - from->X, l.Y - from->Y);
+            if (world_LKind_Name(l.Kind)[0] == 0 || (i == cx && j == cy)) {
+                continue; // cairns are only junctions, and a sign never names the place it stands at
+            }
+            if (dd < d[0]) {
+                d[0] = dd;
+                to[0] = l;
+                n = 1;
+            }
+        }
+    }
+    int t0 = n ? world_TurnTo(to[0].X - from->X, to[0].Y - from->Y) : 0;
+    for (int j = cy - 3; j <= cy + 3 && n; j++) {
+        for (int i = cx - 3; i <= cx + 3; i++) {
+            WorldLandmark l = world_World_Landmark(w, i, j);
+            double dd = hypot(l.X - from->X, l.Y - from->Y);
+            int off =
+                abs((world_TurnTo(l.X - from->X, l.Y - from->Y) - t0 + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
+            // the second board points somewhere else: two boards the same way say little
+            if (world_LKind_Name(l.Kind)[0] != 0 && !(i == cx && j == cy) && off >= art_Turns / 8 && dd < d[1]) {
+                d[1] = dd;
+                to[1] = l;
+                n = 2;
+            }
+        }
+    }
+    return n;
+}
+
+int world_TurnTo(double dx, double dy) {
+    return (((int)lround(atan2(dx, dy) * art_Turns / (2 * M_PI))) % art_Turns + art_Turns) % art_Turns;
+}
+
+uint64_t world_World_SignVar(World *w, const WorldLandmark *from) {
+    WorldLandmark to[2];
+    int n = world_World_SignTo(w, from, to);
+    uint64_t v = (uint64_t)n;
+    for (int i = 0; i < n; i++) {
+        v |= (uint64_t)world_TurnTo(to[i].X - from->X, to[i].Y - from->Y) << (8 + 8 * i);
+    }
+    return v;
+}
+
+int world_Sign_Arms(uint64_t var, int turns[2]) {
+    turns[0] = (int)((var >> 8) & 0xff);
+    turns[1] = (int)((var >> 16) & 0xff);
+    return (int)(var & 0xff);
 }
 
 static WorldSeg *trail(World *w, const WorldLandmark *a, const WorldLandmark *b) {

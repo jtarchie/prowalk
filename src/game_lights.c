@@ -29,6 +29,10 @@ const ArtSprite *game_Game_light(Game *g, WorldThing th, const gameDrawable *e) 
     case world_Shrine:
         addLight(g, (gameLight){e->x, e->y - 12, candleR, 1, game_plain});
         break;
+    case world_Lighthouse:
+        addLight(g,
+                 (gameLight){e->x + art_LighthouseLamp.x, e->y + art_LighthouseLamp.y, game_lanternR, 1, game_plain});
+        break;
     case world_Tower:
         addLight(g, (gameLight){e->x - 3, e->y - game_towerWin, windowR, 0.8, game_window});
         break;

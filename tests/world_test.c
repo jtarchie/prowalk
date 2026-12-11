@@ -229,6 +229,123 @@ static void test_walks_start_in_the_lowlands(void) {
     }
 }
 
+// test_signs_point_at_places: a signpost's boards name real places that are not its own, in two different ways.
+static void test_signs_point_at_places(void) {
+    World *w = world_New(7);
+    int two = 0, any = 0;
+    for (int cy = -6; cy <= 6; cy++) {
+        for (int cx = -6; cx <= 6; cx++) {
+            WorldLandmark l = world_World_Landmark(w, cx, cy), to[2];
+            if (world_LKind_Name(l.Kind)[0] == 0) {
+                continue; // only named places have a post
+            }
+            int n = world_World_SignTo(w, &l, to), turns[2];
+            any += n > 0;
+            two += n == 2;
+            CHECK(world_Sign_Arms(world_World_SignVar(w, &l), turns) == n, "cell %d,%d packs %d boards", cx, cy, n);
+            for (int i = 0; i < n; i++) {
+                CHECK(world_LKind_Name(to[i].Kind)[0] != 0 && (to[i].X != l.X || to[i].Y != l.Y),
+                      "cell %d,%d board %d points at kind %d", cx, cy, i, to[i].Kind);
+                CHECK(turns[i] == world_TurnTo(to[i].X - l.X, to[i].Y - l.Y), "cell %d,%d board %d turn", cx, cy, i);
+            }
+            if (n == 2) {
+                int off = abs((turns[1] - turns[0] + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
+                CHECK(off >= art_Turns / 8, "cell %d,%d: both boards point turn %d and %d", cx, cy, turns[0], turns[1]);
+                CHECK(hypot(to[0].X - l.X, to[0].Y - l.Y) <= hypot(to[1].X - l.X, to[1].Y - l.Y) ||
+                          off >= art_Turns / 8,
+                      "cell %d,%d", cx, cy);
+            }
+        }
+    }
+    CHECK(any >= 20 && two * 10 >= any * 9, "%d signs say something, %d have two boards", any, two);
+    CHECK(world_TurnTo(0, 1) == 0 && world_TurnTo(1, 0) == 8 && world_TurnTo(0, -1) == 16 && world_TurnTo(-1, 0) == 24,
+          "turns: toward the camera 0, right 8, away 16, left 24");
+    world_World_free(w);
+}
+
+// test_rare_places: each rare place turns up, on land that suits it, and stays rarer than the ordinary landmarks.
+static void test_rare_places(void) {
+    int n[world_LLookout + 1] = {0}, plain = 0, rare = 0, looks[3] = {0};
+    for (uint64_t seed = 7; seed <= 9; seed++) {
+        World *w = world_New(seed);
+        for (int cy = -20; cy < 20; cy++) {
+            for (int cx = -20; cx < 20; cx++) {
+                WorldLandmark l = world_World_Landmark(w, cx, cy);
+                n[l.Kind]++;
+                if (l.Kind == world_LNone || l.Kind == world_LCairn) {
+                    continue;
+                }
+                plain += l.Kind < world_LRuin;
+                rare += l.Kind >= world_LRuin;
+                WorldTheme th;
+                ArtSample sm = world_World_AtF(w, l.X, l.Y, &th);
+                WorldThings ts = world_Landmark_Things(&l);
+                int signs = 0, own = 0;
+                for (int i = 0; i < ts.len; i++) {
+                    WorldKind k = ts.data[i].Kind;
+                    signs += k == world_Signpost;
+                    looks[0] += k == world_Column;
+                    looks[1] += k == world_Gate;
+                    looks[2] += k == world_Hall;
+                    own += k == world_Gate || k == world_Hall || k == world_Column || k == world_Steam ||
+                           k == world_Shroom || k == world_Lighthouse || k == world_Den || k == world_Wreck ||
+                           k == world_FruitTree;
+                }
+                vec_free(&ts);
+                CHECK(signs == 1, "kind %d at %d,%d has %d signposts", l.Kind, cx, cy, signs);
+                CHECK(world_LKind_Name(l.Kind)[0] != 0, "kind %d has no name for a sign", l.Kind);
+                switch (l.Kind) {
+                case world_LSpring:
+                    CHECK(sm.Kind == art_KSnow && own == 1, "a hot spring off the snow at %.0f,%.0f", l.X, l.Y);
+                    break;
+                case world_LLighthouse:
+                    CHECK(world_World_Depth(w, l.FX, l.FY) < 0 && hypot(l.FX - l.X, l.FY - l.Y) < 100 && own == 1,
+                          "a lighthouse in the water or far from its landmark at %.0f,%.0f", l.FX, l.FY);
+                    break;
+                case world_LWreck: {
+                    double d = world_World_Depth(w, l.FX, l.FY);
+                    CHECK(d > 0 && d < world_WadeDepth && own == 1, "a wreck in %.1f of water at %.0f,%.0f", d, l.FX,
+                          l.FY);
+                    break;
+                }
+                case world_LLookout:
+                    CHECK(th.High > 0.5 && own == 0 &&
+                              world_World_Surface(w, l.X, l.Y + 90) < world_World_Surface(w, l.X, l.Y) - 60,
+                          "a lookout whose bench does not face a drop at %.0f,%.0f", l.X, l.Y);
+                    break;
+                case world_LRuin:
+                    CHECK((own >= 4 && own <= 10) || own == 1, "a ruin of %d pillars", own);
+                    break;
+                case world_LRing:
+                    CHECK(own == 11, "a ring of %d mushrooms", own);
+                    break;
+                case world_LOrchard:
+                    CHECK(own == 6, "an orchard of %d trees", own);
+                    break;
+                case world_LDen:
+                    CHECK(own == 1, "%d dens", own);
+                    break;
+                default:
+                    CHECK(own == 0, "kind %d holds a rare place's things", l.Kind);
+                }
+            }
+        }
+        double x, y;
+        world_World_Spawn(w, &x, &y);
+        WorldLandmark home =
+            world_World_Landmark(w, world_floorDiv((int)x, world_LmW), world_floorDiv((int)y, world_LmH));
+        CHECK(home.Kind < world_LRuin, "seed %llu wakes beside rare place %d", (unsigned long long)seed, home.Kind);
+        world_World_free(w);
+    }
+    for (int k = world_LRuin; k <= world_LLookout; k++) {
+        CHECK(n[k] > 0, "no %s in three worlds", world_LKind_Name((WorldLKind)k));
+        CHECK(n[k] < plain / 5, "%d of %s to %d ordinary landmarks", n[k], world_LKind_Name((WorldLKind)k), plain);
+    }
+    CHECK(looks[0] > 0 && looks[1] > 0 && looks[2] > 0, "ruins: %d pillars, %d gateways, %d hall corners", looks[0],
+          looks[1], looks[2]);
+    CHECK(rare * 2 < plain, "%d rare places to %d ordinary landmarks", rare, plain);
+}
+
 int main(void) {
     art_init();
     RUN(test_deterministic_across_visit_order);
@@ -239,5 +356,7 @@ int main(void) {
     RUN(test_highlands_are_some_of_the_world);
     RUN(test_walks_start_in_the_lowlands);
     RUN(test_bench);
+    RUN(test_signs_point_at_places);
+    RUN(test_rare_places);
     return TEST_END();
 }

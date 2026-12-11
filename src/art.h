@@ -134,6 +134,11 @@ ArtSprite *art_StandingStone(uint64_t seed);
 ArtSprite *art_Tower(uint64_t seed);
 ArtSprite *art_Shrine(uint64_t seed);
 ArtSprite *art_Signpost(uint64_t seed);
+ArtSprite *art_Column(uint64_t seed);
+ArtSprite *art_Steam(uint64_t seed);
+ArtSprite *art_Lighthouse(uint64_t seed);
+extern const Point art_LighthouseLamp; // its lamp room, from the sprite's anchor
+ArtSprite *art_FruitTree(uint64_t seed);
 ArtSprite *art_Cairn(uint64_t seed);
 
 #define art_DockLen 24 // how far a dock reaches out from the shore, in world px

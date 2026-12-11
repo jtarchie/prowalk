@@ -52,6 +52,9 @@ static const ArtRamp fur_dog = ART_RAMP_OF(fur_dog_);
 static const Color fur_ear_[] = {ART_RGB(0x3e2a2e), ART_RGB(0x60402e), ART_RGB(0x805640)};
 static const ArtRamp fur_ear = ART_RAMP_OF(fur_ear_);
 
+static const Color wood_wreck_[] = {ART_RGB(0x3e2c3a), ART_RGB(0x5c4044), ART_RGB(0x7c5a4c), ART_RGB(0x9a7a60),
+                                    ART_RGB(0xb49874)};
+static const ArtRamp wood_wreck = ART_RAMP_OF(wood_wreck_);
 static const Color fur_marmot_[] = {ART_RGB(0x5a4038), ART_RGB(0x86644a), ART_RGB(0xae8a5e), ART_RGB(0xcaa878)};
 static const ArtRamp fur_marmot = ART_RAMP_OF(fur_marmot_);
 
@@ -70,9 +73,10 @@ typedef struct {
     creatureFrame frames[MAXFRAMES];
     int nframes;
     int shadow;
+    bool masonry; // its stone is coursed: joints are drawn on, since a model has only shapes
 } creature;
 
-static creature creatures[16];
+static creature creatures[24];
 static int ncreatures;
 static ArtSprite *nobody;
 
@@ -84,7 +88,9 @@ static const struct {
               {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
               {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
               {"duck", &art_duckTurns},     {"dog", &art_dogTurns},     {"rowboat", &art_rowboatTurns},
-              {"bench", &art_benchTurns},   {"log", &art_logTurns}};
+              {"bench", &art_benchTurns},   {"log", &art_logTurns},     {"signarm", &art_signarmTurns},
+              {"den", &art_denTurns},       {"wreck", &art_wreckTurns}, {"gate", &art_gateTurns},
+              {"hall", &art_hallTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -177,6 +183,9 @@ static ArtSprite *shadeRegions(const ArtRows *rows, const creature *c) {
                 }
             }
             v -= (double)y / (double)h * 0.12;
+            if (c->masonry && r == &art_Stone && (y % 4 == 0 || (x + y / 4 * 3) % 7 == 0)) {
+                v -= 0.14;
+            }
             Color col = art_Ramp_Pick(r, v, x, y, 0.25);
             // soft outline: only where the silhouette meets empty space below or right
             if (region(rows, x, y + 1) == '.' || region(rows, x + 1, y) == '.') {
@@ -206,6 +215,32 @@ static void defineCreatures(void) {
     s->ramps['m'] = &art_Grass;
     s->ramps['r'] = &art_Dirt;
     s->flat['h'] = "2a1e2a";
+    s = newCreature("signarm", 0); // a signpost's boards point at real places, so they must turn with the camera
+    s->flat['p'] = "d2b480";
+    s->flat['d'] = "6a4c40";
+    s = newCreature("den", 16);
+    s->ramps['d'] = &art_Dirt;
+    s->ramps['g'] = &art_Grass;
+    s->ramps['s'] = &art_Sand;
+    s->ramps['r'] = &art_Stone;
+    s->flat['h'] = "1c1420";
+    static const char *const ruins[2] = {"gate", "hall"};
+    for (int i = 0; i < 2; i++) {
+        s = newCreature(ruins[i], 22);
+        s->masonry = true;
+        s->ramps['p'] = &art_Stone;
+        s->ramps['w'] = &art_Stone;
+        s->ramps['a'] = &art_Stone;
+        s->ramps['c'] = &art_Stone;
+        s->ramps['f'] = &art_Stone;
+        s->ramps['g'] = &art_Leaf;
+    }
+    s = newCreature("wreck", 0);
+    s->ramps['h'] = &wood_wreck;
+    s->flat['i'] = "2a2028";
+    s->flat['r'] = "c8b08a";
+    s->flat['b'] = "dcc8a0";
+    s->flat['m'] = "5c4044";
     creature *c = newCreature("fox", 11);
     c->ramps['F'] = &fur_fox;
     c->ramps['T'] = &fur_fox;
@@ -319,6 +354,9 @@ static void shadeTurned(void) {
     for (int k = 0; k < NTURNED; k++) {
         const artTurns *t = turned[k].t;
         const creature *c = findCreature(turned[k].name);
+        if (t->rows > ART_MAXROWS) {
+            abort(); // a model's canvas outgrew ArtRows: raise ART_MAXROWS
+        }
         turnedSprites[k] = xcalloc((size_t)t->nposes * art_Turns, sizeof(ArtSprite *));
         for (int i = 0; i < t->nposes * art_Turns; i++) {
             ArtRows rows = {{0}, t->rows};

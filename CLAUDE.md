@@ -25,8 +25,11 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
-- The walker, every animal, the rowboat and the seats (bench, hollow log) are drawn from 3D models; `## 3D sprites`
-  below says how. Other props are flat cut-outs on purpose.
+- The walker, every animal, the rowboat, the seats (bench, hollow log), a signpost's boards, the fox den and the wreck
+  are drawn from 3D models; `## 3D sprites` below says how. Other props are flat cut-outs on purpose: use a model only
+  for something with a facing, and build anything else from separate flat things, which turn with the view for free.
+- Rare places (`world_LRuin` onward in `world.h`) take a cairn's spot where the land suits them; `rarePlace` in
+  `src/world_landmarks.c` picks. Ground they lay down (paving, a pool) is painted at bake by `placeFloor`.
 
 ## 3D sprites
 
@@ -50,6 +53,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - In the game a creature keeps a heading and eases its turn with `game_easeTurn`; don't flip sprites. A sprite that is
   anchored above its bottom edge (the rowboat) must be ordered by its near edge, as `boatNear` does, or the ground in
   front hides its lower half. Seats do it per facing with `nearRows`, since an end-on log reaches far past its middle.
+- A signpost's boards point at real places: bake packs their turns into the post's `Var` (`world_World_SignVar`) and
+  the renderer draws one `signarm` sprite per board. A model's canvas may be at most `ART_MAXROWS` (64) rows tall.
 - Check a model by eye in the real renderer at turns 0, 8, 16 and 24 before wiring it in: head-on and tail-on views
   are where animals go thin. Each pose costs about 18 KB of wasm before compression.
 
