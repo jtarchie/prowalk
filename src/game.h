@@ -381,6 +381,7 @@ typedef struct {
     int idle;
     int Tick;
     double camX, camY;
+    int lagX, lagV; // where the walker stands on screen from the frame's middle, in whole pixels, held steady
     double camZ;
     double yaw;    // the camera's turn about the walker in radians; exactly 0 in the original view
     int View;      // which of four quarter turns the camera rests on, 0 the original

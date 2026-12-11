@@ -549,6 +549,21 @@ static void terrainBandTurned(void *ctx, int band) {
 static double pivotX(const Game *g) { return round(g->camX); }
 static double pivotY(const Game *g) { return round(g->camY); }
 
+// hold moves a held whole-pixel lag only once the true one has left it well behind, so it cannot flicker at a half.
+static void hold(int *lag, double want) {
+    if (fabs(want - (double)*lag) > 0.75) {
+        *lag = (int)round(want);
+    }
+}
+
+// The walker and the camera move at almost one speed, so rounding each to a pixel made the walker shiver on screen.
+void game_Game_settleCamera(Game *g) {
+    const GamePlayer *p = &g->Player;
+    double c = cos(g->yaw), s = sin(g->yaw), rx = p->X - g->camX, ry = p->Y - g->camY;
+    hold(&g->lagX, c * rx + s * ry);
+    hold(&g->lagV, (c * ry - s * rx) * art_Squash - (world_World_Surface(g->World, p->X, p->Y) - g->camZ) - 0.5);
+}
+
 // toView is exact when unturned, so the original view draws just as it always has.
 void game_Game_toView(const Game *g, double wx, double wy, double *vx, double *vy) {
     if (g->yaw == 0) {
@@ -929,6 +944,10 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                           .row = (int)floor(vy) + boatNear,
                           .thing = bt,
                           .acts = !p->Rowing};
+        if (p->Rowing) {
+            e.x = W / 2 + g->lagX; // under its rower, who is held to a pixel of the screen
+            e.y = H / 2 + g->lagV + bob;
+        }
         vec_push(&g->ds, e);
         if (p->Rowing) {
             lift = 2 - bob; // sat on the boards, drawn over the hull; rides the same swell
@@ -948,8 +967,8 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         wt = slx > 0 ? art_Turns * 3 / 4 : art_Turns / 4; // sliding onto a bench, which faces the camera from any side
     }
     gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), wt),
-                       .x = (int)round(pvx) - ox,
-                       .y = ground(g, p->X, p->Y, pvy, oy) - lift,
+                       .x = W / 2 + g->lagX, // its held place on screen, at most a pixel from its place in the world
+                       .y = H / 2 + g->lagV - lift,
                        .row = imax((int)floor(pvy) + (p->Rowing ? boatNear : 0),
                                    seatRow), // same row as the boat or seat, pushed after it
                        .shadow = !p->Wading && !p->Rowing,

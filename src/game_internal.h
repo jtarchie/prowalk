@@ -125,6 +125,7 @@ void game_Game_stand(Game *g);
 void game_Game_updateRest(Game *g, GameInput in, bool manual);
 void game_Game_footstep(Game *g, double before);
 void game_Game_updateView(Game *g);
+void game_Game_settleCamera(Game *g);
 #define game_wanderRest (30 * 60) // how long the idle walker sits when it finds a seat
 
 bool game_Game_stranded(Game *g);

@@ -23,6 +23,7 @@ Game *game_New(uint64_t seed) {
     g->camX = g->Player.X;
     g->camY = g->Player.Y;
     g->camZ = world_World_Surface(w, g->Player.X, g->Player.Y);
+    game_Game_settleCamera(g);
     return g;
 }
 
@@ -79,6 +80,7 @@ static bool spin(Game *g, int turn) {
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
     if (spin(g, in.Turn)) {
+        game_Game_settleCamera(g); // the walker's row on screen changes as the world turns under it
         return;
     }
     if (g->yaw != 0) { // keys say where on screen; the world turns under a turned camera
@@ -184,6 +186,7 @@ void game_Game_Update(Game *g, GameInput in) {
     g->camX = (g->Player.X - g->camX) * 0.08 + g->camX;
     g->camY = (g->Player.Y - g->camY) * 0.08 + g->camY;
     g->camZ = (world_World_Surface(g->World, g->Player.X, g->Player.Y) - g->camZ) * 0.04 + g->camZ;
+    game_Game_settleCamera(g);
 }
 
 // Status is the one-glance info card text; plain ASCII because the card font has nothing else.

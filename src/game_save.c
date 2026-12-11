@@ -94,6 +94,7 @@ Game *game_Resume(GameSave s) {
         g->View = s.View;
         g->yaw = (double)s.View * M_PI / 2;
     }
+    game_Game_settleCamera(g);
     if (s.Weather >= 0 && s.Weather < game_nweathers) {
         g->Sky->Target = s.Weather;
         g->Sky->Now = game_weathers[s.Weather];
