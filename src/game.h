@@ -237,20 +237,6 @@ typedef struct {
     double coverX, coverY;
 } GameActor;
 
-// GameActorSeen is what one animal may know of another: last tick's state, so update order cannot matter.
-typedef struct {
-    double X, Y, HX, HY;
-    int leadX, leadY, slot;
-    bool fleeing, fixed;
-} GameActorSeen;
-
-typedef struct {
-    double Night, Rain;
-    const GameActorSeen *seen;
-    int n, self;
-} GameActorEnv;
-
-void game_Actor_Step(GameActor *a, World *w, double px, double py, int still, const GameActorEnv *env);
 void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
                      double rain);
 

@@ -22,6 +22,12 @@ where phones matter most. README.md has setup, controls and the full list of mak
   Use these; don't add parallel versions.
 - `src/art_*`, `world_*`, `game_*`, `sound_*`: one area each, one public header per area (`art.h`, ...) and an
   `*_internal.h` for what its files share. All art is generated in code; there are no image assets.
+- `scripts/animals.lua`: how the animals behave, in Lua, so people can change it without a compiler; `scripts/README.md`
+  is written for them. `src/game_script.c` hosts it: every bit of state stays in the C structs and is copied in and out
+  each tick, the dice and world queries stay in C, and a script error shows on the note card and moves nothing. The
+  script is compiled into every build (`build/gen/animals_lua.h`); a `scripts/animals.lua` in the folder the game
+  starts in overrides it and is reloaded when it changes. `game_isAnimal` must stay pure C
+  (bakers call it off the main thread). Move more behaviour to scripts the same way: state in C, one call a tick.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
@@ -68,13 +74,16 @@ where phones matter most. README.md has setup, controls and the full list of mak
   of range.
 - Comments are one line and say why, never what. No multi-line comment blocks.
 - Prefer libm and plain C over clever hand-rolled math; let the compiler optimise.
-- Smallest change that works: no speculative abstractions, no new dependencies. Mark a deliberate shortcut with
+- Smallest change that works: no speculative abstractions, no new dependencies (Lua, in `vendor/lua`, is the one
+  agreed exception: core plus the base, math, string and table libraries only). Mark a deliberate shortcut with
   `// ponytail: <what was skipped and when to fix it>`.
 - The web build is single-threaded unless built with `WEB_THREADS=1`; code must work both ways (`parallel_for` runs
   serially without threads, and `go_spawn` must not be reached).
 
 ## Tests
 
+- Tests run the real `scripts/animals.lua` from the repository's top folder. To prove a script port, step the old C and
+  the script side by side in a wasm build: there the two match bit for bit (natively C fuses multiply-adds).
 - `tests/<area>_test.c`, each its own program using `tests/test.h` (`CHECK`, `RUN`, `TEST_END`, `near`). They drive
   the game headless: scripted walks, clicks, boats, the dog, saving. Add a test with any behaviour change.
 - Nothing checks pictures. For a change to how something looks, take `build/shot` before and after and look at both.

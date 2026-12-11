@@ -431,6 +431,71 @@ static void test_hidden_things_cannot_be_pointed_at(void) {
     game_Game_free(g);
 }
 
+static bool scriptFrom(const char *src) {
+    char path[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(path, sizeof path, "%s/prowalk_script_test.lua", tmp ? tmp : "/tmp");
+    FILE *f = fopen(path, "w");
+    fputs(src, f);
+    fclose(f);
+    bool ok = game_Script_Load(path);
+    unlink(path);
+    return ok;
+}
+
+// a contributor's broken file must cost nothing but a message: no crash, no hang, no animal moved by half a tick
+static void test_script_errors_are_survivable(void) {
+    static const char *const stub =
+        "species = {}\n"
+        "for _, k in ipairs { 'deer', 'rabbit', 'fox', 'duck', 'goat', 'marmot', 'heron', 'squirrel', 'hare' } do\n"
+        "  species[k] = {}\n"
+        "end\n"
+        "function can_stand() return true end\n";
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *a = animal(world_Rabbit, x + 30, y, 3);
+    CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real script should load: %s",
+          game_Script_Error());
+
+    CHECK(!scriptFrom("species = {\n  deer = { shy = 90,\n"), "half a table should not load");
+    CHECK(strstr(game_Script_Error(), "prowalk_script_test.lua:") == game_Script_Error(),
+          "the message should start at the file and line, to fit its card: %s", game_Script_Error());
+    double x0 = a->X;
+    game_Actor_Update(a, w, x, y, 0);
+    CHECK(a->X != x0, "the last script that loaded should keep running, so the rabbit still bolts");
+
+    char src[1024];
+    snprintf(src, sizeof src, "%sfunction step_all(actors) actors[1].X = 1e9 error('boom') end\n", stub);
+    CHECK(scriptFrom(src), "a script that only fails when run still loads: %s", game_Script_Error());
+    x0 = a->X;
+    game_Actor_Update(a, w, x, y, 0);
+    CHECK(a->X == x0, "a tick that failed should move nothing, but X went %.1f to %.1f", x0, a->X);
+    CHECK(strstr(game_Script_Error(), "boom") != NULL, "the error should be there to show: %s", game_Script_Error());
+
+    snprintf(src, sizeof src, "%sfunction step_all(actors) while true do end end\n", stub);
+    CHECK(scriptFrom(src), "a script with an endless loop still loads: %s", game_Script_Error());
+    game_Actor_Update(a, w, x, y, 0);
+    CHECK(strstr(game_Script_Error(), "ran too long") != NULL, "an endless loop should be cut short: %s",
+          game_Script_Error());
+
+    snprintf(src, sizeof src, "%sfunction step_all(actors) actors[1].X = 0/0 actors[1].wait = 'soon' end\n", stub);
+    CHECK(scriptFrom(src), "a script that writes nonsense still loads: %s", game_Script_Error());
+    int wait = a->wait;
+    game_Actor_Update(a, w, x, y, 0);
+    CHECK(a->X == x0 && a->wait == wait, "not-a-number and a word for a number should both be refused");
+
+    CHECK(!scriptFrom("species = { deer = {} }\nfunction step_all() end\nfunction can_stand() end\n"),
+          "a script missing an animal should not load");
+    CHECK(game_Script_Load("no/such/file.lua") && game_Script_Error()[0] == 0,
+          "with no file the copy built into the game should run: %s", game_Script_Error());
+    CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real script should load again");
+    game_Actor_Update(a, w, x, y, 0);
+    CHECK(a->X != x0, "and the rabbit should run again");
+    free(a);
+    world_World_free(w);
+}
+
 // a fox running from the walker faces the way it is going; it arcs, so its eased turn may trail by two facings
 static void test_fox_faces_its_flight(void) {
     World *w = world_New(7);
@@ -2123,6 +2188,7 @@ int main(void) {
     RUN(test_marmot_ducks_into_its_burrow);
     RUN(test_walker_faces_travel_direction);
     RUN(test_animals_shy_but_warm_to_stillness);
+    RUN(test_script_errors_are_survivable);
     RUN(test_hidden_things_cannot_be_pointed_at);
     RUN(test_sector_holds);
     RUN(test_turn_holds);

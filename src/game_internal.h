@@ -57,6 +57,20 @@ void game_inRows(int n, void (*f)(void *ctx, int y0, int y1), void *ctx);
 // ---------- the game's own methods, file by file ----------
 
 void game_Game_say(Game *g, const char *s);
+// gameSpecies is what C still needs to know of a kind of animal; scripts/animals.lua holds the rest.
+typedef struct {
+    double shy, bolt;
+    int herd;
+    bool tree; // hides behind a trunk, so it needs one found for it when it wakes
+    bool friendly, burrow;
+} gameSpecies;
+gameSpecies game_Script_species(WorldKind k);
+bool game_Script_canStand(World *w, WorldKind k, double x, double y);
+// step runs one tick of as[0..n) in the script; false (an error, or no script) leaves every animal untouched.
+bool game_Script_step(GameActor *const *as, int n, World *w, double px, double py, int still, double night,
+                      double rain);
+bool game_Script_Load(const char *path); // C only: tests point it at other files
+const char *game_Script_Error(void);     // "" while the script is healthy
 bool game_Game_animalComing(Game *g);
 bool game_isAnimal(WorldKind k);
 void game_Game_updateActors(Game *g);

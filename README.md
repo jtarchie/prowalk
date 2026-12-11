@@ -31,7 +31,7 @@ brew install zig llvm cppcheck emscripten
 fix a path or a library flag):
 
 ```sh
-sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 curl \
+sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 curl xxd \
   libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
 # zig: https://ziglang.org/download/   emscripten: https://emscripten.org/docs/getting_started/downloads.html
 ```
@@ -48,6 +48,11 @@ sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 
 
 Only want to play or change the game on the desktop? `zig` and a system compiler are enough.
 If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.
+
+## Changing how the animals behave
+
+No C needed: the animals' rules are in `scripts/animals.lua`. Run the game with `make run`, edit the file, save, and
+the running game picks it up. [scripts/README.md](scripts/README.md) explains what is in there.
 
 ## Playing
 
@@ -131,7 +136,8 @@ tests/      one test program per area, plus game_bench.c
 tools/      local web server, site layout, headless screenshot, the 3D models for the walker, animals and turning props
 web/        the page the browser build lives in, icons, manifest
 docs/       the pictures in this file
-vendor/     stb (committed); raylib (downloaded by make)
+scripts/    behaviour in Lua, loaded when the game runs: edit, save, and the desktop game picks it up (scripts/README.md)
+vendor/     stb and Lua 5.4 (committed); raylib (downloaded by make)
 ```
 
 ## Tests

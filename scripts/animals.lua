@@ -1,0 +1,306 @@
+-- How the animals behave; scripts/README.md explains each word here and what the game provides.
+
+local sin, cos, abs, max, min, floor, pi = math.sin, math.cos, math.abs, math.max, math.min, math.floor, math.pi
+local depth, height, hypot, random, random_int = depth, height, hypot, random, random_int -- locals are quicker to reach
+
+local leash = 150 -- no animal goes farther than this from its home
+local gap = 9 -- two animals keep at least this far apart
+
+species = {
+  deer = { shy = 90, speed = 0.9, stroll = 0.3, bolt = 70, range = 50, pause = 240, when = "twilight", herd = 2, watch = true, friendly = true },
+  rabbit = { shy = 60, speed = 1.1, stroll = 0.35, bolt = 25, range = 30, pause = 120, how = "zig", friendly = true },
+  fox = { shy = 80, speed = 1.0, stroll = 0.4, bolt = 40, range = 90, pause = 300, how = "arc", when = "night", watch = true },
+  duck = { shy = 50, speed = 0.5, stroll = 0.15, bolt = 20, range = 40, pause = 240, herd = 3, file = true, wet = true, water = true },
+  goat = { shy = 75, speed = 1.0, stroll = 0.3, bolt = 45, range = 40, pause = 240, how = "up", herd = 2, watch = true, wet = true },
+  marmot = { shy = 55, burrow = true },
+  heron = { shy = 60, speed = 0.5, stroll = 0.1, bolt = 15, range = 25, pause = 600, wet = true, wade = true },
+  squirrel = { shy = 70, speed = 1.5, stroll = 0.5, bolt = 20, range = 25, pause = 90, how = "tree" },
+  hare = { shy = 35, speed = 1.6, stroll = 0.3, bolt = 120, range = 40, pause = 300, how = "zig" },
+}
+
+for _, s in pairs(species) do
+  for _, k in ipairs { "shy", "speed", "stroll", "bolt", "range", "pause", "herd" } do s[k] = s[k] or 0 end
+end
+
+-- an animal's var is its own fixed 64-bit number; this is var % m with var read as unsigned, as the game reads it
+local function part(var, m) return ((var >> 1) % m * 2 + (var & 1)) % m end
+
+-- can_stand says whether an animal of this kind may be at a spot: ducks out on the water, herons in the shallows.
+function can_stand(kind, x, y)
+  local s, d = species[kind], depth(x, y)
+  if s.water then return d > 3 end
+  if s.wade then return d > 0.2 and d < 2.3 end
+  return d < 0.5
+end
+local can_stand = can_stand
+
+-- awake is how lively a kind is at this hour and in this weather, 0.3 (mostly standing) to 1.
+local function awake(s, night, rain)
+  local twilight = 1 - abs(2 * night - 1)
+  local act = 1 - 0.6 * night
+  if s.when == "twilight" then
+    act = 0.4 + 0.6 * twilight
+  elseif s.when == "night" then
+    act = 0.3 + 0.7 * max(twilight, night)
+  end
+  if not s.wet and rain > 0.4 then act = act * 0.5 end
+  return act
+end
+
+-- flight_dir bends "straight away from the walker" (ax, ay) into this kind's own way of leaving.
+local function flight_dir(a, s, close, ax, ay)
+  local rot = 0
+  if close then
+    -- the walker is nearly on it: no style, just away
+  elseif s.how == "arc" then
+    rot = (a.var & 1) ~= 0 and 0.9 or -0.9 -- a fox circles off to one side, always the same side
+  elseif s.how == "zig" then
+    rot = (a.dist // 14 % 2) ~= 0 and 0.6 or -0.6
+  elseif s.how == "up" then
+    local best = -1e9
+    for k = -2, 2 do
+      local r = k * 0.5
+      local qx, qy = ax * cos(r) - ay * sin(r), ax * sin(r) + ay * cos(r)
+      local h = height(a.X + qx * 30, a.Y + qy * 30) - abs(k) * 0.01
+      if h > best and can_stand(a.kind, a.X + qx * 30, a.Y + qy * 30) then
+        best = h
+        rot = r
+      end
+    end
+  end
+  return ax * cos(rot) - ay * sin(rot), ax * sin(rot) + ay * cos(rot)
+end
+
+-- leashed keeps a flight target inside the leash: at the edge it slides round the circle, and stands when cornered.
+local function leashed(a, ax, ay, tx, ty)
+  local hx, hy = a.hx, a.hy
+  local rx, ry = tx - hx, ty - hy
+  local rl = hypot(rx, ry)
+  if rl <= leash then return tx, ty end
+  tx = hx + rx / rl * leash
+  ty = hy + ry / rl * leash
+  if (tx - a.X) * ax + (ty - a.Y) * ay > 1 then return tx, ty end
+  local ox, oy = a.X - hx, a.Y - hy
+  local ol = max(hypot(ox, oy), 1e-6)
+  local sx, sy = -oy / ol, ox / ol
+  local along = sx * ax + sy * ay
+  if abs(along) < 0.2 then return a.X, a.Y end -- cornered at the far side: stand
+  local sg = along < 0 and -1 or 1
+  local qx, qy = ox + sx * sg * 40, oy + sy * sg * 40
+  local ql = hypot(qx, qy)
+  return hx + qx / ql * leash, hy + qy / ql * leash
+end
+
+-- apart nudges a spot away from any other animal that was closer than gap last tick.
+local function apart(a, seen, n, self, x, y)
+  local pushed = false
+  for j = 1, n do
+    local o = seen[j]
+    local mate = o.leadX == a.leadX and o.leadY == a.leadY
+    -- in a herd the one in front has right of way while it walks, or its own followers box it in
+    if not (j == self or (mate and o.slot > a.slot and a.moving)) then
+      local ox, oy = x - o.X, y - o.Y
+      local ol = hypot(ox, oy)
+      if ol < gap then
+        if ol < 1e-3 then -- exactly on top of each other: part along each one's own facing
+          ox = sin(part(a.var, 628) / 100)
+          oy = cos(part(a.var, 628) / 100)
+          ol = 1
+        end
+        local push = min(0.6, (gap - ol) * ((o.fixed or (mate and o.slot < a.slot)) and 1.0 or 0.5))
+        x = x + ox / ol * push
+        y = y + oy / ol * push
+        pushed = true
+      end
+    end
+  end
+  return pushed, x, y
+end
+
+-- still is how long the walker has been motionless; it softens shyness and lets friendly animals come closer.
+local function move(a, px, py, still, night, rain, seen, n, self, s)
+  local calm = max(0.3, 1 - still / 600)
+  local shy, reach = s.shy * calm, (s.shy + s.bolt) * calm
+  local dx, dy = a.X - px, a.Y - py
+  local d = hypot(dx, dy)
+  local hx, hy = a.hx, a.hy
+  local act = awake(s, night, rain)
+  local range = s.range * (0.5 + 0.5 * act)
+  -- a follower strolls round its place beside its leader instead of round its own home
+  local cx, cy, loose = hx, hy, 1e9
+  local mate, lead = nil, nil -- a herd mate the walker has frightened; the one it follows
+  local ahead = s.file and a.slot - 1 or 0
+  for j = 1, n do
+    local o = seen[j]
+    if not (j == self or o.leadX ~= a.leadX or o.leadY ~= a.leadY) then
+      if o.fleeing then mate = o end
+      if a.slot > 0 and o.slot == ahead then lead = o end
+    end
+  end
+  if lead then
+    if s.file then
+      local bx, by = a.X - lead.X, a.Y - lead.Y
+      local bl = max(hypot(bx, by), 1e-6)
+      cx = lead.X + bx / bl * 11 -- trail the one ahead, so the line bends where the leader turned
+      cy = lead.Y + by / bl * 11
+      loose = 3
+      range = 0
+    else
+      local ang = a.slot * 2.4 + part(a.var, 7)
+      cx = lead.X + cos(ang) * 16
+      cy = lead.Y + sin(ang) * 16
+      loose = 26
+      range = 12
+    end
+  end
+  local near = 30 + 10 * a.slot -- a herd stops in ranks, or the ones behind shove the first into a fright
+  -- a follower runs a little off the line and at its own pace, or a herd in flight moves like one animal copied
+  local sway = a.slot > 0 and 0.3 * sin(a.dist / 11 + part(a.var, 628) / 100) or 0
+  local pace = a.slot > 0 and 0.92 + 0.12 * ((a.var >> 10) % 100) / 100 or 1
+  local speed = s.stroll
+  local ran = a.startled
+  a.startled = false
+  a.fleeing = d > 0.1 and (d < shy or (a.fleeing and d < reach))
+  if a.fleeing and s.how == "tree" and a.hasCover then
+    local ux, uy = a.coverX - px, a.coverY - py
+    local ul = max(hypot(ux, uy), 1e-6)
+    a.tx = a.coverX + ux / ul * 7 -- round the back of its trunk
+    a.ty = a.coverY + uy / ul * 7
+    speed = s.speed
+    a.wait = 0
+    a.startled = true
+  elseif a.fleeing then
+    local fx, fy = flight_dir(a, s, d < shy * 0.75, dx / d, dy / d)
+    a.tx = (fx * cos(sway) - fy * sin(sway)) * 40 + a.X
+    a.ty = (fx * sin(sway) + fy * cos(sway)) * 40 + a.Y
+    a.tx, a.ty = leashed(a, dx / d, dy / d, a.tx, a.ty)
+    speed = s.speed * pace
+    a.wait = 0
+    a.startled = true
+  elseif mate and d < reach * 1.5 then
+    local lx, ly = dx / d * 0.3 + mate.HX, dy / d * 0.3 + mate.HY -- with the herd, leaning its own way out
+    a.tx = (lx * cos(sway) - ly * sin(sway)) * 40 + a.X
+    a.ty = (lx * sin(sway) + ly * cos(sway)) * 40 + a.Y
+    a.tx, a.ty = leashed(a, mate.HX, mate.HY, a.tx, a.ty)
+    speed = s.speed * pace
+    a.wait = 0
+    a.startled = true
+  elseif ran then
+    a.tx = a.X -- the fright is over: stop where it is and look back
+    a.ty = a.Y
+    a.wait = 90 + random_int(a, 120)
+    a.watch = s.watch and a.wait or 0
+  elseif s.friendly and still > 300 and d > 1 and d < s.shy + s.bolt + 60 and
+      hypot(dx / d * near + px - hx, dy / d * near + py - hy) < leash then
+    if d < near + (a.moving and 4 or 10) then
+      a.moving = false -- beside the still walker it keeps them company; strolling off only brings it back
+      return
+    end
+    a.tx = dx / d * near + px
+    a.ty = dy / d * near + py
+    speed = s.stroll * 0.7
+  elseif hypot(cx - a.X, cy - a.Y) > loose then
+    a.tx = cx -- left behind: catch up
+    a.ty = cy
+    speed = min(s.speed, s.stroll * 1.5)
+    a.wait = 0
+  elseif a.wait > 0 then
+    a.wait = a.wait - 1
+    a.moving = false
+    if a.watch > 1 and d > 0.1 then
+      a.watch = a.watch - 1
+      a.HX = -dx / d
+      a.HY = -dy / d
+    end
+    return
+  elseif hypot(a.tx - a.X, a.ty - a.Y) < 2 then
+    for _ = 1, 4 do -- a stroll never heads into the walker's reach, which only starts the next fright
+      local r = random(a) * range
+      local ang = random(a) * 2 * pi
+      a.tx = cos(ang) * r + cx
+      a.ty = sin(ang) * r * 0.7 + cy
+      if hypot(a.tx - px, a.ty - py) > reach + 10 then break end
+      a.tx = a.X
+      a.ty = a.Y
+    end
+    a.wait = floor((60 + random_int(a, s.pause)) / act)
+    a.moving = false
+    return
+  end
+  if not a.startled and hypot(a.tx - hx, a.ty - hy) > leash then
+    a.tx = hx
+    a.ty = hy
+  end
+  local mx, my = a.tx - a.X, a.ty - a.Y
+  local ml = hypot(mx, my)
+  if ml < 0.5 then
+    a.moving = false
+    if a.fleeing and d > 0.1 then
+      a.HX = -dx / d -- cornered or behind its tree: it watches
+      a.HY = -dy / d
+    end
+    return
+  end
+  local st = min(speed, ml)
+  local nx, ny = mx / ml * st + a.X, my / ml * st + a.Y
+  if not can_stand(a.kind, nx, ny) then
+    -- turned back by water or shore: head home, or stand if that is toward the walker
+    if a.fleeing then
+      a.tx = a.X
+      a.ty = a.Y
+    else
+      a.tx = hx
+      a.ty = hy
+    end
+    a.moving = false
+    return
+  end
+  a.dist = a.dist + speed
+  a.X = nx
+  a.Y = ny
+  a.moving = true
+  a.HX = mx / ml
+  a.HY = my / ml
+end
+
+local function step(a, px, py, still, night, rain, seen, n, self)
+  local s = species[a.kind]
+  if s.burrow then
+    local calm = max(0.3, 1 - still / 600)
+    -- sit still nearby and it comes back up
+    a.hiding = night > 0.6 or rain > 0.5 or hypot(a.X - px, a.Y - py) < s.shy * calm
+    return
+  end
+  local x0, y0 = a.X, a.Y
+  move(a, px, py, still, night, rain, seen, n, self, s)
+  local pushed, x, y = apart(a, seen, n, self, a.X, a.Y)
+  if pushed and can_stand(a.kind, x, y) then
+    a.X = x
+    a.Y = y
+    -- someone stands in the way of a stroll: settle here rather than walk on the spot against them
+    if a.moving and not a.startled and hypot(a.tx - x, a.ty - y) > hypot(a.tx - x0, a.ty - y0) - 0.05 then
+      a.tx = x
+      a.ty = y
+      a.moving = false
+      a.wait = a.wait > 30 and a.wait or 30
+    end
+  end
+end
+
+local seen = {}
+
+-- step_all moves the first n animals one tick; each sees the others as they were, so their order cannot matter.
+function step_all(actors, n, px, py, still, night, rain)
+  for i = 1, n do
+    local a, o = actors[i], seen[i]
+    if not o then
+      o = {}
+      seen[i] = o
+    end
+    o.X, o.Y, o.HX, o.HY = a.X, a.Y, a.HX, a.HY
+    o.leadX, o.leadY, o.slot, o.fleeing, o.fixed = a.leadX, a.leadY, a.slot, a.fleeing, species[a.kind].burrow
+  end
+  for i = 1, n do
+    step(actors[i], px, py, still, night, rain, seen, n, i)
+  end
+end
