@@ -394,6 +394,7 @@ typedef struct {
     int *tops; // per screen column, the highest pixel covered so far
     int ncx;
     double pcx, pcy, c, s; // the turned view: pivot and rotation; cx0, cy0 then bound a world box, not the screen
+    int quarter;           // 1..3 when the view rests on a quarter turn, where every step is one whole cell
 } terrainJob;
 
 // terrainBand draws the ground for one band of screen columns. Each column is its own painter's walk from the nearest
@@ -475,13 +476,111 @@ static void terrainBand(void *ctx, int band) {
     }
 }
 
+// paintCell draws one cell of a turned view up its screen column, as terrainBand does inline; true once the column
+// is covered to the top of the frame.
+__attribute__((always_inline)) static inline bool paintCell(const terrainJob *j, const gameChunk *ch, int i, int sx,
+                                                            int wx, int wy, int vy, double base, double dawn) {
+    Image *img = j->img;
+    int W = rect_dx(img->rect), top = j->tops[sx];
+    int y = (int)floor(base - (double)ch->surf[i]);
+    if (y >= top) {
+        return false;
+    }
+    bool water = ch->depth[i] > 0;
+    Color c = ch->col[i];
+    if (water) {
+        c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+    } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
+        c = art_Frosted(c, 0.5);
+    }
+    int span = top - y;
+    for (int py = imax(y, 0); py < top; py++) {
+        Color cc = c;
+        if (water || py <= y + 1) {
+        } else if (span > 8) {
+            cc = art_BankColor(ch->kind[i], wx, py - y, span);
+        } else if (span > 2) {
+            cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
+        }
+        uint8_t *o = img->pix + py * img->stride + sx * 4;
+        o[0] = cc.r;
+        o[1] = cc.g;
+        o[2] = cc.b;
+        o[3] = 255;
+        j->d->Row[py * W + sx] = (int32_t)vy;
+    }
+    j->tops[sx] = y;
+    return y <= 0;
+}
+
+// terrainBandQuarter is the turned view at rest: on a quarter turn each screen step is exactly one cell along a world
+// row or column, so cells are stepped in whole numbers with no float, divide or bounds test per pixel.
+static void terrainBandQuarter(void *ctx, int band) {
+    const terrainJob *j = ctx;
+    int H = rect_dy(j->img->rect);
+    int s0 = band * j->W / j->bands, s1 = (band + 1) * j->W / j->bands;
+    int *tops = j->tops;
+    for (int sx = s0; sx < s1; sx++) {
+        tops[sx] = H;
+    }
+    int live = s1 - s0;
+    static const int stepX[4] = {1, 0, -1, 0}, stepY[4] = {0, 1, 0, -1};
+    int C = stepX[j->quarter], S = stepY[j->quarter];
+    int pcx = (int)j->pcx, pcy = (int)j->pcy, gx0 = j->cx0 * game_CS, gy0 = j->cy0 * game_CS;
+    int gw = j->ncx * game_CS, gh = j->ncy * game_CS;
+    double dawn = j->g->dawn;
+    for (int vy = j->near; live > 0; vy--) {
+        double base = (double)vy * art_Squash + (-(double)j->oy);
+        if (base < 0) {
+            break;
+        }
+        int rx = s0 + j->ox - pcx, ry = vy - pcy;
+        int ix = pcx + C * rx - S * ry - gx0, iy = pcy + S * rx + C * ry - gy0;
+        // the stretch of this row that lies inside the box of chunks: one of ix, iy moves, the other is fixed
+        int a = s0, b = s1, at = C != 0 ? ix : iy, step = C != 0 ? C : S, lim = C != 0 ? gw : gh;
+        if ((C != 0 ? iy : ix) < 0 || (C != 0 ? iy : ix) >= (C != 0 ? gh : gw)) {
+            continue;
+        }
+        if (step > 0) {
+            a = imax(a, s0 - at);
+            b = imin(b, s0 + lim - at);
+        } else {
+            a = imax(a, s0 + at - lim + 1);
+            b = imin(b, s0 + at + 1);
+        }
+        if (a >= b) {
+            continue;
+        }
+        ix += C * (a - s0);
+        iy += S * (a - s0);
+        int wx0 = ix + gx0 - C * a, wy0 = iy + gy0 - S * a, di = C + S * game_CS;
+        for (int sx = a; sx < b;) {
+            // one chunk at a time: inside it the next cell is a fixed stride away
+            int lx = ix % game_CS, ly = iy % game_CS;
+            int run = C > 0 ? game_CS - lx : C < 0 ? lx + 1 : S > 0 ? game_CS - ly : ly + 1;
+            int end = imin(b, sx + run), i = ly * game_CS + lx;
+            const gameChunk *ch = j->cols[(ix / game_CS) * j->ncy + iy / game_CS];
+            ix += C * (end - sx);
+            iy += S * (end - sx);
+            for (; sx < end; sx++, i += di) {
+                int top = tops[sx];
+                if (top <= 0 || base - game_maxRise >= (double)top) {
+                    continue;
+                }
+                if (paintCell(j, ch, i, sx, wx0 + C * sx, wy0 + S * sx, vy, base, dawn)) {
+                    live--;
+                }
+            }
+        }
+    }
+}
+
 // terrainBandTurned is terrainBand for a turned camera: each view row walks a tilted line through the world, so cells
 // are fetched by box index rather than stepped along memory. Nearest cell, so odd angles crawl; the spin's blur hides
 // it.
 static void terrainBandTurned(void *ctx, int band) {
     const terrainJob *j = ctx;
-    Image *img = j->img;
-    int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    int H = rect_dy(j->img->rect);
     int s0 = band * j->W / j->bands, s1 = (band + 1) * j->W / j->bands;
     int *tops = j->tops;
     for (int sx = s0; sx < s1; sx++) {
@@ -509,36 +608,7 @@ static void terrainBandTurned(void *ctx, int band) {
             }
             const gameChunk *ch = j->cols[(ix / game_CS) * j->ncy + iy / game_CS];
             int i = (iy % game_CS) * game_CS + ix % game_CS;
-            int y = (int)floor(base - (double)ch->surf[i]);
-            if (y >= top) {
-                continue;
-            }
-            int wx = ix + j->cx0 * game_CS, wy = iy + j->cy0 * game_CS;
-            bool water = ch->depth[i] > 0;
-            Color c = ch->col[i];
-            if (water) {
-                c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
-            } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
-                c = art_Frosted(c, 0.5);
-            }
-            int span = top - y;
-            for (int py = imax(y, 0); py < top; py++) {
-                Color cc = c;
-                if (water || py <= y + 1) {
-                } else if (span > 8) {
-                    cc = art_BankColor(ch->kind[i], wx, py - y, span);
-                } else if (span > 2) {
-                    cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
-                }
-                uint8_t *o = img->pix + py * img->stride + sx * 4;
-                o[0] = cc.r;
-                o[1] = cc.g;
-                o[2] = cc.b;
-                o[3] = 255;
-                j->d->Row[py * W + sx] = (int32_t)vy;
-            }
-            tops[sx] = y;
-            if (y <= 0) {
+            if (paintCell(j, ch, i, sx, ix + j->cx0 * game_CS, iy + j->cy0 * game_CS, vy, base, dawn)) {
                 live--;
             }
         }
@@ -795,8 +865,9 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                      .pcx = pivotX(g),
                      .pcy = pivotY(g),
                      .c = cos(g->yaw),
-                     .s = sin(g->yaw)};
-    parallel_for(tj.bands, turned ? terrainBandTurned : terrainBand, &tj);
+                     .s = sin(g->yaw),
+                     .quarter = turned && g->yaw == (double)g->View * M_PI / 2 ? g->View & 3 : 0};
+    parallel_for(tj.bands, tj.quarter ? terrainBandQuarter : turned ? terrainBandTurned : terrainBand, &tj);
     free(tj.tops);
     game_Game_drawPrints(g, img, d, ox, oy);
     game_Game_drawPuddles(g, img, d, ox, oy);

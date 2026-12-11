@@ -47,6 +47,12 @@ static void drawTurned(Game *g, GameRenderer *r) {
     g->yaw = M_PI / 6;
     game_Game_Draw(g, r);
 }
+// drawQuarter rests the camera on a quarter turn, which is how a turned view is played.
+static void drawQuarter(Game *g, GameRenderer *r) {
+    g->View = 1;
+    g->yaw = M_PI / 2;
+    game_Game_Draw(g, r);
+}
 // drawSpin turns the camera round and round, baking ahead and smearing each frame into the next.
 static void drawSpin(Game *g, GameRenderer *r) {
     game_Game_Update(g, (GameInput){.Turn = 1});
@@ -83,6 +89,8 @@ int main(void) {
     bench("DrawPhoneWide", 390, 844, 0.45, 1, draw);
     bench("DrawPhoneWideRain", 390, 844, 0.95, 4, draw);
     bench("Draw480Turned", 480, 270, 0.45, 1, drawTurned);
+    bench("Draw480Quarter", 480, 270, 0.45, 1, drawQuarter);
+    bench("DrawPhoneQuarter", 292, 633, 0.45, 1, drawQuarter);
     bench("Draw480Spin", 480, 270, 0.45, 1, drawSpin);
     bench("DrawPhoneSpin", 292, 633, 0.45, 1, drawSpin);
     bench("Update", 480, 270, 0.45, 1, update);
