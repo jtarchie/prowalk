@@ -235,8 +235,9 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Wreck:
     case world_Gate:
     case world_Hall: {
-        int turn;
-        return art_Turned(world_Thing_Model(t, &turn), "rest", turn);
+        int turn = 0;
+        const char *model = world_Thing_Model(t, &turn); // own statement: argument order is the compiler's choice
+        return art_Turned(model, "rest", turn);
     }
     case world_Column:
         return art_Column(t->Var);

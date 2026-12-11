@@ -47,7 +47,7 @@ static uint64_t mix64(uint64_t z) {
 }
 
 uint64_t art_Hash(uint64_t seed, int x, int y) {
-    return mix64(seed ^ mix64((uint64_t)(int64_t)x ^ mix64((uint64_t)(int64_t)y + 0x632be5abULL)));
+    return mix64(seed ^ mix64((uint64_t)(int64_t)x ^ mix64((uint64_t)(int64_t)y + UINT64_C(0x632be5ab))));
 }
 
 double art_Rand01(uint64_t seed, int x, int y) { return (double)(art_Hash(seed, x, y) >> 11) / 9007199254740992.0; }
