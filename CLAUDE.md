@@ -22,11 +22,11 @@ where phones matter most. README.md has setup, controls and the full list of mak
   Use these; don't add parallel versions.
 - `src/art_*`, `world_*`, `game_*`, `sound_*`: one area each, one public header per area (`art.h`, ...) and an
   `*_internal.h` for what its files share. All art is generated in code; there are no image assets.
-- `scripts/animals.lua`: how the animals behave, in Lua, so people can change it without a compiler; `scripts/README.md`
-  is written for them. `src/game_script.c` hosts it: every bit of state stays in the C structs and is copied in and out
+- `scripts/animals.lua` and `scripts/dog.lua`: how the animals and the dog behave, in Lua, so people can change it
+  without a compiler; `scripts/README.md` is written for them. Both load into one Lua state. `src/game_script.c` hosts it: every bit of state stays in the C structs and is copied in and out
   each tick, the dice and world queries stay in C, and a script error shows on the note card and moves nothing. The
-  script is compiled into every build (`build/gen/animals_lua.h`); a `scripts/animals.lua` in the folder the game
-  starts in overrides it and is reloaded when it changes. `game_isAnimal` must stay pure C
+  scripts are compiled into every build (`build/gen/*_lua.h`); files in a `scripts` folder where the game starts
+  override them and are reloaded when they change. The dog's trail, facing and lifecycle (adopt, drop) stay in C. `game_isAnimal` must stay pure C
   (bakers call it off the main thread). Move more behaviour to scripts the same way: state in C, one call a tick.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).

@@ -51,7 +51,8 @@ If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.
 
 ## Changing how the animals behave
 
-No C needed: the animals' rules are in `scripts/animals.lua`. Run the game with `make run`, edit the file, save, and
+No C needed: the animals' rules are in `scripts/animals.lua` and the dog's in `scripts/dog.lua`. Run the game with
+`make run`, edit a file, save, and
 the running game picks it up. [scripts/README.md](scripts/README.md) explains what is in there.
 
 ## Playing

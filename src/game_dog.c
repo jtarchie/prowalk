@@ -2,17 +2,10 @@
 
 #include <stdlib.h>
 
-#define dogForget 500   // farther than this from the walker and a homeward dog is simply home
-#define dogLost 480     // farther than this and the dog has lost you: it comes running in from out of sight
-#define dogBack 22.0    // how far back along the walker's trail the dog keeps
-#define dogOffscr 400.0 // where a lost dog reappears: past the edge of even the wide view, inside dogLost
-#define swimIn 1.4      // deeper than this a dog starts to swim…
-#define swimOut 0.8     // …and shallower than this it stands again, so a ford's edge can't toggle it
-#define dogSwim 1.1     // top swimming speed: a little quicker than rowing, so it keeps up with the boat
-#define dogHold 12      // ticks a dog keeps a view before it may turn again
+#define dogHold 12 // ticks a dog keeps a view before it may turn again
 
 // dryNear is the dry spot nearest (x,y) within r, or (x,y) itself if there is none.
-static bool dryNear(Game *g, double x, double y, double r, double *ox, double *oy) {
+bool game_Game_dryNear(Game *g, double x, double y, double r, double *ox, double *oy) {
     ox[0] = x;
     oy[0] = y;
     if (world_World_Depth(g->World, x, y) < 0) {
@@ -78,59 +71,8 @@ void game_Game_adopt(Game *g, WorldThing t) {
     g->dog = d;
 }
 
-// follow aims at one path only (catch-up point or dogBack px back), so the target never jumps sideways.
-static void follow(GameDog *d, const GamePlayer *p, double *tx, double *ty) {
-    double back = 0.0;
-    int i = d->trail.len - 1;
-    double px = p->X, py = p->Y;
-    for (; i >= 0; i--) {
-        double qx = d->trail.data[i].x, qy = d->trail.data[i].y;
-        double l = hypot(px - qx, py - qy);
-        if (l > 0 && back + l >= dogBack) {
-            // slide along this step, so the target glides with the walker instead of hopping crumb to crumb
-            double k = (dogBack - back) / l;
-            px = (qx - px) * k + px;
-            py = (qy - py) * k + py;
-            break;
-        }
-        back += l;
-        px = qx;
-        py = qy;
-    }
-    if (i < 0) {
-        // trail too short to have a point that far back: heel behind the walker's real heading
-        tx[0] = (-p->HX) * dogBack + p->X;
-        ty[0] = (-p->HY) * dogBack + p->Y;
-        return;
-    }
-    while (d->next < i && hypot(d->trail.data[d->next].x - d->X, d->trail.data[d->next].y - d->Y) < 5) {
-        d->next++;
-    }
-    if (d->next < i) {
-        tx[0] = d->trail.data[d->next].x;
-        ty[0] = d->trail.data[d->next].y;
-        return;
-    }
-    d->next = i;
-    tx[0] = px;
-    ty[0] = py;
-}
-
-// lost puts the dog behind the walker, out of view, so it runs in rather than popping up beside you.
-static void lost(Game *g, GameDog *d) {
-    const GamePlayer *p = &g->Player;
-    double hx = p->HX, hy = p->HY;
-    if (hx == 0 && hy == 0) {
-        hx = p->Facing;
-    }
-    d->X = -hx * dogOffscr + p->X;
-    d->Y = -hy * dogOffscr + p->Y;
-    vec_clear(&d->trail);
-    d->next = 0;
-}
-
 // turn faces the dog along (x,y) with the walker's 8-way steadying, and holds each view a moment.
-static void turn(GameDog *d, double x, double y) {
+void game_Dog_face(GameDog *d, double x, double y) {
     double l = hypot(x, y);
     if (l > 0) {
         d->HX = x / l;
@@ -186,132 +128,8 @@ void game_Game_updateDog(Game *g) {
         d->trail.len = keep;
         d->next = 0;
     }
-    double toP = hypot(p->X - d->X, p->Y - d->Y);
-    if (!d->homeward && d->t > game_dogStay && !p->Sitting && !p->Rowing) {
-        d->homeward = true;
-        d->bye = game_dogBye;
-        game_Game_say(g, "the dog heads home");
-    }
-    if (d->bye > 0) {
-        d->bye--;
-        d->moving = false;
-        turn(d, p->X - d->X, p->Y - d->Y); // a last look back
-        return;
-    }
-    double speed = 0.0;
-    bool following = false;
-    d->sniffing = false;
-    if (d->homeward) {
-        if (toP > dogForget) {
-            dropDog(g); // out of sight it is already home, curled up where it started
-            return;
-        }
-        d->tx = (double)d->home.WX;
-        d->ty = (double)d->home.WY;
-        speed = 1.0;
-        if (hypot(d->tx - d->X, d->ty - d->Y) < 2) {
-            dropDog(g);
-            return;
-        }
-    } else if (toP > dogLost) {
-        lost(g, d);
-        return;
-    } else if (p->Sitting) {
-        // lie down beside the walker, on whichever side is dry
-        if (d->t % 30 == 0) {
-            dryNear(g, (-p->Facing) * 13 + p->X, p->Y + 3, 40, &d->tx, &d->ty);
-        }
-        speed = 0.8;
-    } else if (p->Rowing && g->still > 180) {
-        // the boat has stopped out on the water: rather than tread water, paddle ashore and wait there
-        if (!d->hasShore) {
-            double x, y;
-            if (dryNear(g, d->X, d->Y, 240, &x, &y)) {
-                d->hasShore = true;
-                d->shore = (gameXY){x, y};
-            }
-        }
-        if (d->hasShore) {
-            d->tx = d->shore.x;
-            d->ty = d->shore.y;
-            speed = 0.8;
-        }
-    } else if (p->Moving || d->trail.len > 0) {
-        d->hasShore = false;
-        // follow the walker's own footsteps, so it goes the same way round water and up the same bank
-        follow(d, p, &d->tx, &d->ty);
-        following = p->Moving;
-        speed = fmin(2.6, hypot(d->tx - d->X, d->ty - d->Y) * 0.12 + 0.3);
-        d->wait = 60;
-    } else if (d->wait > 0) {
-        d->wait--;
-    } else {
-        // the walker has stopped: potter about nearby, nose down at each spot
-        if (hypot(d->tx - d->X, d->ty - d->Y) < 2) {
-            for (int k = 0; k < 4; k++) { // sniff about on dry ground, not out in the shallows
-                double a = rand_float64(&d->rng) * 2 * M_PI;
-                double r1 = rand_float64(&d->rng);
-                double ax = r1 * 20 + 14;
-                double r2 = rand_float64(&d->rng);
-                double ay = r2 * 14 + 10;
-                d->tx = cos(a) * ax + p->X;
-                d->ty = sin(a) * ay + p->Y;
-                if (world_World_Depth(g->World, d->tx, d->ty) < 0) {
-                    break;
-                }
-            }
-            d->wait = 90 + rand_intn(&d->rng, 180);
-            d->sniffing = true;
-        }
-        speed = 0.5;
-    }
-    if (d->wait > 0 && !p->Moving && !d->homeward && !p->Sitting && d->trail.len == 0) {
-        d->sniffing = toP > 20; // beside the walker it wags instead
-    }
-    if (d->shake > 0) {
-        d->shake--;
-        if (toP < 60) {
-            speed = 0; // stops to shake off, unless it would fall behind
-        }
-    }
-    double mx = d->tx - d->X, my = d->ty - d->Y;
-    double ml = hypot(mx, my);
-    d->moving = following; // trotting at heel even on a tick it has nothing to close, so the gait never stutters
-    if (speed == 0 || ml < 0.05) {
-        if (g->still > 30 && !d->homeward && toP > 4) {
-            turn(d, p->X - d->X, p->Y - d->Y); // at rest it keeps an eye on you
-        }
-        return;
-    }
-    if (d->Swimming) {
-        speed = fmin(speed, dogSwim);
-    } else {
-        double here = world_World_Surface(g->World, d->X, d->Y);
-        // scrambles up banks, like the walker
-        speed *= game_Pace((world_World_Surface(g->World, mx / ml * 4 + d->X, my / ml * 4 + d->Y) - here) / 4);
-    }
-    double v = fmin(speed, ml);
-    double nx = mx / ml * v + d->X, ny = my / ml * v + d->Y;
-    double dep = world_World_Depth(g->World, nx, ny);
-    if (!d->Swimming && dep > swimIn) {
-        d->Swimming = true;
-        d->swum = 0;
-    } else if (d->Swimming && dep < swimOut) {
-        d->Swimming = false;
-        if (d->swum > 60) {
-            d->shake = 40; // only a real swim earns a shake
-        }
-    }
-    d->swum++;
-    if (!d->Swimming && floor((d->dist + v) / 5) != floor(d->dist / 5)) {
-        game_Game_stamp(g, nx, ny + (double)((int)(d->dist / 5) % 2), 1); // paw prints, a little line beside your boots
-    }
-    d->dist += v;
-    d->X = nx;
-    d->Y = ny;
-    d->moving = true;
-    if (ml > 1) {
-        turn(d, mx, my); // a dog nudging the last pixel onto its spot keeps the way it faces
+    if (game_Script_dog(g)) { // scripts/dog.lua decides where it goes; true when it is home again
+        dropDog(g);
     }
 }
 

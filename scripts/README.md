@@ -1,12 +1,12 @@
 # Scripts
 
 Behaviour that can change without rebuilding the game lives here, written in [Lua](https://www.lua.org/manual/5.4/).
-The drawing, the world and the walker are still C; so far the animals are the only scripted part.
+The drawing, the world and the walker are still C; the animals and the dog are scripted.
 
 ## Trying a change
 
 1. Run the game from the top of the repository: `make run`.
-2. Open `scripts/animals.lua` in any text editor, change something and save.
+2. Open `scripts/animals.lua` or `scripts/dog.lua` in any text editor, change something and save.
 3. The running game loads the new file within half a second. The walk carries on; nothing restarts.
 
 If the file has a mistake, a card in the game shows the line number and the message. A file that cannot be read at
@@ -14,8 +14,8 @@ all (a missing bracket, say) leaves the animals on the last version that loaded;
 runs makes them stand still. Either way, fix the line and save again. If the game freezes right after a save, a loop in
 the script never ends: close the game, fix the loop and start again.
 
-Every build also carries its own copy of the script, taken when it was built, which is what runs when there is no
-`scripts/animals.lua` in the folder the game starts in. The browser build always runs that copy, so it needs
+Every build also carries its own copy of each script, taken when it was built, which is what runs when the file is not
+in a `scripts` folder where the game starts. The browser build always runs that copy, so it needs
 `make web` after a change.
 
 ## animals.lua
@@ -63,3 +63,33 @@ The game provides:
 
 Keep everything an animal remembers in its own fields listed above. Anything else the script stores is lost when the
 file reloads.
+
+## dog.lua
+
+The numbers at the top are the place to start: `dog.stay` is how long a dog walks with you before it heads home and
+`dog.bye` how long its goodbye lasts, both in ticks; below them are how far behind it keeps (`back`), how far away it
+loses you (`lost_at`), and how deep the water is before it swims (`swim_in`, `swim_out`).
+
+The game calls `dog_step(d, p, still)` once a tick while a dog is with you. Returning `"home"` sends it back to doze
+where it was found. If the script fails part-way through a tick the dog stays where it was, but anything it had already
+done through `face`, `trail_clear`, `paw_print`, `say` or the dice stays done.
+
+The dog `d` carries: `X, Y` (where it is), `tx, ty` (where it is heading), `homeX, homeY`, `dist` (how far it has
+walked), `t` (ticks since it joined you), `wait`, `shake`, `swum` and `bye` (counters, in ticks), `moving`, `sniffing`,
+`swimming`, `homeward`, a spot ashore to wait at while you sit in a still boat (`hasShore`, `shoreX, shoreY`), and
+`next`, the step of your trail it is making for. Whatever the script leaves in these (but not `t` or the home) is what
+the game keeps.
+
+The walker `p` carries: `X, Y`, `HX, HY` (the way they last walked), `facing` (-1 left, 1 right), `moving`, `sitting`
+and `rowing`. `still` is how many ticks the walker has stood.
+
+As well as `depth`, `hypot`, `random(d)` and `random_int(d, n)`, the dog's script may use:
+
+- `surface(x, y)`: the height of the ground or the water on it, whichever is higher.
+- `pace(grade)`: how much a slope slows a step, 1 on the flat.
+- `face(x, y)`: turn the dog to look along a direction; the game steadies it so it does not flicker between views.
+- `dry_near(x, y, r)`: the dry spot nearest a place, within `r`: whether one was found, then its `x` and `y`.
+- `trail_count()` and `trail_at(i)`: the walker's recent footsteps, oldest first, about 2 pixels apart; `trail_clear()`
+  forgets them.
+- `paw_print(x, y)`: leave a print on the ground.
+- `say(text)`: show a short card, as when the dog heads home.

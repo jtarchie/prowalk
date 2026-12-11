@@ -403,6 +403,58 @@ static GameActor *animal(WorldKind k, double x, double y, uint64_t var) {
     return game_newActor((WorldThing){.Kind = k, .Var = var, .WX = (int)x, .WY = (int)y});
 }
 
+// the dog's script fails the same safe way: the dog stays as it was and the message is there to show
+static void test_dog_script_errors_are_survivable(void) {
+    char dir[400], dogPath[512], animals[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s", tmp ? tmp : "/tmp");
+    snprintf(dogPath, sizeof dogPath, "%s/dog.lua", dir);
+    snprintf(animals, sizeof animals, "%s/no_such_animals.lua", dir); // its folder is where dog.lua is looked for
+    FILE *f = fopen(dogPath, "w");
+    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) d.X = 1e9 error('woof') end\n", f);
+    fclose(f);
+    CHECK(game_Script_Load(animals), "a dog script that only fails when run still loads: %s", game_Script_Error());
+    unlink(dogPath);
+    CHECK(game_dogStay == 7 && game_dogBye == 3, "the dog's times should come from its script, got %d and %d",
+          game_dogStay, game_dogBye);
+    Game *g = game_New(7);
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X + 12, .WY = (int)g->Player.Y});
+    double x0 = g->dog->X;
+    game_Game_Update(g, (GameInput){.DX = 1});
+    CHECK(g->dog != NULL && g->dog->X == x0, "a failed tick should leave the dog where it was");
+    CHECK(strstr(game_Script_Error(), "woof") != NULL, "the error should be there to show: %s", game_Script_Error());
+    CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real scripts should load again");
+    for (int i = 0; i < 120; i++) {
+        game_Game_Update(g, (GameInput){.DX = 1});
+    }
+    CHECK(g->dog != NULL && g->dog->X != x0, "and the dog should follow again");
+    game_Game_free(g);
+    // a loop that never ends must still be caught when the dog turns up long after the script was loaded
+    f = fopen(dogPath, "w");
+    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) face(0 / 0, 1) end\n", f);
+    fclose(f);
+    g = game_New(7);
+    CHECK(game_Script_Load(animals), "%s", game_Script_Error());
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X + 12, .WY = (int)g->Player.Y});
+    game_Game_Update(g, (GameInput){.DX = 1});
+    CHECK(strstr(game_Script_Error(), "not a number") != NULL, "a NaN should be refused: %s", game_Script_Error());
+    game_Game_free(g);
+    f = fopen(dogPath, "w");
+    fputs("dog = { stay = 7, bye = 3 }\nfunction dog_step(d) while true do end end\n", f);
+    fclose(f);
+    CHECK(game_Script_Load(animals), "%s", game_Script_Error());
+    unlink(dogPath);
+    g = game_New(7);
+    for (int i = 0; i < 700; i++) {
+        game_Game_Update(g, (GameInput){.DX = 1});
+    }
+    game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = (int)g->Player.X + 12, .WY = (int)g->Player.Y});
+    game_Game_Update(g, (GameInput){.DX = 1});
+    CHECK(strstr(game_Script_Error(), "ran too long") != NULL, "the loop should be cut short: %s", game_Script_Error());
+    CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real scripts should load again");
+    game_Game_free(g);
+}
+
 // a seat behind a rise is not drawn, so the pointer must not find it: its outline used to hang over bare ground
 static void test_hidden_things_cannot_be_pointed_at(void) {
     Game *g = game_New(7);
@@ -2190,6 +2242,7 @@ int main(void) {
     RUN(test_animals_shy_but_warm_to_stillness);
     RUN(test_script_errors_are_survivable);
     RUN(test_hidden_things_cannot_be_pointed_at);
+    RUN(test_dog_script_errors_are_survivable);
     RUN(test_sector_holds);
     RUN(test_turn_holds);
     RUN(test_walker_sprites);

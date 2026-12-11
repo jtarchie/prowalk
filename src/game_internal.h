@@ -71,6 +71,9 @@ bool game_Script_step(GameActor *const *as, int n, World *w, double px, double p
                       double rain);
 bool game_Script_Load(const char *path); // C only: tests point it at other files
 const char *game_Script_Error(void);     // "" while the script is healthy
+bool game_Script_dog(Game *g);
+int game_Script_dogStay(void);
+int game_Script_dogBye(void);
 bool game_Game_animalComing(Game *g);
 bool game_isAnimal(WorldKind k);
 void game_Game_updateActors(Game *g);
@@ -97,8 +100,10 @@ void game_Game_adopt(Game *g, WorldThing t);
 void game_Game_updateDog(Game *g);
 void game_Dog_free(GameDog *d);
 const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool *left);
-#define game_dogStay (15 * 60 * 60) // how long a dog walks with you before heading home
-#define game_dogBye 90              // ticks it stops, looks back and wags before it goes
+void game_Dog_face(GameDog *d, double x, double y);
+bool game_Game_dryNear(Game *g, double x, double y, double r, double *ox, double *oy);
+#define game_dogStay game_Script_dogStay() // scripts/dog.lua says how long a dog walks with you
+#define game_dogBye game_Script_dogBye()   // and how long its goodbye lasts
 
 double game_Game_nearFalls(Game *g, double *dx, bool *ok);
 void game_Game_drawFalls(Game *g, Image *img, const ArtDepth *d, WorldThing th, int ox, int oy);
