@@ -374,26 +374,267 @@ static void test_animal_sprites(void) {
     CHECK(ahead == 2 && behind == 0, "fox facing right, eye and nose lead: %d ahead, %d behind", ahead, behind);
 }
 
-// a fox running from the walker turns to face the way it runs
+// drySpot finds ground with no water within r, so an animal test is about the animals and not the shore.
+static void drySpot(World *w, int r, double *ox, double *oy) {
+    double sx, sy;
+    world_World_Spawn(w, &sx, &sy);
+    for (int ring = 0; ring < 400; ring++) {
+        for (int k = 0; k < 16; k++) {
+            double x = sx + cos(k * M_PI / 8) * ring * 40, y = sy + sin(k * M_PI / 8) * ring * 40;
+            bool ok = true;
+            for (int dy = -r; dy <= r && ok; dy += 20) {
+                for (int dx = -r; dx <= r && ok; dx += 20) {
+                    ok = world_World_Depth(w, x + dx, y + dy) <= 0;
+                }
+            }
+            if (ok) {
+                *ox = x;
+                *oy = y;
+                return;
+            }
+        }
+    }
+    CHECK(false, "no dry ground within reach of the spawn");
+    *ox = sx;
+    *oy = sy;
+}
+
+static GameActor *animal(WorldKind k, double x, double y, uint64_t var) {
+    return game_newActor((WorldThing){.Kind = k, .Var = var, .WX = (int)x, .WY = (int)y});
+}
+
+// a fox running from the walker faces the way it is going; it arcs, so its eased turn may trail by two facings
 static void test_fox_faces_its_flight(void) {
     World *w = world_New(7);
     double x, y;
-    world_World_Spawn(w, &x, &y);
-    y -= 100; // north of the spawn is dry on every side
-    static const int from[4][3] = {{30, 0, 8}, {-30, 0, 24}, {0, 30, 0}, {0, -30, 16}};
+    drySpot(w, 220, &x, &y);
+    static const int from[4][2] = {{30, 0}, {-30, 0}, {0, 30}, {0, -30}};
     for (int i = 0; i < 4; i++) {
-        GameActor *a = game_newActor(
-            (WorldThing){.Kind = world_Fox, .Var = 3, .WX = (int)x + from[i][0], .WY = (int)y + from[i][1]});
-        bool ran = false;
+        GameActor *a = animal(world_Fox, x + from[i][0], y + from[i][1], 3);
+        int ran = 0;
         for (int k = 0; k < 45; k++) {
             game_Actor_Update(a, w, x, y, 0);
-            ran = ran || a->moving;
+            ran += a->moving;
         }
-        int off = abs((a->turn - from[i][2] + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
-        CHECK(ran && off <= 1, "fox starting (%d,%d) from the walker: ran %d, turn %d, want %d give or take one",
-              from[i][0], from[i][1], ran, a->turn, from[i][2]);
+        int want = (int)lround(atan2(a->HX, a->HY) * art_Turns / (2 * M_PI));
+        int off = abs(((a->turn - want) % art_Turns + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
+        CHECK(ran > 20 && off <= 2, "fox starting (%d,%d) from the walker: ran %d ticks, turn %d, heading wants %d",
+              from[i][0], from[i][1], ran, a->turn, (want + art_Turns) % art_Turns);
+        CHECK(hypot(a->X - x, a->Y - y) > 60, "fox ended only %.0f px from the walker", hypot(a->X - x, a->Y - y));
         free(a);
     }
+    world_World_free(w);
+}
+
+// animals whose homes all but coincide stand apart, and it does not matter what order they are stepped in
+static void test_animals_keep_apart(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *as[6], *bs[6];
+    for (int i = 0; i < 6; i++) {
+        as[i] = animal(world_Deer, x + (i % 3) * 5, y + (i / 3) * 5, 11 + (uint64_t)i * 977);
+        bs[5 - i] = animal(world_Deer, x + (i % 3) * 5, y + (i / 3) * 5, 11 + (uint64_t)i * 977);
+    }
+    double closest = 1e9;
+    int spot = 0;
+    for (int t = 0; t < 3000; t++) {
+        double px = x - 900 + t * 0.5, py = y + 15, was[6][2];
+        for (int i = 0; i < 6; i++) {
+            was[i][0] = as[i]->X;
+            was[i][1] = as[i]->Y;
+        }
+        game_actorsStep(as, 6, w, px, py, 0, 0, 0);
+        game_actorsStep(bs, 6, w, px, py, 0, 0, 0);
+        for (int i = 0; i < 6 && t >= 120; i++) { // two seconds to part from a start on top of each other
+            spot += as[i]->moving && hypot(as[i]->X - was[i][0], as[i]->Y - was[i][1]) < 0.05;
+            for (int j = i + 1; j < 6; j++) {
+                closest = fmin(closest, hypot(as[i]->X - as[j]->X, as[i]->Y - as[j]->Y));
+            }
+        }
+    }
+    CHECK(closest >= 7, "two deer came within %.1f px of each other", closest);
+    CHECK(spot == 0, "deer walked on the spot for %d ticks", spot);
+    for (int i = 0; i < 6; i++) {
+        CHECK(as[i]->X == bs[5 - i]->X && as[i]->Y == bs[5 - i]->Y, "deer %d ended elsewhere when stepped in reverse",
+              i);
+        free(as[i]);
+        free(bs[5 - i]);
+    }
+    world_World_free(w);
+}
+
+// a walker circling an animal's home drives it round the edge of its range, never to and fro
+static void test_circled_deer_does_not_shuffle(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *a = animal(world_Deer, x, y, 3);
+    double vx = 0, vy = 0;
+    int moved = 0, back = 0;
+    for (int t = 0; t < 2400; t++) {
+        double ox = a->X, oy = a->Y;
+        game_Actor_Update(a, w, x + cos(t * 0.006) * 70, y + sin(t * 0.006) * 70, 0);
+        double nx = a->X - ox, ny = a->Y - oy;
+        if (hypot(nx, ny) > 0.05 && hypot(vx, vy) > 0.05) {
+            moved++;
+            back += nx * vx + ny * vy < 0;
+        }
+        vx = nx;
+        vy = ny;
+    }
+    CHECK(moved > 600 && back == 0, "circled deer reversed %d times in %d steps", back, moved);
+    free(a);
+    world_World_free(w);
+}
+
+// a herd runs as one, though not as copies: the others are off within a few ticks and stay near, each on its own line
+static void test_herd_runs_together(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *as[3] = {animal(world_Deer, x, y, 21), animal(world_Deer, x + 9, y + 5, 22),
+                        animal(world_Deer, x - 8, y + 6, 23)};
+    for (int i = 1; i < 3; i++) {
+        as[i]->leadX = as[0]->T.WX;
+        as[i]->leadY = as[0]->T.WY;
+        as[i]->slot = i;
+    }
+    int first = -1, last = -1, off[3] = {-1, -1, -1};
+    double spread = 0, tight = 1e9;
+    for (int t = 0; t < 4800; t++) {
+        double px = t < 3600 ? x - 900 : x - 400 + (t - 3600), was[3][2];
+        for (int i = 0; i < 3; i++) {
+            was[i][0] = as[i]->X;
+            was[i][1] = as[i]->Y;
+        }
+        game_actorsStep(as, 3, w, px, y + 30, 0, 0, 0);
+        for (int i = 0; i < 3 && t >= 3600; i++) {
+            if (off[i] < 0 && hypot(as[i]->X - was[i][0], as[i]->Y - was[i][1]) > 0.6) {
+                off[i] = last = t;
+                first = first < 0 ? t : first;
+            }
+            if (i > 0 && first >= 0 && t < first + 240) {
+                spread = fmax(spread, hypot(as[i]->X - as[0]->X, as[i]->Y - as[0]->Y));
+                tight = fmin(tight, hypot(as[i]->X - as[0]->X, as[i]->Y - as[0]->Y));
+            }
+        }
+    }
+    CHECK(off[0] >= 0 && off[1] >= 0 && off[2] >= 0, "not every deer ran: %d %d %d", off[0], off[1], off[2]);
+    CHECK(last - first <= 5, "the last deer ran %d ticks after the first", last - first);
+    CHECK(spread <= 40, "the herd spread to %.0f px in flight", spread);
+    CHECK(spread - tight >= 5, "the herd ran in fixed formation, %.0f to %.0f px from its leader", tight, spread);
+    for (int i = 0; i < 3; i++) {
+        free(as[i]);
+    }
+    world_World_free(w);
+}
+
+// each kind leaves in its own way: the hare sits tight then bolts far, the squirrel keeps its trunk between
+static void test_kinds_leave_differently(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    double ran[2] = {0, 0}, from[2] = {0, 0};
+    static const WorldKind ks[2] = {world_Hare, world_Rabbit};
+    for (int k = 0; k < 2; k++) {
+        GameActor *a = animal(ks[k], x, y, 3);
+        a->wait = 100000; // standing at home when the walker comes
+        for (int t = 0; t < 1500; t++) {
+            double px = x - 400 + t, ox = a->X, oy = a->Y;
+            game_Actor_Update(a, w, px, y + 20, 0);
+            double v = hypot(a->X - ox, a->Y - oy);
+            if (v <= 0.05 && ran[k] > 0) {
+                break; // only the first run counts, not the strolls after
+            }
+            from[k] = ran[k] == 0 && v > 0.05 ? hypot(ox - px, oy - (y + 20)) : from[k];
+            ran[k] += v;
+        }
+        free(a);
+    }
+    CHECK(from[0] < 40 && from[1] > 50, "hare ran with the walker %.0f px off, rabbit %.0f", from[0], from[1]);
+    CHECK(ran[0] > 100 && ran[0] > ran[1] * 1.5, "hare ran %.0f px, rabbit %.0f", ran[0], ran[1]);
+
+    GameActor *s = animal(world_Squirrel, x, y, 41);
+    double tx = x + 18, ty = y - 10;
+    s->hasCover = true;
+    s->coverX = tx;
+    s->coverY = ty;
+    int behind = 0, n = 0;
+    for (int t = 0; t < 3000; t++) {
+        double px = t < 360 ? tx - 400 + t : tx + cos(M_PI + (t - 360) * 0.004) * 40;
+        double py = t < 360 ? ty : ty + sin(M_PI + (t - 360) * 0.004) * 40;
+        game_Actor_Update(s, w, px, py, 0);
+        if (t >= 420) {
+            n++;
+            behind += hypot(s->X - tx, s->Y - ty) < 12 && (s->X - tx) * (tx - px) + (s->Y - ty) * (ty - py) > 0;
+        }
+    }
+    CHECK(behind * 10 >= n * 9, "squirrel was behind its trunk %d of %d ticks as the walker circled", behind, n);
+    free(s);
+    world_World_free(w);
+}
+
+// a herd that has walked up to a still walker stands by them, and one too far off to come still goes about its day
+static void test_herd_keeps_a_still_walker_company(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    static const int away[2] = {120, 200};
+    for (int c = 0; c < 2; c++) {
+        GameActor *as[3] = {animal(world_Deer, x, y, 21), animal(world_Deer, x + 9, y + 5, 22),
+                            animal(world_Deer, x - 8, y + 6, 23)};
+        for (int i = 1; i < 3; i++) {
+            as[i]->leadX = as[0]->T.WX;
+            as[i]->leadY = as[0]->T.WY;
+            as[i]->slot = i;
+        }
+        int frights = 0, moving = 0;
+        double far = 0;
+        for (int t = 0; t < 6000; t++) {
+            game_actorsStep(as, 3, w, x - away[c], y, t < 600 ? t : 900, 0, 0);
+            for (int i = 0; i < 3 && t > 2000; i++) {
+                frights += as[i]->startled;
+                moving += as[i]->moving;
+                far = fmax(far, hypot(as[i]->X - (x - away[c]), as[i]->Y - y));
+            }
+        }
+        CHECK(frights == 0, "deer by a walker sitting %d px from their home took fright for %d ticks", away[c],
+              frights);
+        if (c == 0) {
+            CHECK(moving == 0 && far < 60, "herd did not settle by the walker: moving %d ticks, farthest %.0f px",
+                  moving, far);
+        } else {
+            CHECK(moving > 0, "deer too far from home to come over stood frozen");
+        }
+        for (int i = 0; i < 3; i++) {
+            free(as[i]);
+        }
+    }
+    world_World_free(w);
+}
+
+// animals keep the hours of their kind: a fox is about at night, a rabbit by day
+static void test_animals_keep_hours(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    static const WorldKind ks[2] = {world_Fox, world_Rabbit};
+    int mv[2][2] = {{0}};
+    for (int k = 0; k < 2; k++) {
+        for (int h = 0; h < 2; h++) {
+            for (int s = 0; s < 8; s++) { // eight of each, since one animal's strolls say little
+                GameActor *a = animal(ks[k], x, y, 100 + (uint64_t)s * 31);
+                for (int t = 0; t < 3600; t++) {
+                    game_actorsStep(&a, 1, w, x - 900, y, 0, h, 0);
+                    mv[k][h] += a->moving;
+                }
+                free(a);
+            }
+        }
+    }
+    CHECK(mv[0][1] > mv[0][0] * 2, "fox moved %d ticks at noon and %d at midnight", mv[0][0], mv[0][1]);
+    CHECK(mv[1][0] > mv[1][1] * 2, "rabbit moved %d ticks at noon and %d at midnight", mv[1][0], mv[1][1]);
     world_World_free(w);
 }
 
@@ -1859,6 +2100,12 @@ int main(void) {
     RUN(test_walker_sprites);
     RUN(test_animal_sprites);
     RUN(test_fox_faces_its_flight);
+    RUN(test_animals_keep_apart);
+    RUN(test_circled_deer_does_not_shuffle);
+    RUN(test_herd_runs_together);
+    RUN(test_kinds_leave_differently);
+    RUN(test_herd_keeps_a_still_walker_company);
+    RUN(test_animals_keep_hours);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);

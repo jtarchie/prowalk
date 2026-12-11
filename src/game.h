@@ -228,7 +228,31 @@ typedef struct {
     double ex, ey; // the heading eased, as for the walker
     int turn;
     Rand rng;
+    bool fleeing;     // frightened by the walker itself; herd mates read this
+    bool startled;    // running, from its own fright or a herd mate's
+    int watch;        // ticks left looking back at the walker after a fright
+    int leadX, leadY; // home of the animal it keeps company with; its own home when alone
+    int slot;         // its place in the herd, 0 for the leader
+    bool hasCover;    // a squirrel's tree
+    double coverX, coverY;
 } GameActor;
+
+// GameActorSeen is what one animal may know of another: last tick's state, so update order cannot matter.
+typedef struct {
+    double X, Y, HX, HY;
+    int leadX, leadY, slot;
+    bool fleeing, fixed;
+} GameActorSeen;
+
+typedef struct {
+    double Night, Rain;
+    const GameActorSeen *seen;
+    int n, self;
+} GameActorEnv;
+
+void game_Actor_Step(GameActor *a, World *w, double px, double py, int still, const GameActorEnv *env);
+void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
+                     double rain);
 
 GameActor *game_newActor(WorldThing t);
 void game_Actor_Update(GameActor *a, World *w, double px, double py, int still);
