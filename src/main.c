@@ -118,6 +118,8 @@ static const int keymap[PK_COUNT] = {
     [PK_H] = KEY_H,
     [PK_F] = KEY_F,
     [PK_SLASH] = KEY_SLASH,
+    [PK_COMMA] = KEY_COMMA,
+    [PK_PERIOD] = KEY_PERIOD,
 };
 
 #ifdef __EMSCRIPTEN__

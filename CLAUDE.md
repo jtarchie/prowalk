@@ -44,6 +44,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - Colours are not in the model: each letter gets a ramp or a flat colour in `defineCreatures` in
   `src/art_critters.c`, and the same file's `turned[]` needs a row per model. `art_Turned(name, pose, turn)` returns
   the sprite; turn 0 faces the camera, 8 right, 16 away, 24 left.
+- The camera turns in quarter turns (`g->yaw`). Anything drawn at a world spot goes through `game_Game_toView` (and
+  depth tests compare view rows); taps come back through `game_Game_fromView`. At yaw 0 both are exact identities.
 - In the game a creature keeps a heading and eases its turn with `game_easeTurn`; don't flip sprites. A sprite that is
   anchored above its bottom edge (the rowboat) must be ordered by its near edge, as `boatNear` does, or the ground in
   front hides its lower half.

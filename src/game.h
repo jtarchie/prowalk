@@ -23,6 +23,7 @@ typedef struct {
     bool Follow;   // a mouse, not a finger: the walker heads for it whenever it moves, no click needed
     bool HurryFar; // pointer goals far away are hurried to, near ones walked to; the app's choice, not Go's
     double Hurry;  // set by the game from HurryFar: 0 walks, 1 is shift's pace
+    int Turn;      // -1 or +1 swings the camera a quarter turn round the walker, clockwise or counter on screen
 } GameInput;
 
 // ---------- player.go ----------
@@ -55,6 +56,7 @@ int game_Sector(double ux, double uy, int prev);
 int game_Turn(double ux, double uy, int prev);
 void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run);
 int game_Player_Pose(const GamePlayer *p); // an art_Walker* pose
+bool game_Player_Posed(const GamePlayer *p);
 int game_Player_Turn(const GamePlayer *p); // the turn to draw: sideways while seated or stepping across
 
 // ---------- wander.go ----------
@@ -264,6 +266,7 @@ typedef struct {
 typedef struct {
     Image *Img;
     ArtDepth *depth;
+    Image *prev; // the last frame, which the camera's turn smears into the next
 } GameRenderer;
 
 GameRenderer *game_NewRenderer(int w, int h);
@@ -354,6 +357,11 @@ typedef struct {
     int Tick;
     double camX, camY;
     double camZ;
+    double yaw;    // the camera's turn about the walker in radians; exactly 0 in the original view
+    int View;      // which of four quarter turns the camera rests on, 0 the original
+    int spinT;     // ticks left of a turn between views; time stands still meanwhile
+    int spinDir;   // -1 or +1, the way the turn goes
+    bool spinWarm; // a turn just began: the next Draw bakes every chunk it will pass over
     gameSpriteCache *sprites;
     GameSky *Sky;
     Map actors; // [2]int → GameActor*
@@ -440,6 +448,7 @@ typedef struct {
     GameKept Boat;
     bool HasDog; // the dog walking with us
     GameKept Dog;
+    int View; // the camera's quarter turn, 0..3
 } GameSave;
 
 GameSave game_Game_Snapshot(Game *g);

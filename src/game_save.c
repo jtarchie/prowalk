@@ -33,7 +33,8 @@ GameSave game_Game_Snapshot(Game *g) {
     if (world_World_Depth(g->World, x, y) > 0) {
         nearestDry(g, x, y, &x, &y);
     }
-    GameSave s = {.Seed = g->World->Seed, .X = x, .Y = y, .Day = g->Sky->Day, .Weather = g->Sky->Target};
+    GameSave s = {
+        .Seed = g->World->Seed, .X = x, .Y = y, .Day = g->Sky->Day, .Weather = g->Sky->Target, .View = g->View};
     if (g->boat != NULL) {
         const GameBoat *b = g->boat;
         s.HasBoat = true;
@@ -89,6 +90,10 @@ Game *game_Resume(GameSave s) {
     g->camY = s.Y;
     g->camZ = world_World_Surface(g->World, s.X, s.Y);
     g->Sky->Day = s.Day;
+    if (s.View > 0 && s.View < 4) {
+        g->View = s.View;
+        g->yaw = (double)s.View * M_PI / 2;
+    }
     if (s.Weather >= 0 && s.Weather < game_nweathers) {
         g->Sky->Target = s.Weather;
         g->Sky->Now = game_weathers[s.Weather];
@@ -200,7 +205,7 @@ static int keptJSON(char *out, size_t n, const GameKept *k) {
 }
 
 bool game_MarshalSave(GameSave s, char *buf, size_t n) {
-    char x[40], y[40], day[40], boat[256] = "", dog[256] = "";
+    char x[40], y[40], day[40], boat[256] = "", dog[256] = "", view[24] = "";
     goFloat(x, sizeof x, s.X);
     goFloat(y, sizeof y, s.Y);
     goFloat(day, sizeof day, s.Day);
@@ -215,8 +220,11 @@ bool game_MarshalSave(GameSave s, char *buf, size_t n) {
         memcpy(dog, ",\"dog\":", 7);
         keptJSON(dog + 7, sizeof dog - 7, &s.Dog);
     }
-    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s}", s.Seed, x, y,
-                     day, s.Weather, boat, dog);
+    if (s.View != 0) { // left out in the original view, so older saves and builds read the same bytes
+        snprintf(view, sizeof view, ",\"view\":%d", s.View);
+    }
+    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s}", s.Seed, x, y,
+                     day, s.Weather, boat, dog, view);
     return w > 0 && (size_t)w < n;
 }
 
@@ -530,6 +538,8 @@ static bool saveField(parser *ps, const char *key, void *ctx, bool *bad) {
         ok = readKept(ps, &s->HasBoat, &s->Boat);
     } else if (strcasecmp(key, "dog") == 0) {
         ok = readKept(ps, &s->HasDog, &s->Dog);
+    } else if (strcasecmp(key, "view") == 0) {
+        ok = readInt(ps, &s->View);
     } else {
         return false;
     }

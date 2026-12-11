@@ -24,19 +24,29 @@ static void set(const own *o, int x, int y, Color c, double k) {
 // drawFalls paints a waterfall down the face of its bank: sliding streaks, foam and rings at its foot, a drift of mist.
 void game_Game_drawFalls(Game *g, Image *img, const ArtDepth *d, WorldThing th, int ox, int oy) {
     int W = rect_dx(img->rect);
-    double fx = (double)th.WX, fy = (double)th.WY;
-    int sx = th.WX - ox;
-    int bot = (int)floor(fy * art_Squash - world_World_Surface(g->World, fx, fy)) - oy;
+    double fx = (double)th.WX, fy = (double)th.WY, vx, vy;
+    game_Game_toView(g, fx, fy, &vx, &vy);
+    int sx = (int)vx - ox;
+    int bot = (int)floor(vy * art_Squash - world_World_Surface(g->World, fx, fy)) - oy;
     int top = bot;
     for (int ddi = 2; ddi <= 30; ddi += 1) {
-        double dd = (double)ddi;
-        int y = (int)floor((fy - dd) * art_Squash - world_World_Surface(g->World, fx, fy - dd)) - oy;
+        double dd = (double)ddi, ux, uy;
+        game_Game_toView(g, fx, fy - dd, &ux, &uy);
+        int y = (int)floor(uy * art_Squash - world_World_Surface(g->World, fx, fy - dd)) - oy;
         if (y < top) {
             top = y;
         }
     }
     int frame = g->Tick / 4;
-    own o = {img, d, W, th.WY - 32, th.WY + 3};
+    // the rows of the bank face and pool; a turned camera sees the face at a slant, or edge on
+    double far, nearRow, across;
+    game_Game_toView(g, fx, fy - 32, &across, &far);
+    game_Game_toView(g, fx, fy + 3, &across, &nearRow);
+    own o = {img, d, W, (int)fmin(far, nearRow), (int)fmax(far, nearRow)};
+    if (g->yaw != 0) {
+        o.lo -= 3;
+        o.hi += 3;
+    }
     enum { half = 6 }; // a fall wide enough to read as a fall, not a pale strip
     for (int x = sx - half; x <= sx + half; x++) {
         for (int y = top; y < bot; y++) {

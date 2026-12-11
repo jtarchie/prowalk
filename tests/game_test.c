@@ -1565,6 +1565,81 @@ static void test_api(void) {
     game_Game_free(g);
 }
 
+// test_turn_view: a quarter turn stops time while it swings, lands exactly, turns the keys with it, and four come home.
+static void test_turn_view(void) {
+    Game *g = game_New(7);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->Wandering = false;
+    pinDraw(g, r);
+    int tick = g->Tick;
+    double x0 = g->Player.X, y0 = g->Player.Y;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    for (int i = 1; i < game_spinTicks; i++) {
+        CHECK(g->yaw > 0 && g->yaw < M_PI / 2, "mid-turn yaw %.3f", g->yaw);
+        game_Game_Update(g, dir(1, 0)); // held keys wait for the turn
+        game_Game_Draw(g, r);           // the blurred frames draw too
+    }
+    CHECK(g->Tick == tick, "time moved %d ticks during the turn", g->Tick - tick);
+    CHECK(g->Player.X == x0 && g->Player.Y == y0, "walker moved during the turn");
+    CHECK(g->View == 1 && g->yaw == M_PI / 2, "landed on view %d yaw %.6f", g->View, g->yaw);
+    run(g, 60, dir(0, -1)); // up the screen walks away from the camera, which now looks along the world's +x
+    CHECK(g->Player.X - x0 > 20 && fabs(g->Player.Y - y0) < 10, "up went %.1f, %.1f", g->Player.X - x0,
+          g->Player.Y - y0);
+    for (int t = 0; t < 3; t++) {
+        run(g, game_spinTicks, (GameInput){.Turn = 1});
+    }
+    CHECK(g->View == 0 && g->yaw == 0, "four turns left view %d yaw %g", g->View, g->yaw);
+    run(g, game_spinTicks, (GameInput){.Turn = -1});
+    CHECK(g->View == 3, "turning back landed on view %d", g->View);
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+// test_pick_turned: in a turned view a tap at the walker's feet finds the ground they stand on.
+static void test_pick_turned(void) {
+    Game *g = game_New(1); // open ground: nothing hides the walker's feet from any side
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->Wandering = false;
+    for (int v = 0; v < 4; v++) {
+        pinDraw(g, r);
+        game_Game_Draw(g, r);
+        const gameHit *w = NULL;
+        for (int i = 0; i < g->view.hits.len; i++) {
+            if (g->view.hits.data[i].walker) {
+                w = &g->view.hits.data[i];
+            }
+        }
+        double wx = 0, wy = 0, vx, vy, bx, by;
+        CHECK(w != NULL && game_Game_pick(g, w->e.x, w->e.y + 1, &wx, &wy), "no ground under the walker");
+        CHECK(hypot(wx - g->Player.X, wy - g->Player.Y) < 4, "view %d picked %.1f px off", v,
+              hypot(wx - g->Player.X, wy - g->Player.Y));
+        game_Game_toView(g, 123.25, -45.5, &vx, &vy);
+        game_Game_fromView(g, vx, vy, &bx, &by);
+        CHECK(near(bx, 123.25, 1e-9) && near(by, -45.5, 1e-9), "view %d round trip %.9f %.9f", v, bx, by);
+        run(g, game_spinTicks, (GameInput){.Turn = 1});
+    }
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
+// test_view_saved: a turned walk resumes turned; the original view writes the same bytes it always did.
+static void test_view_saved(void) {
+    GameSave s = {.Seed = 7, .X = 1, .Y = 2, .Day = 0.5, .View = 2}, o;
+    char buf[1024];
+    CHECK(game_MarshalSave(s, buf, sizeof buf) && strstr(buf, "\"view\":2") != NULL, "view not written: %s", buf);
+    CHECK(game_UnmarshalSave(buf, strlen(buf), &o) && o.View == 2, "view not read back");
+    s.View = 0;
+    CHECK(game_MarshalSave(s, buf, sizeof buf) && strstr(buf, "view") == NULL, "original view written: %s", buf);
+    s.View = 3;
+    Game *g = game_Resume(s);
+    CHECK(g->View == 3 && near(g->yaw, 3 * M_PI / 2, 1e-12), "resumed view %d", g->View);
+    game_Game_free(g);
+    s.View = 9;
+    g = game_Resume(s);
+    CHECK(g->View == 0 && g->yaw == 0, "a bad view resumed as %d", g->View);
+    game_Game_free(g);
+}
+
 int main(void) {
     RUN(test_pace);
     RUN(test_bake_independent_of_order);
@@ -1625,5 +1700,8 @@ int main(void) {
     RUN(test_frost);
     RUN(test_view_settles);
     RUN(test_api);
+    RUN(test_turn_view);
+    RUN(test_pick_turned);
+    RUN(test_view_saved);
     return TEST_END();
 }

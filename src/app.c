@@ -31,7 +31,7 @@ static const char *const hint[] = {
     "WASD walk   shift hurry   space wander",
     "E sit, row, invite   click go   hold steer",
     "T time  N weather  M sound  H info  F full",
-    "? help",
+    "< > turn the view   ? help",
 };
 
 // a finger has no keys: the touch card says so, and its rows below the first are buttons
@@ -204,6 +204,17 @@ static Rect help_button(const App *a) {
     return rect(x1 - BUTTON, y1 - BUTTON, x1, y1);
 }
 
+// turn_button is one of the two view-turning boxes, low on the left where the other thumb rests: -1 is <, +1 is >.
+// They sit a row up, clear of the action button, which is centred and on an upright phone reaches this far left.
+static const char *const turn_pad = "    "; // drawn as the panel's text, so the box that answers is the box drawn
+
+static Rect turn_button(const App *a, int dir) {
+    int w = card_w(&turn_pad, 1);
+    int x0 = UI_MARGIN + a->ui_inset[IN_LEFT] + (dir > 0 ? w + 4 : 0);
+    int y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM] - BUTTON - 6;
+    return rect(x0, y1 - BUTTON, x0 + w, y1);
+}
+
 // touch_card is where the touch card of n rows sits: opening upward from the ? button.
 static Rect touch_card(const App *a, const char *const *rows, int n) {
     Rect b = help_button(a);
@@ -265,6 +276,12 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         a->help = !a->help;
         a->hint_t = 0;
         return true;
+    }
+    for (int dir = -1; dir <= 1; dir += 2) {
+        if (pt_in(pt(ux, uy), turn_button(a, dir))) {
+            gi->Turn = dir;
+            return true;
+        }
     }
     Rect at;
     if (touch_action(a, &at) && pt_in(pt(ux, uy), at)) {
@@ -404,6 +421,7 @@ static void read_input(App *a, const AppInput *in, GameInput *gi) {
     if (in->pressed[PK_F]) {
         a->fullscreen_toggle = true;
     }
+    gi->Turn = in->pressed[PK_PERIOD] - in->pressed[PK_COMMA];
     if (in->pressed[PK_SLASH]) {
         a->help = !a->help;
         a->hint_t = 0; // the startup card shouldn't reappear when help closes
@@ -664,6 +682,12 @@ void app_draw(App *a, int sw, int sh) {
         card(a->ui, &q, 1, b.min.x, b.min.y, BUTTON - 6, a->help ? 1.0f : 0.7f);
         text(a->ui, "?", b.min.x + (BUTTON - FONT_ADVANCE) / 2, b.min.y + (BUTTON - 14) / 2 + 1,
              (Color){0xfa, 0xec, 0xcc, 0xff});
+        for (int dir = -1; dir <= 1; dir += 2) {
+            Rect t = turn_button(a, dir);
+            card(a->ui, &turn_pad, 1, t.min.x, t.min.y, BUTTON - 6, 0.7f);
+            text(a->ui, dir < 0 ? "<" : ">", t.min.x + (rect_dx(t) - FONT_ADVANCE) / 2, t.min.y + (BUTTON - 14) / 2 + 1,
+                 (Color){0xfa, 0xec, 0xcc, 0xff});
+        }
     }
     const char *note = game_Game_Note(a->g);
     const char *prompt = game_Game_Prompt(a->g);

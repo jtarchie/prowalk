@@ -38,9 +38,11 @@ static void cloudField(void *ctx, int gy0, int gy1) {
     const GameSky *s = j->g->Sky;
     for (int gy = gy0; gy < gy1; gy++) {
         for (int gx = 0; gx < j->gw; gx++) {
-            double wy = (double)j->d->Row[imin(gy * blk, j->H - 1) * j->W + imin(gx * blk, j->W - 1)];
-            j->field[gy * j->gw + gx] = art_FBM(j->g->World->Seed + 40, ((double)(gx * blk + j->ox) - s->WindX) / 240,
-                                                (wy - s->WindY) / 180, 3);
+            double wx, wy; // the world under this sample, so shadows stay put on the land as the camera turns
+            game_Game_fromView(j->g, (double)(gx * blk + j->ox),
+                               (double)j->d->Row[imin(gy * blk, j->H - 1) * j->W + imin(gx * blk, j->W - 1)], &wx, &wy);
+            j->field[gy * j->gw + gx] =
+                art_FBM(j->g->World->Seed + 40, (wx - s->WindX) / 240, (wy - s->WindY) / 180, 3);
         }
     }
 }
@@ -259,6 +261,9 @@ void game_Game_fireflies(Game *g, Image *img, int ox, int oy) {
     double t = (double)g->Tick / 60;
     int px = (int)g->Player.X, py = (int)g->Player.Y;
     int rx = rect_dx(img->rect) / 2 + 20, ry = (int)((double)rect_dy(img->rect) / art_Squash / 2) + 20;
+    if (g->yaw != 0) {
+        rx = ry = imax(rx, ry); // a turned view's sides reach as far as its depth
+    }
     for (int cy = game_floorDiv(py - ry, cell); cy <= game_floorDiv(py + ry, cell); cy++) {
         for (int cx = game_floorDiv(px - rx, cell); cx <= game_floorDiv(px + rx, cell); cx++) {
             uint64_t h = art_Hash(g->World->Seed + 93, cx, cy);
@@ -275,8 +280,10 @@ void game_Game_fireflies(Game *g, Image *img, int ox, int oy) {
                 continue;
             }
             double k = 0.4 * blink + 0.6;
-            int x = (int)wx - ox;
-            double f1 = (wy * art_Squash - world_World_Surface(g->World, wx, wy)) - 8;
+            double vx, vy;
+            game_Game_toView(g, wx, wy, &vx, &vy);
+            int x = (int)vx - ox;
+            double f1 = (vy * art_Squash - world_World_Surface(g->World, wx, wy)) - 8;
             int y = (int)floor(-sin(t + (double)(h % 13)) * 3 + f1) - oy;
             glow(img, x, y, k);
         }

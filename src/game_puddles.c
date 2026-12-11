@@ -74,18 +74,28 @@ void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int o
         return;
     }
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
-    double x0 = (double)(ox - 10), y0 = (double)oy / art_Squash - 80;
+    double x0 = (double)(ox - 10), y0 = (double)oy / art_Squash - 80, x1 = x0 + (double)W + 20,
+           y1 = y0 + (double)H / art_Squash + 200;
+    if (g->yaw != 0) { // a turned view: the square round the camera that holds it at any turn
+        double r = fmax(x1 - x0, y1 - y0) / 2 + 20;
+        x0 = g->camX - r;
+        x1 = g->camX + r;
+        y0 = g->camY - r;
+        y1 = g->camY + r;
+    }
     bool raining = g->Sky->Now.Rain - game_Game_snowing(g) > 0.2;
-    WorldPuddles ps = world_World_Puddles(g->World, x0, y0, x0 + (double)W + 20, y0 + (double)H / art_Squash + 200);
+    WorldPuddles ps = world_World_Puddles(g->World, x0, y0, x1, y1);
     for (int pi = 0; pi < ps.len; pi++) {
         WorldPuddle p = ps.data[pi];
         double rx = p.RX * g->wet, ry = p.RY * g->wet;
-        int cx = (int)p.X - ox;
-        int cy = (int)floor(p.Y * art_Squash - world_World_Surface(g->World, p.X, p.Y)) - oy;
+        double vx, vy;
+        game_Game_toView(g, p.X, p.Y, &vx, &vy);
+        int cx = (int)vx - ox;
+        int cy = (int)floor(vy * art_Squash - world_World_Surface(g->World, p.X, p.Y)) - oy;
         int ix = (int)ceil(rx) + 1, iy = (int)ceil(ry) + 1;
         for (int y = cy - iy; y <= cy + iy; y++) {
             for (int x = cx - ix; x <= cx + ix; x++) {
-                if (!pt_in(pt(x, y), img->rect) || fabs((double)d->Row[y * W + x] - p.Y) > 4) {
+                if (!pt_in(pt(x, y), img->rect) || fabs((double)d->Row[y * W + x] - vy) > 4) {
                     continue;
                 }
                 double dd = hypot((double)(x - cx) / rx, (double)(y - cy) / ry);
@@ -112,8 +122,10 @@ void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int o
     vec_free(&ps);
     for (int i = 0; i < g->splashes.len; i++) {
         gameSplash s = g->splashes.data[i];
-        int sx = (int)s.x - ox;
-        int sy = (int)floor(s.y * art_Squash - world_World_Surface(g->World, s.x, s.y)) - oy;
+        double vx, vy;
+        game_Game_toView(g, s.x, s.y, &vx, &vy);
+        int sx = (int)vx - ox;
+        int sy = (int)floor(vy * art_Squash - world_World_Surface(g->World, s.x, s.y)) - oy;
         ring(img, sx, sy, (double)(g->Tick - s.t) / 24 * 6 + 1, NULL);
     }
 }

@@ -55,11 +55,13 @@ void game_Game_drawPrints(Game *g, Image *img, const ArtDepth *d, int ox, int oy
             continue;
         }
         double x = (double)pr.x, y = (double)pr.y;
-        int sx = (int)x - ox;
-        int sy = (int)floor(y * art_Squash - world_World_Surface(g->World, x, y)) - oy;
+        double vx, vy;
+        game_Game_toView(g, x, y, &vx, &vy);
+        int sx = (int)vx - ox;
+        int sy = (int)floor(vy * art_Squash - world_World_Surface(g->World, x, y)) - oy;
         for (int i = 0; i < (int)pr.w; i++) {
             int px = sx + i;
-            if (!pt_in(pt(px, sy), img->rect) || fabs((double)d->Row[sy * W + px] - y) > 2) {
+            if (!pt_in(pt(px, sy), img->rect) || fabs((double)d->Row[sy * W + px] - vy) > 2) {
                 continue;
             }
             Color o = image_at(img, px, sy);

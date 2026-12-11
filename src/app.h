@@ -26,7 +26,9 @@ typedef enum {
     PK_M,
     PK_H,
     PK_F,
-    PK_SLASH, // ? on most layouts; read with or without shift
+    PK_SLASH,  // ? on most layouts; read with or without shift
+    PK_COMMA,  // < turns the view one way
+    PK_PERIOD, // > turns it the other
     PK_COUNT
 } AppKey;
 

@@ -19,6 +19,7 @@ void game_Renderer_free(GameRenderer *r) {
         return;
     }
     image_free(r->Img);
+    image_free(r->prev);
     art_Depth_free(r->depth);
     free(r);
 }
@@ -324,8 +325,10 @@ static void drawDogSplash(Game *g, Image *img, int ox, int oy) {
         return;
     }
     const Color foam = {0xf2, 0xf6, 0xea, 255};
-    int x = (int)round(dg->X) - ox;
-    int y = (int)floor(dg->Y * art_Squash - world_World_Surface(g->World, dg->X, dg->Y)) - oy;
+    double vx, vy;
+    game_Game_toView(g, dg->X, dg->Y, &vx, &vy);
+    int x = (int)round(vx) - ox;
+    int y = (int)floor(vy * art_Squash - world_World_Surface(g->World, dg->X, dg->Y)) - oy;
     if (dg->shake > 0) {
         for (int i = 0; i < 5; i++) {
             double a = (double)(g->Tick * 7 + i * 73) * 0.37;
@@ -365,8 +368,10 @@ static void drawFlock(Game *g, Image *img, int ox, int oy) {
         double rank = (double)rank2;
         double wx = px * side * rank * 9 + -(f->VX / 1.6 * rank) * 10 + f->X;
         double wy = py * side * rank * 9 + -(f->VY / 1.6 * rank) * 10 + f->Y;
-        double gy = wy * art_Squash - world_World_Surface(g->World, wx, wy);
-        int x = (int)wx - ox, sy = (int)gy - oy, y = (int)(gy - 60) - oy;
+        double vx, vy;
+        game_Game_toView(g, wx, wy, &vx, &vy);
+        double gy = vy * art_Squash - world_World_Surface(g->World, wx, wy);
+        int x = (int)vx - ox, sy = (int)gy - oy, y = (int)(gy - 60) - oy;
         for (int yy = 0; yy < rect_dy(b->Img->rect); yy++) {
             for (int xx = 0; xx < rect_dx(b->Img->rect); xx++) {
                 if (image_at(b->Img, xx, yy).a != 0) {
@@ -386,6 +391,8 @@ typedef struct {
     double t;
     gameChunk **cols;
     int *tops; // per screen column, the highest pixel covered so far
+    int ncx;
+    double pcx, pcy, c, s; // the turned view: pivot and rotation; cx0, cy0 then bound a world box, not the screen
 } terrainJob;
 
 // terrainBand draws the ground for one band of screen columns. Each column is its own painter's walk from the nearest
@@ -467,6 +474,129 @@ static void terrainBand(void *ctx, int band) {
     }
 }
 
+// terrainBandTurned is terrainBand for a turned camera: each view row walks a tilted line through the world, so cells
+// are fetched by box index rather than stepped along memory. Nearest cell, so odd angles crawl; the spin's blur hides
+// it.
+static void terrainBandTurned(void *ctx, int band) {
+    const terrainJob *j = ctx;
+    Image *img = j->img;
+    int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    int s0 = band * j->W / j->bands, s1 = (band + 1) * j->W / j->bands;
+    int *tops = j->tops;
+    for (int sx = s0; sx < s1; sx++) {
+        tops[sx] = H;
+    }
+    int live = s1 - s0;
+    double gx0 = (double)(j->cx0 * game_CS), gy0 = (double)(j->cy0 * game_CS);
+    int gw = j->ncx * game_CS, gh = j->ncy * game_CS;
+    double dawn = j->g->dawn;
+    for (int vy = j->near; live > 0; vy--) {
+        double base = (double)vy * art_Squash + (-(double)j->oy);
+        if (base < 0) {
+            break;
+        }
+        double rx = (double)(s0 + j->ox) - j->pcx, ry = (double)vy - j->pcy;
+        double fx = j->pcx + j->c * rx - j->s * ry - gx0 + 0.5, fy = j->pcy + j->s * rx + j->c * ry - gy0 + 0.5;
+        for (int sx = s0; sx < s1; sx++, fx += j->c, fy += j->s) {
+            int top = tops[sx];
+            if (top <= 0 || base - game_maxRise >= (double)top || fx < 0 || fy < 0) {
+                continue;
+            }
+            int ix = (int)fx, iy = (int)fy;
+            if (ix >= gw || iy >= gh) {
+                continue;
+            }
+            const gameChunk *ch = j->cols[(ix / game_CS) * j->ncy + iy / game_CS];
+            int i = (iy % game_CS) * game_CS + ix % game_CS;
+            int y = (int)floor(base - (double)ch->surf[i]);
+            if (y >= top) {
+                continue;
+            }
+            int wx = ix + j->cx0 * game_CS, wy = iy + j->cy0 * game_CS;
+            bool water = ch->depth[i] > 0;
+            Color c = ch->col[i];
+            if (water) {
+                c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+            } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
+                c = art_Frosted(c, 0.5);
+            }
+            int span = top - y;
+            for (int py = imax(y, 0); py < top; py++) {
+                Color cc = c;
+                if (water || py <= y + 1) {
+                } else if (span > 8) {
+                    cc = art_BankColor(ch->kind[i], wx, py - y, span);
+                } else if (span > 2) {
+                    cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
+                }
+                uint8_t *o = img->pix + py * img->stride + sx * 4;
+                o[0] = cc.r;
+                o[1] = cc.g;
+                o[2] = cc.b;
+                o[3] = 255;
+                j->d->Row[py * W + sx] = (int32_t)vy;
+            }
+            tops[sx] = y;
+            if (y <= 0) {
+                live--;
+            }
+        }
+    }
+}
+
+// the camera turns about the whole pixel nearest it, so a quarter turn maps cells to cells exactly
+static double pivotX(const Game *g) { return round(g->camX); }
+static double pivotY(const Game *g) { return round(g->camY); }
+
+// toView is exact when unturned, so the original view draws just as it always has.
+void game_Game_toView(const Game *g, double wx, double wy, double *vx, double *vy) {
+    if (g->yaw == 0) {
+        *vx = wx;
+        *vy = wy;
+        return;
+    }
+    double c = cos(g->yaw), s = sin(g->yaw), px = pivotX(g), py = pivotY(g), rx = wx - px, ry = wy - py;
+    *vx = px + c * rx + s * ry;
+    *vy = py - s * rx + c * ry;
+}
+
+void game_Game_fromView(const Game *g, double vx, double vy, double *wx, double *wy) {
+    if (g->yaw == 0) {
+        *wx = vx;
+        *wy = vy;
+        return;
+    }
+    double c = cos(g->yaw), s = sin(g->yaw), px = pivotX(g), py = pivotY(g), rx = vx - px, ry = vy - py;
+    *wx = px + c * rx - s * ry;
+    *wy = py + s * rx + c * ry;
+}
+
+// turnedBox is the box of chunks under the view at yaw: its four corners, turned back into the world.
+static void turnedBox(const Game *g, double yaw, int ox, int oy, int W, int near, int box[4]) {
+    double c = cos(yaw), sn = sin(yaw), px = pivotX(g), py = pivotY(g), x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
+    double vxs[2] = {ox - 40, ox + W + 40}, vys[2] = {(double)(oy - game_maxRise) / art_Squash - 2, near};
+    for (int a = 0; a < 2; a++) {
+        for (int b = 0; b < 2; b++) {
+            double rx = vxs[a] - px, ry = vys[b] - py;
+            double wx = px + c * rx - sn * ry, wy = py + sn * rx + c * ry;
+            x0 = fmin(x0, wx);
+            x1 = fmax(x1, wx);
+            y0 = fmin(y0, wy);
+            y1 = fmax(y1, wy);
+        }
+    }
+    box[0] = game_floorDiv((int)floor(x0), game_CS);
+    box[1] = game_floorDiv((int)floor(x1), game_CS);
+    box[2] = game_floorDiv((int)floor(y0), game_CS);
+    box[3] = game_floorDiv((int)floor(y1), game_CS);
+}
+
+// viewTurn is which of a sprite's turns shows a heading once the camera has turned.
+static int viewTurn(const Game *g, int turn) {
+    int k = (int)lround(g->yaw * art_Turns / (2 * M_PI));
+    return ((turn + k) % art_Turns + art_Turns) % art_Turns;
+}
+
 typedef struct {
     Game *g;
     Image *img;
@@ -524,8 +654,35 @@ static void stableSort(gameDrawable *ds, int n) {
 // the hull lies on the water round its middle, so it is ordered by its near edge or the water in front hides half
 #define boatNear 12
 
-static int ground(Game *g, double wx, double wy, int oy) {
-    return (int)floor(wy * art_Squash - world_World_Surface(g->World, wx, wy)) - oy;
+// ground is where a world point's surface lands on screen; vy is its view row.
+static int ground(Game *g, double wx, double wy, double vy, int oy) {
+    return (int)floor(vy * art_Squash - world_World_Surface(g->World, wx, wy)) - oy;
+}
+
+// blend keeps k of the last frame under this one, except where the walker stands, so the world smears and they don't.
+static void blend(GameRenderer *r, const mask *walker, double k) {
+    Image *img = r->Img;
+    if (r->prev == NULL || rect_dx(r->prev->rect) != rect_dx(img->rect) ||
+        rect_dy(r->prev->rect) != rect_dy(img->rect)) {
+        image_free(r->prev);
+        r->prev = image_new(img->rect);
+        memcpy(r->prev->pix, img->pix, (size_t)img->stride * (size_t)rect_dy(img->rect));
+        return;
+    }
+    int W = rect_dx(img->rect), H = rect_dy(img->rect), kk = (int)(k * 256);
+    for (int y = 0; y < H; y++) {
+        uint8_t *o = img->pix + (size_t)y * (size_t)img->stride;
+        const uint8_t *q = r->prev->pix + (size_t)y * (size_t)r->prev->stride;
+        for (int x = 0; x < W; x++) {
+            if (maskHas(walker, x, y)) {
+                continue;
+            }
+            for (int c = 0; c < 3; c++) {
+                o[x * 4 + c] = (uint8_t)(o[x * 4 + c] + (((int)q[x * 4 + c] - o[x * 4 + c]) * kk >> 8));
+            }
+        }
+    }
+    memcpy(r->prev->pix, img->pix, (size_t)img->stride * (size_t)H);
 }
 
 // Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
@@ -549,6 +706,29 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     int cx0 = game_floorDiv(ox, game_CS), cx1 = game_floorDiv(ox + W - 1, game_CS);
     int cy0 = game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
         cy1 = game_floorDiv(near, game_CS);
+    bool turned = g->yaw != 0;
+    if (g->spinWarm) {
+        // a turn just began: bake everything it sweeps over now, across cores, rather than stall frame by frame
+        g->spinWarm = false;
+        int box[4] = {cx0, cx1, cy0, cy1};
+        for (int q = 0; q <= 8; q++) {
+            int b[4];
+            turnedBox(g, g->yaw + g->spinDir * M_PI / 16 * q, ox, oy, W, near, b);
+            box[0] = imin(box[0], b[0]);
+            box[1] = imax(box[1], b[1]);
+            box[2] = imin(box[2], b[2]);
+            box[3] = imax(box[3], b[3]);
+        }
+        game_Chunks_Warm(g->Chunks, box[0], box[1], box[2], box[3]);
+    }
+    if (turned) {
+        int box[4];
+        turnedBox(g, g->yaw, ox, oy, W, near, box);
+        cx0 = box[0];
+        cx1 = box[1];
+        cy0 = box[2];
+        cy1 = box[3];
+    }
     // a ring around the view bakes in the background before the walker gets there; it reaches as far as the zoomed-out
     // view, so widening never has to bake on this thread
     int mx = 2 + (W / 2 + game_CS - 1) / game_CS, my = 2 + (H * 2 / 3 + game_CS - 1) / game_CS;
@@ -567,9 +747,26 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     }
     // columns only read baked chunks, so they can be drawn in parallel; several bands per core so fast cores take the
     // slack of slow ones
-    terrainJob tj = {
-        g, img, d, ox, oy, near, cx0, cy0, ncy, W, 4 * num_cpu(), t, g->cols.data, xcalloc((size_t)W, sizeof(int))};
-    parallel_for(tj.bands, terrainBand, &tj);
+    terrainJob tj = {.g = g,
+                     .img = img,
+                     .d = d,
+                     .ox = ox,
+                     .oy = oy,
+                     .near = near,
+                     .cx0 = cx0,
+                     .cy0 = cy0,
+                     .ncy = ncy,
+                     .W = W,
+                     .bands = 4 * num_cpu(),
+                     .t = t,
+                     .cols = g->cols.data,
+                     .tops = xcalloc((size_t)W, sizeof(int)),
+                     .ncx = ncx,
+                     .pcx = pivotX(g),
+                     .pcy = pivotY(g),
+                     .c = cos(g->yaw),
+                     .s = sin(g->yaw)};
+    parallel_for(tj.bands, turned ? terrainBandTurned : terrainBand, &tj);
     free(tj.tops);
     game_Game_drawPrints(g, img, d, ox, oy);
     game_Game_drawPuddles(g, img, d, ox, oy);
@@ -587,9 +784,13 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     vec_push(&g->lights,
              ((gameLight){0, 0, game_lanternR, 1, game_plain})); // the walker's own lantern, placed once the walker is
     vec_clear(&g->ds);                                           // reused frame to frame: a few thousand sprites
-    for (int cy = game_floorDiv((int)((double)(oy - 60) / art_Squash), game_CS); cy <= game_floorDiv(near, game_CS);
-         cy++) {
-        for (int cx = game_floorDiv(ox - 40, game_CS); cx <= game_floorDiv(ox + W + 40, game_CS); cx++) {
+    int ty0 = game_floorDiv((int)((double)(oy - 60) / art_Squash), game_CS), ty1 = game_floorDiv(near, game_CS);
+    int tx0 = game_floorDiv(ox - 40, game_CS), tx1 = game_floorDiv(ox + W + 40, game_CS);
+    if (turned) {
+        tx0 = cx0, tx1 = cx1, ty0 = cy0, ty1 = cy1;
+    }
+    for (int cy = ty0; cy <= ty1; cy++) {
+        for (int cx = tx0; cx <= tx1; cx++) {
             gameChunk *cch = game_Chunks_get(g->Chunks, cx, cy);
             for (int ti = 0; ti < cch->things.len; ti++) {
                 WorldThing th = cch->things.data[ti];
@@ -604,10 +805,15 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                 }
                 int i;
                 const gameChunk *ch = game_Chunks_at(g->Chunks, th.WX, th.WY, &i);
+                double vx, vy;
+                game_Game_toView(g, th.WX, th.WY, &vx, &vy);
+                if (turned && (vx < ox - 40 || vx > ox + W + 40 || vy < (double)(oy - 60) / art_Squash || vy > near)) {
+                    continue; // the turned box's corners lie off screen
+                }
                 gameDrawable e = {.s = cch->sprites[ti],
-                                  .x = th.WX - ox,
-                                  .y = (int)floor((double)th.WY * art_Squash + (-(double)ch->surf[i])) - oy,
-                                  .row = th.WY + (th.Kind == world_Boat ? boatNear : 0),
+                                  .x = (int)floor(vx) - ox,
+                                  .y = (int)floor(vy * art_Squash + (-(double)ch->surf[i])) - oy,
+                                  .row = (int)floor(vy) + (th.Kind == world_Boat ? boatNear : 0),
                                   .flip = th.Flip,
                                   .shadow = th.Shadow};
                 if (lit) {
@@ -636,10 +842,12 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         }
         const GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
         WorldThing th = a->T;
-        gameDrawable e = {.s = game_Actor_Sprite(a),
-                          .x = (int)round(a->X) - ox,
-                          .y = ground(g, a->X, a->Y, oy),
-                          .row = (int)floor(a->Y),
+        double vx, vy;
+        game_Game_toView(g, a->X, a->Y, &vx, &vy);
+        gameDrawable e = {.s = art_Turned(world_Kind_Creature(th.Kind), game_Actor_Frame(a), viewTurn(g, a->turn)),
+                          .x = (int)round(vx) - ox,
+                          .y = ground(g, a->X, a->Y, vy, oy),
+                          .row = (int)floor(vy),
                           .shadow = th.Shadow};
         vec_push(&g->ds, e);
     }
@@ -650,10 +858,12 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         const GameDog *dg = g->dog;
         bool left;
         const char *f = game_Dog_Frame(dg, g->Tick, p, &left);
-        gameDrawable e = {.s = art_Turned("dog", f, dg->turn),
-                          .x = (int)round(dg->X) - ox,
-                          .y = ground(g, dg->X, dg->Y, oy),
-                          .row = (int)floor(dg->Y),
+        double vx, vy;
+        game_Game_toView(g, dg->X, dg->Y, &vx, &vy);
+        gameDrawable e = {.s = art_Turned("dog", f, viewTurn(g, dg->turn)),
+                          .x = (int)round(vx) - ox,
+                          .y = ground(g, dg->X, dg->Y, vy, oy),
+                          .row = (int)floor(vy),
                           .shadow = !dg->Swimming};
         double dep = world_World_Depth(g->World, dg->X, dg->Y);
         if (dep > 0 && !dg->Swimming) {
@@ -675,10 +885,12 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         WorldThing bt = b->home;
         bt.WX = (int)b->X; // beached where we left it
         bt.WY = (int)b->Y;
-        gameDrawable e = {.s = art_Turned("rowboat", oars, b->turn),
-                          .x = (int)round(b->X) - ox,
-                          .y = ground(g, b->X, b->Y, oy) + bob,
-                          .row = (int)floor(b->Y) + boatNear,
+        double vx, vy;
+        game_Game_toView(g, b->X, b->Y, &vx, &vy);
+        gameDrawable e = {.s = art_Turned("rowboat", oars, viewTurn(g, b->turn)),
+                          .x = (int)round(vx) - ox,
+                          .y = ground(g, b->X, b->Y, vy, oy) + bob,
+                          .row = (int)floor(vy) + boatNear,
                           .thing = bt,
                           .acts = !p->Rowing};
         vec_push(&g->ds, e);
@@ -686,14 +898,25 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
             lift = 2 - bob; // sat on the boards, drawn over the hull; rides the same swell
         }
     }
-    gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), game_Player_Turn(p)),
-                       .x = (int)round(p->X) - ox,
-                       .y = ground(g, p->X, p->Y, oy) - lift,
-                       .row = (int)floor(p->Y) + (p->Rowing ? boatNear : 0), // same row as the boat, pushed after it
+    double pvx, pvy, slx, sly;
+    game_Game_toView(g, p->X, p->Y, &pvx, &pvy);
+    game_Game_toView(g, p->X + p->SlideX, p->Y + p->SlideY, &slx, &sly);
+    slx -= pvx;
+    sly -= pvy;
+    int wt = game_Player_Turn(p);
+    if (!game_Player_Posed(p)) {
+        wt = viewTurn(g, wt);
+    } else if (fabs(slx) > 0.5 && g->yaw != 0) {
+        wt = slx > 0 ? art_Turns * 3 / 4 : art_Turns / 4; // sliding onto a bench, which faces the camera from any side
+    }
+    gameDrawable wk = {.s = art_Walker(game_Player_Pose(p), wt),
+                       .x = (int)round(pvx) - ox,
+                       .y = ground(g, p->X, p->Y, pvy, oy) - lift,
+                       .row = (int)floor(pvy) + (p->Rowing ? boatNear : 0), // same row as the boat, pushed after it
                        .shadow = !p->Wading && !p->Rowing,
                        .walker = true};
-    wk.x += (int)round(p->SlideX);
-    wk.y += (int)round(p->SlideY * art_Squash);
+    wk.x += (int)round(slx);
+    wk.y += (int)round(sly * art_Squash);
     vec_push(&g->ds, wk);
     for (int i = 0; hazy && i < g->ds.len; i++) {
         gameDrawable *e = &g->ds.data[i];
@@ -743,6 +966,9 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         }
         mask m = silhouette(img, &dogE, below, &walker); // never ghosted over the walker standing in front of it
         free(m.bits);
+    }
+    if (g->spinT > 0) {
+        blend(r, &walker, 0.45); // time stands still and the land smears round the walker
     }
     free(walker.bits);
     drawDogSplash(g, img, ox, oy);

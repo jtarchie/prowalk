@@ -39,8 +39,7 @@ bool game_Game_pick(Game *g, int x, int y, double *wx, double *wy) {
     if (v->rows == NULL || x < 0 || y < 0 || x >= v->w || y >= v->h) {
         return false;
     }
-    wx[0] = (double)(x + v->ox);
-    wy[0] = (double)v->rows[y * v->w + x];
+    game_Game_fromView(g, (double)(x + v->ox), (double)v->rows[y * v->w + x], wx, wy);
     return true;
 }
 
@@ -262,8 +261,10 @@ void game_Game_drawPointer(Game *g, Image *img, int ox, int oy) {
     }
     if (pt->hasGoal && pt->goal.ring) {
         const gameGoal *gl = &pt->goal;
-        int x = (int)gl->x - ox;
-        int y = (int)floor(gl->y * art_Squash - world_World_Surface(g->World, gl->x, gl->y)) - oy;
+        double vx, vy;
+        game_Game_toView(g, gl->x, gl->y, &vx, &vy);
+        int x = (int)vx - ox;
+        int y = (int)floor(vy * art_Squash - world_World_Surface(g->World, gl->x, gl->y)) - oy;
         double r = 3 + fmin((double)gl->age, 4);
         if (gl->age > 4) {
             r = 5 + sin((double)gl->age * 0.07);
@@ -272,7 +273,7 @@ void game_Game_drawPointer(Game *g, Image *img, int ox, int oy) {
             double a = (double)ai * 0.12;
             int px = x + (int)round(cos(a) * r), py = y + (int)round(sin(a) * r * 0.5);
             const gameView *v = &g->view;
-            if (px < 0 || py < 0 || px >= v->w || py >= v->h || (int)v->rows[py * v->w + px] > (int)gl->y + 8) {
+            if (px < 0 || py < 0 || px >= v->w || py >= v->h || (int)v->rows[py * v->w + px] > (int)vy + 8) {
                 continue; // hidden behind nearer ground, like anything else standing there
             }
             if (art_Bayer(px, py) < 0.8) {

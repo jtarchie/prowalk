@@ -42,6 +42,16 @@ static void timeIt(const char *name, Game *g, GameRenderer *r, void (*f)(Game *g
 }
 
 static void draw(Game *g, GameRenderer *r) { game_Game_Draw(g, r); }
+// drawTurned holds the camera part way round, where every cell is fetched across memory: a turn's dearest frame.
+static void drawTurned(Game *g, GameRenderer *r) {
+    g->yaw = M_PI / 6;
+    game_Game_Draw(g, r);
+}
+// drawSpin turns the camera round and round, baking ahead and smearing each frame into the next.
+static void drawSpin(Game *g, GameRenderer *r) {
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    game_Game_Draw(g, r);
+}
 static void update(Game *g, GameRenderer *r) {
     (void)r;
     game_Game_Update(g, (GameInput){0});
@@ -72,6 +82,9 @@ int main(void) {
     bench("DrawPhoneSideways", 633, 292, 0.45, 1, draw);
     bench("DrawPhoneWide", 390, 844, 0.45, 1, draw);
     bench("DrawPhoneWideRain", 390, 844, 0.95, 4, draw);
+    bench("Draw480Turned", 480, 270, 0.45, 1, drawTurned);
+    bench("Draw480Spin", 480, 270, 0.45, 1, drawSpin);
+    bench("DrawPhoneSpin", 292, 633, 0.45, 1, drawSpin);
     bench("Update", 480, 270, 0.45, 1, update);
     bench("Walk", 480, 270, 0.45, 1, walk);
     World *w = world_New(7);

@@ -56,9 +56,37 @@ void game_Game_free(Game *g) {
     free(g);
 }
 
+// spin swings the camera between quarter views; while it turns the world holds still, so input waits too.
+static bool spin(Game *g, int turn) {
+    if (g->spinT == 0 && turn != 0) {
+        g->spinDir = turn > 0 ? 1 : -1;
+        g->spinT = game_spinTicks;
+        g->spinWarm = true;
+    }
+    if (g->spinT == 0) {
+        return false;
+    }
+    g->spinT--;
+    double from = (double)g->View * M_PI / 2, u = 1 - (double)g->spinT / game_spinTicks;
+    g->yaw = from + (double)g->spinDir * u * u * (3 - 2 * u) * M_PI / 2; // eased: quick through the middle
+    if (g->spinT == 0) {
+        g->View = (g->View + g->spinDir + 4) % 4;
+        g->yaw = (double)g->View * M_PI / 2; // exactly 0 back home, so the original view's fast path returns
+    }
+    return true;
+}
+
 void game_Game_Update(Game *g, GameInput in) {
-    g->Tick++;
     vec_clear(&g->Steps);
+    if (spin(g, in.Turn)) {
+        return;
+    }
+    if (g->yaw != 0) { // keys say where on screen; the world turns under a turned camera
+        double c = cos(g->yaw), s = sin(g->yaw), dx = in.DX;
+        in.DX = c * dx - s * in.DY;
+        in.DY = s * dx + c * in.DY;
+    }
+    g->Tick++;
     game_Game_usePointer(g, &in);
     game_Player_easeSlide(&g->Player);
     game_Player_easeTurn(&g->Player);

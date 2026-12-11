@@ -100,6 +100,10 @@ const char *game_Game_pointerPrompt(Game *g);
 bool game_actionable(WorldThing t);
 void game_Game_drawPointer(Game *g, Image *img, int ox, int oy);
 bool game_Game_pick(Game *g, int x, int y, double *wx, double *wy);
+// toView and fromView turn world points to the turned camera's frame (x across the screen, y the depth row) and back.
+void game_Game_toView(const Game *g, double wx, double wy, double *vx, double *vy);
+void game_Game_fromView(const Game *g, double vx, double vy, double *wx, double *wy);
+#define game_spinTicks 24        // a quarter turn of the camera: 0.4 s
 #define game_cursorRest (3 * 60) // a still cursor fades after this long
 #define game_arrive 3.0          // px from a spot that counts as there
 
