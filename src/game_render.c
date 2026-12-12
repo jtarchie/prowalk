@@ -785,6 +785,15 @@ static void blend(GameRenderer *r, const mask *walker, double k) {
     memcpy(r->prev->pix, img->pix, (size_t)img->stride * (size_t)H);
 }
 
+const char *const game_StageNames[game_NStages] = {"prep", "terrain", "ground",  "haze",  "gather", "sprites",
+                                                   "post", "sky",     "weather", "grade", "overlay"};
+
+static void lap(GameRenderer *r, int stage, double *t) {
+    double n = now_seconds();
+    r->stage[stage] += n - *t;
+    *t = n;
+}
+
 // Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
 void game_Game_Draw(Game *g, GameRenderer *r) {
     Image *img = r->Img;
@@ -794,6 +803,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     int oy = viewOY(g, H);
     double t = fmod((double)g->Tick / 60 / waterCycle, 1);
     int near = (int)((double)(oy + H + game_maxRise) / art_Squash) + 2;
+    double tm = now_seconds();
 
     game_Chunks_ageDead(g->Chunks);
     game_spriteCache_age(g->sprites);
@@ -845,6 +855,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
             g->cols.data[(cx - cx0) * ncy + (cy - cy0)] = game_Chunks_get(g->Chunks, cx, cy);
         }
     }
+    lap(r, game_StPrep, &tm);
     // columns only read baked chunks, so they can be drawn in parallel; several bands per core so fast cores take the
     // slack of slow ones
     terrainJob tj = {.g = g,
@@ -869,13 +880,16 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                      .quarter = turned && g->yaw == (double)g->View * M_PI / 2 ? g->View & 3 : 0};
     parallel_for(tj.bands, tj.quarter ? terrainBandQuarter : turned ? terrainBandTurned : terrainBand, &tj);
     free(tj.tops);
+    lap(r, game_StTerrain, &tm);
     game_Game_drawPrints(g, img, d, ox, oy);
     game_Game_drawPuddles(g, img, d, ox, oy);
+    lap(r, game_StGround, &tm);
     bool hazy = g->camZ > hazeFrom; // nothing lies far enough below a lowland walker to fade
     if (hazy) {
         hazeJob hj = {g, img, d, oy};
         game_inRows(H, hazeBand, &hj);
     }
+    lap(r, game_StHaze, &tm);
 
     double wind = game_Sky_Wind(g->Sky);
     double night;
@@ -1070,6 +1084,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         }
     }
 
+    lap(r, game_StGather, &tm);
     // sprites are most of a frame's cost: draw horizontal bands at once, each casting its shadows and then its sprites
     // in depth order (one pass, so the cores wake once); the ripples follow
     spriteJob sj = {g, img, d, H};
@@ -1082,6 +1097,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
             ripple(img, e->x, e->y - imin(e->wade, 4), 4 + (double)(g->Tick / 8 % 3));
         }
     }
+    lap(r, game_StSprites, &tm);
     mask walker = {0};
     if (g->Player.Wading) {
         walker = silhouette(img, &wk, wk.y - 4, NULL); // above the waterline only
@@ -1102,19 +1118,24 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
     free(walker.bits);
     drawDogSplash(g, img, ox, oy);
     drawFlock(g, img, ox, oy);
+    lap(r, game_StPost, &tm);
     game_Game_clouds(g, img, d, ox);
+    lap(r, game_StSky, &tm);
     double sn = game_Game_snowing(g);
     if (sn > 0.01) {
         game_Game_snowfall(g, img, sn);
     } else {
         game_Game_rain(g, img);
     }
+    lap(r, game_StWeather, &tm);
     g->lights.data[0].x = wk.x;
     g->lights.data[0].y = wk.y - 8;
     game_Game_grade(g, img, g->lights.data, g->lights.len);
     if (lit) {
         game_Game_windows(img, g->lights.data + 1, g->lights.len - 1);
     }
+    lap(r, game_StGrade, &tm);
     game_Game_fireflies(g, img, ox, oy);
     game_Game_drawPointer(g, img, ox, oy);
+    lap(r, game_StOverlay, &tm);
 }

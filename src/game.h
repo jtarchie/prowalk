@@ -272,10 +272,28 @@ typedef struct {
 
 // ---------- render.go, pointer.go, lights.go ----------
 
+// the parts of a frame, timed apart so `make bench` can say which one to speed up
+enum {
+    game_StPrep,
+    game_StTerrain,
+    game_StGround,
+    game_StHaze,
+    game_StGather,
+    game_StSprites,
+    game_StPost,
+    game_StSky,
+    game_StWeather,
+    game_StGrade,
+    game_StOverlay,
+    game_NStages
+};
+extern const char *const game_StageNames[game_NStages];
+
 typedef struct {
     Image *Img;
     ArtDepth *depth;
-    Image *prev; // the last frame, which the camera's turn smears into the next
+    Image *prev;                // the last frame, which the camera's turn smears into the next
+    double stage[game_NStages]; // seconds spent in each part, summed over frames until the caller zeroes them
 } GameRenderer;
 
 GameRenderer *game_NewRenderer(int w, int h);

@@ -29,8 +29,8 @@ static Game *warmGame(GameRenderer **r, int w, int h, double day, int weather) {
     return g;
 }
 
-// timeIt runs f for about a second and prints ms per call.
-static void timeIt(const char *name, Game *g, GameRenderer *r, void (*f)(Game *g, GameRenderer *r)) {
+// timeIt runs f for about a second, prints ms per call and says how many calls it made.
+static int timeIt(const char *name, Game *g, GameRenderer *r, void (*f)(Game *g, GameRenderer *r)) {
     int n = 0;
     double t0 = now(), t = t0;
     while (t - t0 < 1.0) {
@@ -39,6 +39,7 @@ static void timeIt(const char *name, Game *g, GameRenderer *r, void (*f)(Game *g
         t = now();
     }
     printf("%-18s %8.3f ms/op  (%d ops)\n", name, (t - t0) * 1000 / n, n);
+    return n;
 }
 
 static void draw(Game *g, GameRenderer *r) { game_Game_Draw(g, r); }
@@ -71,7 +72,15 @@ static void bench(const char *name, int w, int h, double day, int weather, void 
     GameRenderer *r;
     Game *g = warmGame(&r, w, h, day, weather);
     int before = g->Chunks->SyncBakes;
-    timeIt(name, g, r, f);
+    memset(r->stage, 0, sizeof r->stage);
+    int n = timeIt(name, g, r, f);
+    if (r->stage[game_StTerrain] > 0) {
+        printf("   ");
+        for (int i = 0; i < game_NStages; i++) {
+            printf(" %s %.2f", game_StageNames[i], r->stage[i] * 1000 / n);
+        }
+        printf("\n");
+    }
     if (g->Chunks->SyncBakes != before) {
         printf("%-18s %d sync bakes\n", "", g->Chunks->SyncBakes - before);
     }

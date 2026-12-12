@@ -15,7 +15,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `make serve` / `make serve-mt` build the browser game (single-threaded / threaded) and serve it at
   http://localhost:8642 with the cross-origin isolation headers threads need. Test UI changes there, in a desktop
   window and in phone emulation (390x844 upright and sideways), before calling them done.
-- `make bench` times the drawing paths. Run it before and after anything that touches rendering.
+- `make bench` times the drawing paths, with each part of a frame apart; `make bench-web` is the same as wasm under
+  node. Run them before and after anything that touches rendering.
 - `build/shot SEED FRAMES out.png` (after `make shot`) screenshots with no window: useful for a before/after.
 
 ## Where things are

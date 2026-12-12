@@ -195,6 +195,13 @@ $(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
 bench: $(BUILD)/tests/game_bench
 	$(BUILD)/tests/game_bench
 
+# The same timings as wasm under node, nearer what a browser runs; WEB_THREADS=1 (with WEB=$(WEB_MT)) times the threaded build.
+.PHONY: bench-web
+bench-web: $(WEB)/game_bench.js
+	node $<
+$(WEB)/game_bench.js: tests/game_bench.c tests/test.h $(filter-out $(WEB)/obj/main.o,$(WEB_OBJS))
+	emcc $(WEB_CF) $(WEB_LINK) $(filter %.c %.o,$^) -o $@ -Wno-pthreads-mem-growth -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB -sINITIAL_MEMORY=128MB
+
 # The gate, run once before a commit (make test is the loop while working): warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
 check: fmt-check tidy cppcheck lualint test asan tsan
