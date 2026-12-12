@@ -395,9 +395,6 @@ typedef struct {
     GameChunks *Chunks;
     GamePlayer Player;
     GameWander Wander;
-    GameWander wanderWas;    // Wander before it was run a tick ahead, in case the walker is not where it planned from
-    double wanderX, wanderY; // where the walker stood for that run
-    bool wanderSat, wanderAhead;
     int idle;
     int Tick;
     double camX, camY;

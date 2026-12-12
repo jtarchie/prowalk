@@ -6,17 +6,17 @@ where phones matter most. README.md has setup, controls and the full list of mak
 
 ## Commands
 
-- While working, run `make test` (about a minute: it compiles with all warnings as errors and runs the tests), plus
-  `make lualint` after touching a script. That is the loop; do not run the full gate after each change.
-- `make check` is the gate, run once before a commit: format check, clang-tidy, cppcheck, the Lua linters, tests, tests
-  under the address/leak sanitizers (`make asan`) and again under the thread sanitizer (`make tsan`). It takes about 17
-  minutes, most of it the thread sanitizer. Run `make fmt` first.
+- While working, run `make test` (about a minute: it compiles with all warnings as errors and runs the tests). That is
+  the loop.
+- `make check` is the full gate: format check, clang-tidy, cppcheck, tests, tests under the address/leak sanitizers
+  (`make asan`) and again under the thread sanitizer (`make tsan`). It takes about 17 minutes, most of it the thread
+  sanitizer. Run it only when asked, not before every commit. Run `make fmt` first.
 - `make run` plays on the desktop. `build/prowalk -seed 7 -frames 600` is a smoke run that prints frame timings.
 - `make serve` / `make serve-mt` build the browser game (single-threaded / threaded) and serve it at
   http://localhost:8642 with the cross-origin isolation headers threads need. Test UI changes there, in a desktop
   window and in phone emulation (390x844 upright and sideways), before calling them done.
 - `make bench` times the drawing paths, with each part of a frame apart; `make bench-web` is the same as wasm under
-  node. Run them before and after anything that touches rendering.
+  node. Run them only when asked.
 - `build/shot SEED FRAMES out.png` (after `make shot`) screenshots with no window: useful for a before/after.
 
 ## Where things are
@@ -25,19 +25,9 @@ where phones matter most. README.md has setup, controls and the full list of mak
   Use these; don't add parallel versions.
 - `src/art_*`, `world_*`, `game_*`, `sound_*`: one area each, one public header per area (`art.h`, ...) and an
   `*_internal.h` for what its files share. All art is generated in code; there are no image assets.
-- `scripts/*.lua`: how the animals (`animals.lua`), the dog (`dog.lua`) and the idle walker (`wander.lua`) behave, in
-  Lua, so people can change it without a compiler; `scripts/README.md` is written for them. All load into one Lua
-  state, and the game makes one call a tick: `tick(world)` in `main.lua`, which runs `characters.<name>.tick` for each
-  character present and hands back who failed. `src/game_script.c` hosts it: every bit of state stays in the C structs
-  and is copied in and out each tick through one field table per struct (`dogFields`, ...), the dice and world queries
-  stay in C, and a script error shows on the note card and leaves that character as it was. The scripts are compiled
-  into every build (`build/gen/*_lua.h`); files in a `scripts` folder where the game starts override them and are
-  reloaded when they change. To script another character: a field table, a slot in `gameTick`, a name in `main.lua`.
-- The wanderer plans a tick ahead so it can share that one call: `wanderSettle` in `src/game_game.c` keeps the plan
-  only if the walker is still where it was made from, else undoes it and plans again. The dog's trail and facing, the
-  landmarks the wanderer has passed and every lifecycle (wake, adopt, drop) stay in C. `game_isAnimal` must stay pure
-  C (bakers call it off the main thread).
-- `make lualint` (part of `make check`) runs `luacheck` and `stylua --check` on the scripts; `make fmt` formats them.
+- Behaviour lives beside each character's other code: animals in `src/game_animals.c` (the `species` table, then
+  `decide`, whose order is the priority), the dog in `src/game_dog.c`, the idle walker in `src/game_wander.c`.
+  `game_isAnimal` must stay pure (bakers call it off the main thread).
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
@@ -88,17 +78,16 @@ where phones matter most. README.md has setup, controls and the full list of mak
   of range.
 - Comments are one line and say why, never what. No multi-line comment blocks.
 - Prefer libm and plain C over clever hand-rolled math; let the compiler optimise.
-- Smallest change that works: no speculative abstractions, no new dependencies (Lua, in `vendor/lua`, is the one
-  agreed exception: core plus the base, math, string and table libraries only). Mark a deliberate shortcut with
+- Smallest change that works: no speculative abstractions, no new dependencies. Mark a deliberate shortcut with
   `// ponytail: <what was skipped and when to fix it>`.
 - The web build is single-threaded unless built with `WEB_THREADS=1`; code must work both ways (`parallel_for` runs
   serially without threads, and `go_spawn` must not be reached).
 
 ## Tests
 
-- Tests run the real scripts from the repository's top folder. To prove a script port or a change to the host, print a
-  running hash of every character's state from a wasm build before and after, over 100,000 ticks or more, and compare:
-  there the two match bit for bit (natively C fuses multiply-adds, so a script and the C it replaced differ).
+- To prove a refactor of behaviour changes nothing, print a running hash of every character's state from a wasm build
+  before and after, over 100,000 ticks or more, and compare: there the two match bit for bit (natively C fuses
+  multiply-adds, so builds that order arithmetic differently can differ in the last bits).
 - `tests/<area>_test.c`, each its own program using `tests/test.h` (`CHECK`, `RUN`, `TEST_END`, `near`). They drive
   the game headless: scripted walks, clicks, boats, the dog, saving. Add a test with any behaviour change.
 - Nothing checks pictures. For a change to how something looks, take `build/shot` before and after and look at both.

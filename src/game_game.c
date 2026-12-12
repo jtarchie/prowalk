@@ -77,20 +77,6 @@ static bool spin(Game *g, int turn) {
     return true;
 }
 
-// The plan made at the end of the last tick stands only if the walker is still where it was made from.
-static void wanderSettle(Game *g, bool wanted) {
-    const GamePlayer *p = &g->Player;
-    bool fresh = g->wanderAhead && wanted && g->wanderX == p->X && g->wanderY == p->Y && g->wanderSat == p->Sitting;
-    if (g->wanderAhead && !fresh) {
-        g->Wander = g->wanderWas;
-    }
-    g->wanderAhead = false;
-    if (wanted && !fresh) {
-        gameTick t = {.w = g->World, .g = g, .p = p, .still = g->still, .wander = &g->Wander};
-        game_Script_tick(&t);
-    }
-}
-
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
     if (spin(g, in.Turn)) {
@@ -141,7 +127,6 @@ void game_Game_Update(Game *g, GameInput in) {
     }
     if (g->Player.Rowing) {
         double dx = in.DX, dy = in.DY;
-        wanderSettle(g, false);
         if (g->Wandering && !manual) {
             // the idle walker rows a steady course, easing toward its journey, until a shore takes it
             g->rowDir = remainder(g->Wander.Journey - g->rowDir, 2 * M_PI) * 0.002 + g->rowDir;
@@ -154,8 +139,8 @@ void game_Game_Update(Game *g, GameInput in) {
         double dx = in.DX, dy = in.DY;
         bool run = in.Run;
         g->Player.hurry = in.Hurry;
-        wanderSettle(g, g->Wandering && !manual);
         if (g->Wandering && !manual) {
+            game_Wander_tick(&g->Wander, g->World, &g->Player);
             dx = cos(g->Wander.Heading);
             dy = sin(g->Wander.Heading);
             if (g->Wander.Stalled) {

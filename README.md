@@ -25,17 +25,16 @@ The first build downloads raylib's source (pinned version, checked against a has
 **macOS** (what this is developed on):
 
 ```sh
-brew install zig llvm cppcheck emscripten luacheck stylua
+brew install zig llvm cppcheck emscripten
 ```
 
 **Linux** (Debian/Ubuntu names; the Makefile has a Linux branch, but it has not been run on Linux yet, so expect to
 fix a path or a library flag):
 
 ```sh
-sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 curl xxd \
+sudo apt install build-essential clang clang-format clang-tidy cppcheck python3 curl \
   libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
 # zig: https://ziglang.org/download/   emscripten: https://emscripten.org/docs/getting_started/downloads.html
-# for make check, the Lua linters: luacheck (apt install lua-check) and stylua (https://github.com/JohnnyMorganz/StyLua)
 ```
 
 | Tool | For | Needed by |
@@ -53,10 +52,8 @@ If LLVM lives somewhere unusual: `make check LLVM=/path/to/llvm/bin`.
 
 ## Changing how the animals behave
 
-No C needed: the animals' rules are in `scripts/animals.lua`, the dog's in `scripts/dog.lua` and the idle walker's in
-`scripts/wander.lua`. Run the game with
-`make run`, edit a file, save, and
-the running game picks it up. [scripts/README.md](scripts/README.md) explains what is in there.
+Each character's rules sit beside the rest of its code: the animals' in `src/game_animals.c` (a table of kinds, then
+the behaviours in priority order), the dog's in `src/game_dog.c` and the idle walker's in `src/game_wander.c`.
 
 ## Playing
 
@@ -141,8 +138,7 @@ tests/      one test program per area, plus game_bench.c
 tools/      local web server, site layout, headless screenshot, the 3D models for the walker, animals and turning props
 web/        the page the browser build lives in, icons, manifest
 docs/       the pictures in this file
-scripts/    behaviour in Lua, loaded when the game runs: edit, save, and the desktop game picks it up (scripts/README.md)
-vendor/     stb and Lua 5.4 (committed); raylib (downloaded by make)
+vendor/     stb (committed); raylib (downloaded by make)
 ```
 
 ## Tests

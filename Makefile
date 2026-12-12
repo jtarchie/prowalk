@@ -10,13 +10,12 @@ else
 LLVM    ?= /usr/bin
 endif
 OPT     ?= -O2
-GEN     := build/gen
 RL      := vendor/raylib/src
 WARN    := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wdouble-promotion -Wstrict-prototypes \
            -Wmissing-prototypes -Wvla -Wimplicit-fallthrough -Wcast-qual -Wundef -Wnull-dereference \
            -Wno-gnu-zero-variadic-macro-arguments
 # fp-contract=fast lets clang fuse multiply-adds where the hardware has them; so floats differ in the last bits between machines
-CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -I$(GEN) -isystem vendor/stb -isystem vendor/lua -D_DEFAULT_SOURCE
+CFLAGS  += -std=c17 $(OPT) -g $(WARN) -ffp-contract=fast -Isrc -isystem vendor/stb -D_DEFAULT_SOURCE
 LDLIBS  += -lm -lpthread
 
 # PKGS="art world" limits the build to core plus those packages, in its own build dir, so parallel ports don't collide.
@@ -31,32 +30,20 @@ BUILD   := build
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: all test fmt fmt-check lint lualint tidy cppcheck clean asan tsan prowalk
+.PHONY: all test fmt fmt-check lint tidy cppcheck clean asan tsan prowalk
 
 all: $(BUILD)/prowalk
 
 # Vendored code builds without our warning set and stays out of format and lint: it isn't ours to restyle.
-LUA_SRC    := $(wildcard vendor/lua/*.c)
-VENDOR_OBJ := $(BUILD)/vendor/stb_impl.o $(LUA_SRC:%.c=$(BUILD)/%.o)
+VENDOR_OBJ := $(BUILD)/vendor/stb_impl.o
 $(BUILD)/vendor/stb_impl.o: vendor/stb/stb_impl.c vendor/stb/stb_image_write.h vendor/stb/png_write.h
 	@mkdir -p $(@D)
 	$(CC) -std=c17 $(OPT) -Ivendor/stb -c $< -o $@
-# Lua runs the behaviour scripts in scripts/; the rule is more specific than the one for our own sources, so it wins.
-$(BUILD)/vendor/lua/%.o: vendor/lua/%.c $(wildcard vendor/lua/*.h)
-	@mkdir -p $(@D)
-	$(CC) -std=c17 $(OPT) -c $< -o $@
 
 $(BUILD)/libprowalk.a: $(SRC:%.c=$(BUILD)/%.o) $(VENDOR_OBJ)
 	@mkdir -p $(@D)
 	rm -f $@ && ar rcs $@ $^
 
-# The scripts are compiled in as bytes, so the game has its animals wherever it is started; a file on disk overrides.
-$(GEN)/%_lua.h: scripts/%.lua
-	@mkdir -p $(@D)
-	cd scripts && xxd -i $*.lua > $(abspath $@)
-GEN_H := $(patsubst scripts/%.lua,$(GEN)/%_lua.h,$(wildcard scripts/*.lua))
-
-$(BUILD)/src/game_script.o: $(GEN_H)
 $(BUILD)/%.o: %.c $(wildcard src/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -80,27 +67,21 @@ tsan:
 
 fmt:
 	$(LLVM)/clang-format -i src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
-	stylua scripts
 
 fmt-check:
 	$(LLVM)/clang-format --dry-run -Werror src/*.c src/*.h tests/*.c tests/*.h $(wildcard tools/*.c)
 
-tidy: $(RL)/raylib.h $(GEN_H)
+tidy: $(RL)/raylib.h
 	$(LLVM)/clang-tidy --quiet $(SRC) $(wildcard tools/*.c) -- $(CFLAGS)
 ifndef PKGS
 	$(LLVM)/clang-tidy --quiet src/main.c -- $(CFLAGS) -isystem vendor/raylib/src
 endif
 
-cppcheck: $(GEN_H)
+cppcheck:
 	cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --inline-suppr \
-	  --suppress=missingIncludeSystem -U__EMSCRIPTEN__ -Isrc -I$(GEN) $(SRC)
+	  --suppress=missingIncludeSystem -U__EMSCRIPTEN__ -Isrc $(SRC)
 
-# The scripts are written by people who may never run a compiler: luacheck catches a misspelt name before the game does.
-lualint:
-	luacheck -q scripts
-	stylua --check scripts
-
-lint: fmt-check tidy cppcheck lualint
+lint: fmt-check tidy cppcheck
 
 clean:
 	rm -rf build build-asan build-tsan build-web build-web-mt
@@ -142,13 +123,12 @@ WEB_OPT  ?= -O3
 WEB_PT   := $(if $(WEB_THREADS),-pthread,)
 WEB_LINK := $(if $(WEB_THREADS),-pthread -sPTHREAD_POOL_SIZE=12 -sAUDIO_WORKLET=1 -sWASM_WORKERS=1,)
 # EM_ASM and EM_JS need GNU extensions, so the web objects build as gnu17; native stays strict c17
-WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -I$(GEN) -isystem $(RL) -isystem vendor/stb -isystem vendor/lua -D_DEFAULT_SOURCE -msimd128 $(WEB_PT)
+WEB_CF   := -std=gnu17 $(WEB_OPT) $(WARN) -ffp-contract=fast -Isrc -isystem $(RL) -isystem vendor/stb -D_DEFAULT_SOURCE -msimd128 $(WEB_PT)
 
 $(WEB)/raylib/%.o: $(RL)/%.c
 	@mkdir -p $(@D)
 	emcc -O2 $(WEB_PT) -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 -c $< -o $@
 
-$(WEB)/obj/game_script.o: $(GEN_H)
 $(WEB)/obj/%.o: src/%.c $(wildcard src/*.h)
 	@mkdir -p $(@D)
 	emcc $(WEB_CF) -c $< -o $@
@@ -161,12 +141,7 @@ $(WEB)/obj/stb_impl.o: vendor/stb/stb_impl.c
 	@mkdir -p $(@D)
 	emcc -std=c17 $(WEB_OPT) $(WEB_PT) -Ivendor/stb -c $< -o $@
 
-$(WEB)/lua/%.o: vendor/lua/%.c $(wildcard vendor/lua/*.h)
-	@mkdir -p $(@D)
-	emcc -std=c17 -O2 $(WEB_PT) -c $< -o $@
-
-WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(wildcard src/*.c)) $(WEB)/obj/stb_impl.o \
-            $(patsubst vendor/lua/%.c,$(WEB)/lua/%.o,$(LUA_SRC))
+WEB_OBJS := $(patsubst src/%.c,$(WEB)/obj/%.o,$(wildcard src/*.c)) $(WEB)/obj/stb_impl.o
 
 $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
 	emcc $(WEB_OPT) $(WEB_LINK) $(WEB_OBJS) $(RL_OBJS) -o $@ -sUSE_GLFW=3 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB \
@@ -204,7 +179,7 @@ $(WEB)/game_bench.js: tests/game_bench.c tests/test.h $(filter-out $(WEB)/obj/ma
 
 # The gate, run once before a commit (make test is the loop while working): warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
-check: fmt-check tidy cppcheck lualint test asan tsan
+check: fmt-check tidy cppcheck test asan tsan
 
 # raylib's source is fetched at a pinned version and checked against its hash rather than committed (14 MB).
 RAYLIB_VERSION := 6.2
