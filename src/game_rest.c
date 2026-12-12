@@ -17,8 +17,8 @@ bool game_Game_nearest(Game *g, double r, bool (*ok)(const WorldThing *t), World
     const GamePlayer *p = &g->Player;
     WorldThing best = {0};
     double bd = r;
-    for (int cy = game_floorDiv((int)(p->Y - r), game_CS); cy <= game_floorDiv((int)(p->Y + r), game_CS); cy++) {
-        for (int cx = game_floorDiv((int)(p->X - r), game_CS); cx <= game_floorDiv((int)(p->X + r), game_CS); cx++) {
+    for (int cy = floor_div((int)(p->Y - r), game_CS); cy <= floor_div((int)(p->Y + r), game_CS); cy++) {
+        for (int cx = floor_div((int)(p->X - r), game_CS); cx <= floor_div((int)(p->X + r), game_CS); cx++) {
             const gameChunk *ch = game_Chunks_peek(g->Chunks, cx, cy);
             if (ch == NULL) {
                 continue;

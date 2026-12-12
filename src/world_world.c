@@ -147,8 +147,6 @@ double world_World_WaterDepth(World *w, double fx, double fy) {
     return s.WaterH - s.H;
 }
 
-double world_rawDepth(World *w, double fx, double fy) { return world_World_WaterDepth(w, fx, fy); }
-
 double world_rawSurface(World *w, double fx, double fy) {
     ArtSample s = world_World_AtF(w, fx, fy, NULL);
     return fmax(s.H, s.WaterH);
@@ -208,8 +206,8 @@ static bool underCanopy(World *w, double x, double y, const WorldLandmark *l) {
         }
     }
     vec_free(&ts);
-    for (int cy = world_floorDiv((int)y - 6, world_CellH); cy <= world_floorDiv((int)y + 55, world_CellH); cy++) {
-        for (int cx = world_floorDiv((int)x - 20, world_CellW); cx <= world_floorDiv((int)x + 20, world_CellW); cx++) {
+    for (int cy = floor_div((int)y - 6, world_CellH); cy <= floor_div((int)y + 55, world_CellH); cy++) {
+        for (int cx = floor_div((int)x - 20, world_CellW); cx <= floor_div((int)x + 20, world_CellW); cx++) {
             WorldThing t = world_World_Cell(w, cx, cy);
             if ((t.Kind == world_Broadleaf || t.Kind == world_Conifer) && fabs((double)t.WX - x) < 16 &&
                 (double)t.WY - y > -6 && (double)t.WY - y < 50) {
@@ -248,7 +246,7 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
                 // inside the clearing, clear of the signpost, so the first frame is open ground
                 for (int i = 0; i < 8; i++) {
                     double x = l.X + offs[i][0], y = l.Y + offs[i][1];
-                    if (world_rawDepth(w, x, y) < -3 && !underCanopy(w, x, y, &l)) {
+                    if (world_World_WaterDepth(w, x, y) < -3 && !underCanopy(w, x, y, &l)) {
                         xo[0] = x;
                         yo[0] = y;
                         return;
@@ -263,7 +261,7 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
         double a = 0;
         while (a < 2 * M_PI) {
             double x = r * cos(a), y = r * sin(a);
-            if (world_rawDepth(w, x, y) < -3 &&
+            if (world_World_WaterDepth(w, x, y) < -3 &&
                 fabs(world_rawSurface(w, x + 8, y) - world_rawSurface(w, x - 8, y)) < 4 &&
                 !underCanopy(w, x, y, &none)) {
                 xo[0] = x;

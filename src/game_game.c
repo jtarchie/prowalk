@@ -272,8 +272,7 @@ int game_Game_Sign(Game *g, const char *lines[2]) {
     static const char *const way[8] = {"south", "south-east", "east", "north-east",
                                        "north", "north-west", "west", "south-west"};
     const GamePlayer *p = &g->Player;
-    WorldLandmark l =
-        world_World_Landmark(g->World, game_floorDiv((int)p->X, world_LmW), game_floorDiv((int)p->Y, world_LmH));
+    WorldLandmark l = world_World_Landmark(g->World, floor_div((int)p->X, world_LmW), floor_div((int)p->Y, world_LmH));
     if (world_LKind_Name(l.Kind)[0] == 0 || p->Sitting || p->Rowing || // a cairn is only a junction: it has no post
         hypot(l.X + world_SignDX - p->X, l.Y + world_SignDY - p->Y) > game_signReach) {
         return 0;

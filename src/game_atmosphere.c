@@ -264,8 +264,8 @@ void game_Game_fireflies(Game *g, Image *img, int ox, int oy) {
     if (g->yaw != 0) {
         rx = ry = imax(rx, ry); // a turned view's sides reach as far as its depth
     }
-    for (int cy = game_floorDiv(py - ry, cell); cy <= game_floorDiv(py + ry, cell); cy++) {
-        for (int cx = game_floorDiv(px - rx, cell); cx <= game_floorDiv(px + rx, cell); cx++) {
+    for (int cy = floor_div(py - ry, cell); cy <= floor_div(py + ry, cell); cy++) {
+        for (int cx = floor_div(px - rx, cell); cx <= floor_div(px + rx, cell); cx++) {
             uint64_t h = art_Hash(g->World->Seed + 93, cx, cy);
             if (h % 100 > (uint64_t)(night * 30)) {
                 continue;

@@ -7,7 +7,7 @@ static WorldDockPair placeDock(World *w, int cx, int cy) {
         uint64_t h = art_Hash(w->Seed + 60, cx * 24 + i, cy);
         double sx = (double)(cx * world_DockW) + (double)(h % world_DockW);
         double sy = (double)(cy * world_DockH) + (double)((h >> 16) % world_DockH);
-        double d = world_rawDepth(w, sx, sy);
+        double d = world_World_WaterDepth(w, sx, sy);
         if (d > -0.2 || d < -1.5) {
             continue; // a dock starts right at the water's edge
         }
@@ -15,9 +15,9 @@ static WorldDockPair placeDock(World *w, int cx, int cy) {
             int dir = (j + (int)((h >> 40) % 4)) % 4;
             double ux = dirs[dir][0], uy = dirs[dir][1];
             // open water: deep at the dock's end and well beyond, so the boat has somewhere to go
-            if (world_rawDepth(w, sx + ux * art_DockLen, sy + uy * art_DockLen) < world_WadeDepth ||
-                world_rawDepth(w, sx + ux * 70, sy + uy * 70) < world_WadeDepth ||
-                world_rawDepth(w, sx + ux * 120, sy + uy * 120) < world_WadeDepth) {
+            if (world_World_WaterDepth(w, sx + ux * art_DockLen, sy + uy * art_DockLen) < world_WadeDepth ||
+                world_World_WaterDepth(w, sx + ux * 70, sy + uy * 70) < world_WadeDepth ||
+                world_World_WaterDepth(w, sx + ux * 120, sy + uy * 120) < world_WadeDepth) {
                 continue;
             }
             uint64_t v = (h & ~(uint64_t)3) | (uint64_t)dir;
@@ -59,10 +59,10 @@ bool world_World_Dock(World *w, int cx, int cy, WorldThing *dock, WorldThing *bo
 
 // nearDock keeps scatter off a dock, its boat and the bank beside it, so no tree canopy hides them.
 bool world_World_nearDock(World *w, double x, double y, double r) {
-    for (int cy = world_floorDiv((int)(y - 55) - art_DockLen, world_DockH);
-         cy <= world_floorDiv((int)(y + r) + art_DockLen, world_DockH); cy++) {
-        for (int cx = world_floorDiv((int)(x - r) - art_DockLen, world_DockW);
-             cx <= world_floorDiv((int)(x + r) + art_DockLen, world_DockW); cx++) {
+    for (int cy = floor_div((int)(y - 55) - art_DockLen, world_DockH);
+         cy <= floor_div((int)(y + r) + art_DockLen, world_DockH); cy++) {
+        for (int cx = floor_div((int)(x - r) - art_DockLen, world_DockW);
+             cx <= floor_div((int)(x + r) + art_DockLen, world_DockW); cx++) {
             WorldThing dk, bt;
             if (!world_World_Dock(w, cx, cy, &dk, &bt)) {
                 continue;

@@ -137,9 +137,8 @@ void game_Game_Warm(Game *g, int w, int h) {
     int ox = (int)round(g->camX) - w / 2;
     int oy = viewOY(g, h);
     int near = (int)((double)(oy + h + game_maxRise) / art_Squash) + 2;
-    game_Chunks_Warm(g->Chunks, game_floorDiv(ox - 40, game_CS), game_floorDiv(ox + w + 40, game_CS),
-                     game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
-                     game_floorDiv(near, game_CS));
+    game_Chunks_Warm(g->Chunks, floor_div(ox - 40, game_CS), floor_div(ox + w + 40, game_CS),
+                     floor_div((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS), floor_div(near, game_CS));
 }
 
 // same compares things by kind and place, since flags like Snowy are added when a chunk bakes.
@@ -408,7 +407,7 @@ enum { markWater = 0, markFrost = 1, markPlain = 255 }; // a kept pixel's alpha 
 // nearestSeen is the nearest world row whose ground could show in these columns, going by each chunk's tallest point;
 // the rows between it and `near` are below the frame and too low to rise into it.
 static int nearestSeen(const terrainJob *j, int s0, int s1, int H) {
-    int cxa = game_floorDiv(s0 + j->ox, game_CS) - j->cx0, cxb = game_floorDiv(s1 - 1 + j->ox, game_CS) - j->cx0;
+    int cxa = floor_div(s0 + j->ox, game_CS) - j->cx0, cxb = floor_div(s1 - 1 + j->ox, game_CS) - j->cx0;
     for (int cy = j->cy0 + j->ncy - 1; cy >= j->cy0; cy--) {
         for (int cx = cxa; cx <= cxb; cx++) {
             const gameChunk *ch = j->cols[(size_t)cx * (size_t)j->ncy + (size_t)(cy - j->cy0)];
@@ -483,7 +482,7 @@ static void terrainBand(void *ctx, int band) {
         from = nearestSeen(j, s0, s1, H);
     }
     int live = s1 - s0;
-    int cxi0 = game_floorDiv(s0 + j->ox, game_CS);
+    int cxi0 = floor_div(s0 + j->ox, game_CS);
     int lx0 = s0 + j->ox - cxi0 * game_CS;
     double dawn = j->g->dawn;
     for (int wy = from; live > 0; wy--) {
@@ -491,7 +490,7 @@ static void terrainBand(void *ctx, int band) {
         if (base < 0) {
             break; // farther rows project above the frame
         }
-        int cy = game_floorDiv(wy, game_CS);
+        int cy = floor_div(wy, game_CS);
         if (cy - j->cy0 < 0 || cy - j->cy0 >= j->ncy) {
             continue;
         }
@@ -600,7 +599,7 @@ static void landRows(void *ctx, int y0, int y1) {
                 continue;
             }
             int wx = x + j->ox, wy = row[x];
-            int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+            int cx = floor_div(wx, game_CS), cy = floor_div(wy, game_CS);
             if (ch == NULL || cx != lcx || cy != lcy) {
                 ch = j->cols[(size_t)(cx - j->cx0) * (size_t)j->ncy + (size_t)(cy - j->cy0)];
                 lcx = cx;
@@ -641,7 +640,7 @@ static void frostBand(void *ctx, int band) {
                 continue;
             }
             int wx = x + j->ox, wy = row[x];
-            int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+            int cx = floor_div(wx, game_CS), cy = floor_div(wy, game_CS);
             if (ch == NULL || cx != lcx || cy != lcy) {
                 ch = j->cols[(size_t)(cx - j->cx0) * (size_t)j->ncy + (size_t)(cy - j->cy0)];
                 lcx = cx;
@@ -940,10 +939,10 @@ static void turnedBox(const Game *g, double yaw, int ox, int oy, int W, int near
             y1 = fmax(y1, wy);
         }
     }
-    box[0] = game_floorDiv((int)floor(x0), game_CS);
-    box[1] = game_floorDiv((int)floor(x1), game_CS);
-    box[2] = game_floorDiv((int)floor(y0), game_CS);
-    box[3] = game_floorDiv((int)floor(y1), game_CS);
+    box[0] = floor_div((int)floor(x0), game_CS);
+    box[1] = floor_div((int)floor(x1), game_CS);
+    box[2] = floor_div((int)floor(y0), game_CS);
+    box[3] = floor_div((int)floor(y1), game_CS);
 }
 
 // viewTurn is which of a sprite's turns shows a heading once the camera has turned.
@@ -1082,9 +1081,8 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         game_Game_Warm(g, W,
                        H); // the very first frame: bake it all at once across cores rather than one chunk at a time
     }
-    int cx0 = game_floorDiv(ox, game_CS), cx1 = game_floorDiv(ox + W - 1, game_CS);
-    int cy0 = game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
-        cy1 = game_floorDiv(near, game_CS);
+    int cx0 = floor_div(ox, game_CS), cx1 = floor_div(ox + W - 1, game_CS);
+    int cy0 = floor_div((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS), cy1 = floor_div(near, game_CS);
     bool turned = g->yaw != 0;
     if (g->spinWarm) {
         // a turn just began: bake everything it sweeps over now, across cores, rather than stall frame by frame
@@ -1176,8 +1174,8 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
              ((gameLight){0, 0, game_lanternR, 1, game_plain})); // the walker's own lantern, placed once the walker is
     vec_clear(&g->ds);                                           // reused frame to frame: a few thousand sprites
     int seatRow = INT_MIN;
-    int ty0 = game_floorDiv((int)((double)(oy - 60) / art_Squash), game_CS), ty1 = game_floorDiv(near, game_CS);
-    int tx0 = game_floorDiv(ox - 40, game_CS), tx1 = game_floorDiv(ox + W + 40, game_CS);
+    int ty0 = floor_div((int)((double)(oy - 60) / art_Squash), game_CS), ty1 = floor_div(near, game_CS);
+    int tx0 = floor_div(ox - 40, game_CS), tx1 = floor_div(ox + W + 40, game_CS);
     if (turned) {
         tx0 = cx0, tx1 = cx1, ty0 = cy0, ty1 = cy1;
     }

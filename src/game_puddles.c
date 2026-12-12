@@ -69,7 +69,7 @@ static void ring(Image *img, int cx, int cy, double r, const keepIn *keep) {
 
 // still reports open water at a spot, from the baked land: not ice, not under a bridge's deck.
 static bool still(const Game *g, int wx, int wy, float deep, float *surf) {
-    int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+    int cx = floor_div(wx, game_CS), cy = floor_div(wy, game_CS);
     const gameChunk *ch = game_Chunks_peek(g->Chunks, cx, cy);
     if (ch == NULL) {
         return false;

@@ -195,12 +195,4 @@ Image *art_Upscale(const Image *img, int k) {
     return out;
 }
 
-int art_floorDiv(int a, int b) {
-    int q = a / b;
-    if (a % b != 0 && (a < 0) != (b < 0)) {
-        q--;
-    }
-    return q;
-}
-
 int art_posmod(int a, int b) { return ((a % b) + b) % b; }

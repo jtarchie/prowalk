@@ -10,17 +10,17 @@ static bool fallsNear(World *w, WorldLandmark *l);
 static bool shoreNear(World *w, WorldLandmark *l, bool light) {
     for (int iy = -66; iy <= 66; iy += 6) {
         for (int ix = -66; ix <= 66; ix += 6) {
-            double x = l->X + (double)ix, y = l->Y + (double)iy, d = world_rawDepth(w, x, y);
+            double x = l->X + (double)ix, y = l->Y + (double)iy, d = world_World_WaterDepth(w, x, y);
             if (light ? (d > -1.5 || d < -7) : (d < 0.4 || d > 1.6)) {
                 continue;
             }
             for (int k = 0; k < 8; k++) {
                 double c = cos(k * M_PI / 4), s = sin(k * M_PI / 4);
-                bool ok = light ? world_rawDepth(w, x + c * 22, y + s * 22) > 1 &&
-                                      world_rawDepth(w, x + c * 60, y + s * 60) > 4 &&
-                                      world_rawDepth(w, x + c * 110, y + s * 110) > 4
-                                : world_rawDepth(w, x + c * 10, y + s * 10) < 0 &&
-                                      world_rawDepth(w, x - c * 24, y - s * 24) > 1;
+                bool ok = light ? world_World_WaterDepth(w, x + c * 22, y + s * 22) > 1 &&
+                                      world_World_WaterDepth(w, x + c * 60, y + s * 60) > 4 &&
+                                      world_World_WaterDepth(w, x + c * 110, y + s * 110) > 4
+                                : world_World_WaterDepth(w, x + c * 10, y + s * 10) < 0 &&
+                                      world_World_WaterDepth(w, x - c * 24, y - s * 24) > 1;
                 if (ok) {
                     l->FX = x;
                     l->FY = y;
@@ -90,7 +90,8 @@ static WorldLandmark placeLandmark(World *w, int cx, int cy) {
         uint64_t hh = art_Hash(w->Seed + 31, cx * 8 + i, cy);
         double x = (double)(cx * world_LmW) + world_LmW * (0.2 + 0.6 * (double)(hh % 1000) / 1000);
         double y = (double)(cy * world_LmH) + world_LmH * (0.2 + 0.6 * (double)((hh >> 16) % 1000) / 1000);
-        if (world_rawDepth(w, x, y) > -3 || fabs(world_rawSurface(w, x + 10, y) - world_rawSurface(w, x - 10, y)) > 6) {
+        if (world_World_WaterDepth(w, x, y) > -3 ||
+            fabs(world_rawSurface(w, x + 10, y) - world_rawSurface(w, x - 10, y)) > 6) {
             continue;
         }
         WorldTheme th;
@@ -304,7 +305,7 @@ const char *world_LKind_Name(WorldLKind k) {
 }
 
 int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2]) {
-    int cx = world_floorDiv((int)from->X, world_LmW), cy = world_floorDiv((int)from->Y, world_LmH), n = 0;
+    int cx = floor_div((int)from->X, world_LmW), cy = floor_div((int)from->Y, world_LmH), n = 0;
     double d[2] = {HUGE_VAL, HUGE_VAL};
     for (int j = cy - 3; j <= cy + 3; j++) {
         for (int i = cx - 3; i <= cx + 3; i++) {
@@ -411,7 +412,7 @@ static bool bridges(World *w, WorldEdgeData *e) {
         for (int k = 1; k <= sub; k++) {
             double t = (double)k / (double)sub;
             double x = g->AX + (g->BX - g->AX) * t, y = g->AY + (g->BY - g->AY) * t;
-            double d = world_rawDepth(w, x, y);
+            double d = world_World_WaterDepth(w, x, y);
             bool now = d > 0.2;
             if (now && !wet) {
                 sx = px;
@@ -528,8 +529,8 @@ static void nearCell(World *w, int cx, int cy) {
 }
 
 int world_World_Bridges(World *w, double x0, double y0, double x1, double y1, WorldBridge *out, int max) {
-    int c0 = world_floorDiv((int)floor(x0), world_LmW), c1 = world_floorDiv((int)floor(x1), world_LmW);
-    int r0 = world_floorDiv((int)floor(y0), world_LmH), r1 = world_floorDiv((int)floor(y1), world_LmH);
+    int c0 = floor_div((int)floor(x0), world_LmW), c1 = floor_div((int)floor(x1), world_LmW);
+    int r0 = floor_div((int)floor(y0), world_LmH), r1 = floor_div((int)floor(y1), world_LmH);
     int n = 0;
     for (int cy = r0; cy <= r1; cy++) {
         for (int cx = c0; cx <= c1; cx++) {
@@ -565,7 +566,7 @@ int world_World_BridgeAt(World *w, double x, double y) {
 static bool overWreck(World *w, const WorldEdgeData *e) {
     for (int i = 0; i < e->nbr; i++) {
         WorldBridge b = e->br[i];
-        int cx = world_floorDiv((int)b.AX, world_LmW), cy = world_floorDiv((int)b.AY, world_LmH);
+        int cx = floor_div((int)b.AX, world_LmW), cy = floor_div((int)b.AY, world_LmH);
         b.W += 16;
         for (int y = cy - 1; y <= cy + 1; y++) {
             for (int x = cx - 1; x <= cx + 1; x++) {
@@ -632,8 +633,8 @@ static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
         memcpy(mine, e.br, sizeof mine);
         bool lose = false;
         for (int i = 0; i < nm && !lose; i++) {
-            int cx = world_floorDiv((int)floor(mine[i].AX), world_LmW);
-            int cy = world_floorDiv((int)floor(mine[i].AY), world_LmH);
+            int cx = floor_div((int)floor(mine[i].AX), world_LmW);
+            int cy = floor_div((int)floor(mine[i].AY), world_LmH);
             for (int y = cy - 2; y <= cy + 2 && !lose; y++) {
                 for (int x = cx - 2; x <= cx + 2 && !lose; x++) {
                     for (int j = 0; j < 3 && !lose; j++) {
@@ -825,12 +826,12 @@ static bool fallsNear(World *w, WorldLandmark *l) {
     for (int iy = -60; iy <= 60; iy += 6) {
         for (int ix = -60; ix <= 60; ix += 6) {
             double x = l->X + (double)ix, y = l->Y + (double)iy;
-            if (world_rawDepth(w, x, y) < 0.8 || world_rawDepth(w, x - 8, y) < 0.3 ||
-                world_rawDepth(w, x + 8, y) < 0.3 || world_rawDepth(w, x, y + 8) < 0.3) {
+            if (world_World_WaterDepth(w, x, y) < 0.8 || world_World_WaterDepth(w, x - 8, y) < 0.3 ||
+                world_World_WaterDepth(w, x + 8, y) < 0.3 || world_World_WaterDepth(w, x, y + 8) < 0.3) {
                 continue;
             }
             for (int d = 2; d <= 10; d++) {
-                if (world_rawDepth(w, x, y - (double)d) <= 0 && world_rawSurface(w, x, y - (double)d) > 11) {
+                if (world_World_WaterDepth(w, x, y - (double)d) <= 0 && world_rawSurface(w, x, y - (double)d) > 11) {
                     l->FX = x;
                     l->FY = y;
                     return true;

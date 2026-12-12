@@ -98,7 +98,7 @@ double game_Game_nearFalls(Game *g, double *dx, bool *ok) {
     double dist = 300;
     dx[0] = 0;
     ok[0] = false;
-    int cx = game_floorDiv((int)p->X, world_LmW), cy = game_floorDiv((int)p->Y, world_LmH);
+    int cx = floor_div((int)p->X, world_LmW), cy = floor_div((int)p->Y, world_LmH);
     for (int y = cy - 1; y <= cy + 1; y++) {
         for (int x = cx - 1; x <= cx + 1; x++) {
             WorldLandmark l = world_World_Landmark(g->World, x, y);

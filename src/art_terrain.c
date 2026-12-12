@@ -4,52 +4,6 @@
 #include <math.h>
 #include <stdlib.h>
 
-ArtDepth *art_Terrain(Image *dst, ArtWorldFn world, void *ctx, int ox, int oy, double t, int maxH) {
-    art_init();
-    int w = rect_dx(dst->rect), h = rect_dy(dst->rect);
-    ArtDepth *d = xmalloc(sizeof *d);
-    d->W = w;
-    d->Row = xcalloc((size_t)w * (size_t)h, sizeof(int32_t));
-    int nearRow = (int)((double)(oy + h + maxH) / art_Squash) + 2;
-    for (int sx = 0; sx < w; sx++) {
-        int wx = sx + ox;
-        int top = h;
-        for (int wy = nearRow; top > 0; wy--) {
-            double base = (double)wy * art_Squash - (double)oy;
-            if (base < 0) {
-                break; // every farther row projects above the frame
-            }
-            if (base - (double)maxH >= (double)top) {
-                continue;
-            }
-            ArtSample s = world(ctx, wx, wy);
-            int y = (int)floor(base - fmax2(s.H, s.WaterH));
-            if (y >= top) {
-                continue;
-            }
-            Color c;
-            if (s.WaterH > s.H) {
-                c = art_WaterColor(s.WaterH - s.H, wx, wy, t);
-            } else {
-                double dx = world(ctx, wx + 2, wy).H - world(ctx, wx - 2, wy).H;
-                double dy = world(ctx, wx, wy + 2).H - world(ctx, wx, wy - 2).H;
-                c = art_LandColor(s, wx, wy, dx, dy);
-            }
-            int span = top - y;
-            for (int py = imax(y, 0); py < top && py < h; py++) {
-                Color cc = c;
-                if (s.WaterH <= s.H && span > 3 && py > y + 1) {
-                    cc = art_BankColor(s.Kind, wx, py - y, span); // steep near-face: exposed earth
-                }
-                image_set(dst, sx, py, cc);
-                d->Row[py * w + sx] = (int32_t)wy;
-            }
-            top = y;
-        }
-    }
-    return d;
-}
-
 Color art_BankColor(ArtKind k, int wx, int f, int span) {
     const ArtRamp *r = &art_Dirt;
     switch (k) {
@@ -93,7 +47,7 @@ Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy) {
                              wx, wy, 0.18);
     case art_KIce: {
         double v = (art_Noise(32, (double)wx / 14, (double)wy / 3) - 0.5) * 0.3 + 0.6;
-        if (art_Hash(33, art_floorDiv(wx, 9), wy) % 41 == 0) {
+        if (art_Hash(33, floor_div(wx, 9), wy) % 41 == 0) {
             v += 0.25; // a pale crack line in the ice
         }
         return art_Ramp_Pick(&art_Ice, v, wx, wy, 0.1);
@@ -104,7 +58,7 @@ Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy) {
         v += 0.08;
     }
     // sparse blade marks only: the hill bands carry the form
-    uint64_t h = art_Hash(21, art_floorDiv(wx, 6), art_floorDiv(wy, 5));
+    uint64_t h = art_Hash(21, floor_div(wx, 6), floor_div(wy, 5));
     if (h % 100 < 7 && art_posmod(wx, 6) == (int)((h >> 8) % 6)) {
         switch (art_posmod(wy, 5) - (int)((h >> 12) % 2)) {
         case 0:
@@ -153,11 +107,11 @@ Color art_WaterColorN(double depth, int wx, int wy, double t, double n) {
     // slow swell: periodic in t so a GIF loop has no seam
     v += art_sinT((double)wy * 0.09 + tau * t + (double)wx * 0.045) * 0.04;
     // glints: short dashes that travel exactly one pattern period per loop
-    int row = art_floorDiv(wy, 7);
+    int row = floor_div(wy, 7);
     if (art_posmod(wy, 7) == 0 && art_Hash(19, 0, row) % 3 == 0) {
         const int per = 53;
         int off = (int)(t * (double)per) + (int)(art_Hash(17, 0, row) % (uint64_t)per);
-        if (art_posmod(wx + off, per) < 2 + (int)(art_Hash(18, art_floorDiv(wx + off, per), row) % 3)) {
+        if (art_posmod(wx + off, per) < 2 + (int)(art_Hash(18, floor_div(wx + off, per), row) % 3)) {
             v += 0.22;
         }
     }

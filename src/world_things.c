@@ -2,14 +2,6 @@
 
 #include <string.h>
 
-int world_floorDiv(int a, int b) {
-    int q = a / b;
-    if (a % b != 0 && (a < 0) != (b < 0)) {
-        q--;
-    }
-    return q;
-}
-
 bool world_Thing_Eq(const WorldThing *a, const WorldThing *b) {
     return a->Kind == b->Kind && a->Var == b->Var && a->WX == b->WX && a->WY == b->WY && a->Flip == b->Flip &&
            a->Shadow == b->Shadow && a->Autumn == b->Autumn && a->Snowy == b->Snowy;
@@ -32,7 +24,7 @@ WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, in
     WorldThing t = {.Var = h, .WX = wx, .WY = wy, .Shadow = true};
     t.Autumn = th.Autumn + (art_Rand01(s + 12, cx, cy) - 0.5) * 0.6 > 0.5;
     double depth = sm.WaterH - sm.H;
-    WorldLandmark l = world_World_Landmark(w, world_floorDiv(wx, world_LmW), world_floorDiv(wy, world_LmH));
+    WorldLandmark l = world_World_Landmark(w, floor_div(wx, world_LmW), floor_div(wy, world_LmH));
     if (hypot((double)wx - l.X, (double)wy - l.Y) < world_Landmark_clearing(&l) ||
         (segs ? world_SegDist(segs, nsegs, (double)wx, (double)wy) : world_World_PathDist(w, (double)wx, (double)wy)) <
             7) {

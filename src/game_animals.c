@@ -483,8 +483,8 @@ void game_Game_updateCharacters(Game *g) {
     double px = g->Player.X, py = g->Player.Y;
     int r = actorRadius;
     static const int off[3][2] = {{9, 5}, {-8, 6}, {3, -9}};
-    for (int cy = game_floorDiv((int)py - r, game_CS); cy <= game_floorDiv((int)py + r, game_CS); cy++) {
-        for (int cx = game_floorDiv((int)px - r, game_CS); cx <= game_floorDiv((int)px + r, game_CS); cx++) {
+    for (int cy = floor_div((int)py - r, game_CS); cy <= floor_div((int)py + r, game_CS); cy++) {
+        for (int cx = floor_div((int)px - r, game_CS); cx <= floor_div((int)px + r, game_CS); cx++) {
             const gameChunk *ch = game_Chunks_peek(g->Chunks, cx, cy);
             if (ch == NULL) {
                 continue;

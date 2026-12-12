@@ -92,10 +92,10 @@ int game_Player_Turn(const GamePlayer *p) {
 // ponytail: scattered trees only. A landmark's own trees (giant oak, maples, orchard) need world_Landmark_Things.
 static void roundTrunk(World *w, const GamePlayer *p, double deep, double *nx, double *ny) {
     double v = hypot(nx[0] - p->X, ny[0] - p->Y);
-    int cx0 = game_floorDiv((int)floor(nx[0] - trunkR), world_CellW),
-        cx1 = game_floorDiv((int)floor(nx[0] + trunkR), world_CellW);
-    int cy0 = game_floorDiv((int)floor(ny[0] - trunkR), world_CellH),
-        cy1 = game_floorDiv((int)floor(ny[0] + trunkR), world_CellH);
+    int cx0 = floor_div((int)floor(nx[0] - trunkR), world_CellW),
+        cx1 = floor_div((int)floor(nx[0] + trunkR), world_CellW);
+    int cy0 = floor_div((int)floor(ny[0] - trunkR), world_CellH),
+        cy1 = floor_div((int)floor(ny[0] + trunkR), world_CellH);
     double tx = 0, ty = 0, sx = 0, sy = 0;
     int hits = 0;
     uint64_t var = 0;
@@ -124,10 +124,10 @@ static void roundTrunk(World *w, const GamePlayer *p, double deep, double *nx, d
     if (world_World_Depth(w, sx, sy) >= deep) {
         return;
     }
-    for (int cy = game_floorDiv((int)floor(sy - trunkR), world_CellH);
-         cy <= game_floorDiv((int)floor(sy + trunkR), world_CellH); cy++) {
-        for (int cx = game_floorDiv((int)floor(sx - trunkR), world_CellW);
-             cx <= game_floorDiv((int)floor(sx + trunkR), world_CellW); cx++) {
+    for (int cy = floor_div((int)floor(sy - trunkR), world_CellH);
+         cy <= floor_div((int)floor(sy + trunkR), world_CellH); cy++) {
+        for (int cx = floor_div((int)floor(sx - trunkR), world_CellW);
+             cx <= floor_div((int)floor(sx + trunkR), world_CellW); cx++) {
             WorldThing t = world_World_Cell(w, cx, cy);
             if ((t.Kind == world_Broadleaf || t.Kind == world_Conifer) && ((double)t.WX != tx || (double)t.WY != ty) &&
                 hypot(sx - (double)t.WX, sy - (double)t.WY) < trunkR) {

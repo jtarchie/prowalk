@@ -9,10 +9,10 @@
 // mooredBoat finds a dock's boat in reach straight from the world, so it works before any chunk is baked.
 static bool mooredBoat(Game *g, WorldThing *out) {
     const GamePlayer *p = &g->Player;
-    for (int cy = game_floorDiv((int)p->Y - game_boatReach, world_DockH);
-         cy <= game_floorDiv((int)p->Y + game_boatReach, world_DockH); cy++) {
-        for (int cx = game_floorDiv((int)p->X - game_boatReach, world_DockW);
-             cx <= game_floorDiv((int)p->X + game_boatReach, world_DockW); cx++) {
+    for (int cy = floor_div((int)p->Y - game_boatReach, world_DockH);
+         cy <= floor_div((int)p->Y + game_boatReach, world_DockH); cy++) {
+        for (int cx = floor_div((int)p->X - game_boatReach, world_DockW);
+             cx <= floor_div((int)p->X + game_boatReach, world_DockW); cx++) {
             WorldThing dk, bt;
             if (world_World_Dock(g->World, cx, cy, &dk, &bt) &&
                 hypot((double)bt.WX - p->X, (double)bt.WY - p->Y) < game_boatReach) {
@@ -184,10 +184,9 @@ bool game_Game_wanderToDock(Game *g, double *dx, double *dy) {
     WorldThing t = {0};
     bool found = false;
     double best = 200.0;
-    for (int cy = game_floorDiv((int)(p->Y - 200), world_DockH); cy <= game_floorDiv((int)(p->Y + 200), world_DockH);
-         cy++) {
-        for (int cx = game_floorDiv((int)(p->X - 200), world_DockW);
-             cx <= game_floorDiv((int)(p->X + 200), world_DockW); cx++) {
+    for (int cy = floor_div((int)(p->Y - 200), world_DockH); cy <= floor_div((int)(p->Y + 200), world_DockH); cy++) {
+        for (int cx = floor_div((int)(p->X - 200), world_DockW); cx <= floor_div((int)(p->X + 200), world_DockW);
+             cx++) {
             WorldThing dk, bt;
             if (!world_World_Dock(g->World, cx, cy, &dk, &bt)) {
                 continue;

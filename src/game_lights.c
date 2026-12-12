@@ -80,7 +80,7 @@ void game_Game_windows(Image *img, const gameLight *ls, int n) {
 double game_Game_nearFire(Game *g) {
     const GamePlayer *p = &g->Player;
     double best = 0.0;
-    int cx = game_floorDiv((int)p->X, world_LmW), cy = game_floorDiv((int)p->Y, world_LmH);
+    int cx = floor_div((int)p->X, world_LmW), cy = floor_div((int)p->Y, world_LmH);
     for (int y = cy - 1; y <= cy + 1; y++) {
         for (int x = cx - 1; x <= cx + 1; x++) {
             WorldLandmark l = world_World_Landmark(g->World, x, y);

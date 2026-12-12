@@ -84,10 +84,6 @@ typedef struct {
 
 #define art_Squash 0.75 // world depth → screen rows (¾ view)
 
-// ArtWorldFn is Go's `world func(wx, wy int) Sample`, with a context pointer standing in for the closure.
-typedef ArtSample (*ArtWorldFn)(void *ctx, int wx, int wy);
-
-ArtDepth *art_Terrain(Image *dst, ArtWorldFn world, void *ctx, int ox, int oy, double t, int maxH);
 Color art_BankColor(ArtKind k, int wx, int f, int span);
 Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy);
 extern const Color art_FrostColor;

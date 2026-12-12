@@ -14,7 +14,6 @@ Color art_hex(const char *s);
 ArtSprite *art_newSprite(int w, int h, int ax, int ay);
 void art_Sprite_set(ArtSprite *s, int x, int y, Color c);
 bool art_Sprite_opaque(const ArtSprite *s, int x, int y);
-int art_floorDiv(int a, int b);
 int art_posmod(int a, int b);
 double art_sinT(double a);
 void art_initSin(void);

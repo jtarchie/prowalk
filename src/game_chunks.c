@@ -262,8 +262,8 @@ static bool placeFloor(const WorldLandmark *l, int wx, int wy, Color *c) {
     if (l->Kind == world_LRuin) {
         dy -= world_RuinDY;
         double edge = fmax(fabs(dx) / 34, fabs(dy) / 23);
-        int off = wrap(game_floorDiv(wy, 6), 2) * 5;
-        uint64_t h = art_Hash(l->Var + 7, game_floorDiv(wx + off, 10), game_floorDiv(wy, 6));
+        int off = wrap(floor_div(wy, 6), 2) * 5;
+        uint64_t h = art_Hash(l->Var + 7, floor_div(wx + off, 10), floor_div(wy, 6));
         if (edge > 1 || h % 100 < (edge > 0.7 ? 55u : 10u)) {
             return false; // slabs are missing, more of them toward the edge
         }
@@ -356,8 +356,8 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     ArtSample *smp = xmalloc(sizeof(ArtSample) * CS * CS);
     WorldTheme *thm = xmalloc(sizeof(WorldTheme) * CS * CS);
     // in 4x4 blocks of the world's grid, so each block's four corners are looked up once rather than once a row
-    for (int by = game_floorDiv(y0 - m, 4) * 4 - (y0 - m); by < side; by += 4) {
-        for (int bx = game_floorDiv(x0 - m, 4) * 4 - (x0 - m); bx < side; bx += 4) {
+    for (int by = floor_div(y0 - m, 4) * 4 - (y0 - m); by < side; by += 4) {
+        for (int bx = floor_div(x0 - m, 4) * 4 - (x0 - m); bx < side; bx += 4) {
             for (int y = imax(by, 0); y < imin(by + 4, side); y++) {
                 for (int x = imax(bx, 0); x < imin(bx + 4, side); x++) {
                     WorldTheme th;
@@ -376,8 +376,8 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     gameChunk *ch = xcalloc(1, sizeof *ch);
     WorldLandmark floors[4];
     int nfloors = 0;
-    for (int ly = game_floorDiv(y0 - 48, world_LmH); ly <= game_floorDiv(y0 + CS + 48, world_LmH); ly++) {
-        for (int lx = game_floorDiv(x0 - 48, world_LmW); lx <= game_floorDiv(x0 + CS + 48, world_LmW); lx++) {
+    for (int ly = floor_div(y0 - 48, world_LmH); ly <= floor_div(y0 + CS + 48, world_LmH); ly++) {
+        for (int lx = floor_div(x0 - 48, world_LmW); lx <= floor_div(x0 + CS + 48, world_LmW); lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
             if ((l.Kind == world_LSpring || l.Kind == world_LRuin) && nfloors < 4 && l.X > x0 - 48 &&
                 l.X < x0 + CS + 48 && l.Y > y0 - 48 && l.Y < y0 + CS + 48) {
@@ -424,8 +424,8 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     free(smp);
     free(thm);
 #define INSIDE(t) ((t).WX >= x0 && (t).WX < x0 + CS && (t).WY >= y0 && (t).WY < y0 + CS)
-    for (int ly = game_floorDiv(y0, world_LmH) - 1; ly <= game_floorDiv(y0 + CS, world_LmH) + 1; ly++) {
-        for (int lx = game_floorDiv(x0, world_LmW) - 1; lx <= game_floorDiv(x0 + CS, world_LmW) + 1; lx++) {
+    for (int ly = floor_div(y0, world_LmH) - 1; ly <= floor_div(y0 + CS, world_LmH) + 1; ly++) {
+        for (int lx = floor_div(x0, world_LmW) - 1; lx <= floor_div(x0 + CS, world_LmW) + 1; lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
             WorldThings ts = world_Landmark_Things(&l);
             for (int i = 0; i < ts.len; i++) {
@@ -439,8 +439,8 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             vec_free(&ts);
         }
     }
-    for (int dy = game_floorDiv(y0, world_DockH) - 1; dy <= game_floorDiv(y0 + CS, world_DockH) + 1; dy++) {
-        for (int dx = game_floorDiv(x0, world_DockW) - 1; dx <= game_floorDiv(x0 + CS, world_DockW) + 1; dx++) {
+    for (int dy = floor_div(y0, world_DockH) - 1; dy <= floor_div(y0 + CS, world_DockH) + 1; dy++) {
+        for (int dx = floor_div(x0, world_DockW) - 1; dx <= floor_div(x0 + CS, world_DockW) + 1; dx++) {
             WorldThing dk, bt;
             if (world_World_Dock(w, dx, dy, &dk, &bt)) {
                 double x, y, ux, uy;
@@ -460,8 +460,8 @@ gameChunk *game_bake(World *w, int cx, int cy) {
         }
     }
     // a cell's thing stays inside its cell, so only cells overlapping the chunk can add one
-    for (int cy2 = game_floorDiv(y0, world_CellH); cy2 <= game_floorDiv(y0 + CS - 1, world_CellH); cy2++) {
-        for (int cx2 = game_floorDiv(x0, world_CellW); cx2 <= game_floorDiv(x0 + CS - 1, world_CellW); cx2++) {
+    for (int cy2 = floor_div(y0, world_CellH); cy2 <= floor_div(y0 + CS - 1, world_CellH); cy2++) {
+        for (int cx2 = floor_div(x0, world_CellW); cx2 <= floor_div(x0 + CS - 1, world_CellW); cx2++) {
             WorldThing t = world_World_CellOn(w, cx2, cy2, segs.data, segs.len);
             if (t.Kind != world_None && INSIDE(t)) {
                 vec_push(&ch->things, t);
@@ -493,7 +493,7 @@ gameChunk *game_bake(World *w, int cx, int cy) {
 
 // at returns the baked pixel for world coordinates.
 gameChunk *game_Chunks_at(GameChunks *c, int wx, int wy, int *i) {
-    int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+    int cx = floor_div(wx, game_CS), cy = floor_div(wy, game_CS);
     i[0] = (wy - cy * game_CS) * game_CS + (wx - cx * game_CS);
     return game_Chunks_get(c, cx, cy);
 }
@@ -540,12 +540,4 @@ void game_Chunks_Warm(GameChunks *c, int cx0, int cx1, int cy0, int cy1) {
     }
     free(out);
     vec_free(&keys);
-}
-
-int game_floorDiv(int a, int b) {
-    int q = a / b;
-    if (a % b != 0 && (a < 0) != (b < 0)) {
-        q--;
-    }
-    return q;
 }

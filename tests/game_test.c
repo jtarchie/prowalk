@@ -10,9 +10,8 @@ static void pin(Game *g, int w, int h) {
     int ox = (int)round(g->camX) - w / 2;
     int oy = (int)round(g->camY * art_Squash - g->camZ) - h / 2;
     int near_ = (int)((double)(oy + h + game_maxRise) / art_Squash) + 2;
-    int cx0 = game_floorDiv(ox, game_CS), cx1 = game_floorDiv(ox + w - 1, game_CS);
-    int cy0 = game_floorDiv((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS),
-        cy1 = game_floorDiv(near_, game_CS);
+    int cx0 = floor_div(ox, game_CS), cx1 = floor_div(ox + w - 1, game_CS);
+    int cy0 = floor_div((int)((double)(oy - game_maxRise) / art_Squash) - 2, game_CS), cy1 = floor_div(near_, game_CS);
     int mx = 2 + (w / 2 + game_CS - 1) / game_CS, my = 2 + (h * 2 / 3 + game_CS - 1) / game_CS;
     game_Chunks_Warm(g->Chunks, cx0 - mx, cx1 + mx, cy0 - my, cy1 + my);
 }
@@ -77,8 +76,8 @@ static void test_warm_kept_worlds(void) {
 
 static void wakeAll(Game *g) {
     int x = (int)g->Player.X, y = (int)g->Player.Y, r = 700;
-    game_Chunks_Warm(g->Chunks, game_floorDiv(x - r, game_CS), game_floorDiv(x + r, game_CS),
-                     game_floorDiv(y - r, game_CS), game_floorDiv(y + r, game_CS));
+    game_Chunks_Warm(g->Chunks, floor_div(x - r, game_CS), floor_div(x + r, game_CS), floor_div(y - r, game_CS),
+                     floor_div(y + r, game_CS));
 }
 
 // test_single_threaded_chunks: the web build's path, where Collect bakes the prefetch queue itself, draws the same
@@ -142,8 +141,8 @@ static void test_kept_land(void) {
     // across the walk, so one is cut by the frame's bottom edge as the view moves over it
     for (int k = 0; k < 13 * 6; k++) {
         int wy = (int)g->Player.Y - 200 + k / 6 * 48 + k % 6; // thirteen walls, each six rows deep
-        int cy = game_floorDiv(wy, game_CS), x0 = (int)g->Player.X - 500;
-        for (int cx = game_floorDiv(x0, game_CS); cx <= game_floorDiv(x0 + 1000, game_CS); cx++) {
+        int cy = floor_div(wy, game_CS), x0 = (int)g->Player.X - 500;
+        for (int cx = floor_div(x0, game_CS); cx <= floor_div(x0 + 1000, game_CS); cx++) {
             gameChunk *ch = game_Chunks_get(g->Chunks, cx, cy);
             for (int lx = 0; lx < game_CS; lx++) {
                 ch->surf[(wy - cy * game_CS) * game_CS + lx] += 30;
@@ -352,7 +351,7 @@ static void test_wander_follows_trails(void) {
             double x = g->Player.X, y = g->Player.Y;
             n++;
             on += world_World_PathDist(g->World, x, y) < 8;
-            int cx = game_floorDiv((int)x, world_LmW), cy = game_floorDiv((int)y, world_LmH);
+            int cx = floor_div((int)x, world_LmW), cy = floor_div((int)y, world_LmH);
             WorldLandmark l = world_World_Landmark(g->World, cx, cy);
             if (l.Kind == world_LNone || hypot(l.X - x, l.Y - y) > 40 || (cx == last[0] && cy == last[1])) {
                 continue;
@@ -870,7 +869,7 @@ static Game *dockGame(WorldThing *dk, WorldThing *bt) {
                     }
                     g->camX = g->Player.X;
                     g->camY = g->Player.Y;
-                    game_Chunks_get(g->Chunks, game_floorDiv(bt->WX, game_CS), game_floorDiv(bt->WY, game_CS));
+                    game_Chunks_get(g->Chunks, floor_div(bt->WX, game_CS), floor_div(bt->WY, game_CS));
                     return g;
                 }
             }
@@ -973,7 +972,7 @@ static Game *dogGame(void) {
                         g->Player.Y = (double)th.WY + 4;
                         g->camX = g->Player.X;
                         g->camY = g->Player.Y;
-                        game_Chunks_get(g->Chunks, game_floorDiv(th.WX, game_CS), game_floorDiv(th.WY, game_CS));
+                        game_Chunks_get(g->Chunks, floor_div(th.WX, game_CS), floor_div(th.WY, game_CS));
                         return g;
                     }
                 }
@@ -1126,7 +1125,7 @@ static void test_dog_swims_after_boat(void) {
         return;
     }
     game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = bt.WX, .WY = bt.WY, .Var = 3});
-    world_World_Dock(g->World, game_floorDiv(bt.WX, world_DockW), game_floorDiv(bt.WY, world_DockH), &dk, &b2);
+    world_World_Dock(g->World, floor_div(bt.WX, world_DockW), floor_div(bt.WY, world_DockH), &dk, &b2);
     double sx, sy, ux, uy;
     game_dockShore(dk, &sx, &sy, &ux, &uy);
     g->dog->X = g->Player.X - ux * 30;
@@ -1410,7 +1409,7 @@ static void test_hollow_log(void) {
     g->Player.Y = (double)first.WY + 8;
     g->camX = g->Player.X;
     g->camY = g->Player.Y;
-    game_Chunks_get(g->Chunks, game_floorDiv(first.WX, game_CS), game_floorDiv(first.WY, game_CS));
+    game_Chunks_get(g->Chunks, floor_div(first.WX, game_CS), floor_div(first.WY, game_CS));
     game_Game_Update(g, (GameInput){.Sit = true});
     CHECK(g->Player.Sitting && g->Player.Lift != 0, "should sit on the log");
     CHECK(__builtin_popcount((unsigned)turns) > 4, "logs should lie every which way: turns %x", (unsigned)turns);
@@ -1785,7 +1784,7 @@ static Game *benchGame(WorldThing *b) {
                         g->Player.Y = (double)b->WY + 6;
                         g->camX = g->Player.X;
                         g->camY = g->Player.Y;
-                        game_Chunks_get(g->Chunks, game_floorDiv(b->WX, game_CS), game_floorDiv(b->WY, game_CS));
+                        game_Chunks_get(g->Chunks, floor_div(b->WX, game_CS), floor_div(b->WY, game_CS));
                         return g;
                     }
                 }
@@ -1976,8 +1975,8 @@ static bool snowStrip(Game *g, ArtSample s, double x, double y, void *ctx) {
             return false;
         }
     }
-    for (int cy = game_floorDiv((int)y - 40, world_CellH); cy <= game_floorDiv((int)y + 30, world_CellH); cy++) {
-        for (int cx = game_floorDiv((int)x - 20, world_CellW); cx <= game_floorDiv((int)x + 140, world_CellW); cx++) {
+    for (int cy = floor_div((int)y - 40, world_CellH); cy <= floor_div((int)y + 30, world_CellH); cy++) {
+        for (int cx = floor_div((int)x - 20, world_CellW); cx <= floor_div((int)x + 140, world_CellW); cx++) {
             if (world_World_Cell(g->World, cx, cy).Kind == world_Conifer) {
                 return false;
             }
@@ -2060,7 +2059,7 @@ static void test_frost(void) {
         double got = game_Game_dawnFrost(g);
         CHECK(fabs(got - cs[i][1]) <= 0.01, "dawn frost at %.2f = %.2f, want %.2f", cs[i][0], got, cs[i][1]);
     }
-    const gameChunk *ch = game_Chunks_get(g->Chunks, game_floorDiv((int)x, game_CS), game_floorDiv((int)y, game_CS));
+    const gameChunk *ch = game_Chunks_get(g->Chunks, floor_div((int)x, game_CS), floor_div((int)y, game_CS));
     int rimed = 0;
     for (int i = 0; i < game_CS * game_CS; i++) {
         rimed += ch->rime[i] > 0;

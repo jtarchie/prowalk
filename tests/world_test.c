@@ -85,8 +85,8 @@ static void test_docks_stay_clear(void) {
                     continue;
                 }
                 int mx = (dk.WX + bt.WX) / 2, my = (dk.WY + bt.WY) / 2;
-                for (int y = world_floorDiv(my - 40, world_CellH); y <= world_floorDiv(my + 60, world_CellH); y++) {
-                    for (int x = world_floorDiv(mx - 40, world_CellW); x <= world_floorDiv(mx + 40, world_CellW); x++) {
+                for (int y = floor_div(my - 40, world_CellH); y <= floor_div(my + 60, world_CellH); y++) {
+                    for (int x = floor_div(mx - 40, world_CellW); x <= floor_div(mx + 40, world_CellW); x++) {
                         WorldThing c = world_World_Cell(w, x, y);
                         // trees reach up-screen: a trunk up to ~50 rows in front of the dock puts its canopy over it
                         CHECK(!((c.Kind == world_Broadleaf || c.Kind == world_Conifer || c.Kind == world_Bush) &&
@@ -156,8 +156,8 @@ static void test_cell_on_chunk_trails(void) {
         int x0 = (k % 20 - 10) * 64, y0 = (k / 20 - 10) * 64;
         WorldSegs segs = world_World_Segments(w, x0 - 8, y0 - 8, x0 + 72, y0 + 72);
         near += segs.len > 0;
-        for (int cy = world_floorDiv(y0, world_CellH); cy <= world_floorDiv(y0 + 63, world_CellH); cy++) {
-            for (int cx = world_floorDiv(x0, world_CellW); cx <= world_floorDiv(x0 + 63, world_CellW); cx++) {
+        for (int cy = floor_div(y0, world_CellH); cy <= floor_div(y0 + 63, world_CellH); cy++) {
+            for (int cx = floor_div(x0, world_CellW); cx <= floor_div(x0 + 63, world_CellW); cx++) {
                 WorldThing a = world_World_Cell(w, cx, cy), b = world_World_CellOn(w, cx, cy, segs.data, segs.len);
                 bool inside = a.WX >= x0 && a.WX < x0 + 64 && a.WY >= y0 && a.WY < y0 + 64; // the bake keeps only these
                 differ += inside && !world_Thing_Eq(&a, &b);
@@ -355,8 +355,7 @@ static void test_rare_places(void) {
         }
         double x, y;
         world_World_Spawn(w, &x, &y);
-        WorldLandmark home =
-            world_World_Landmark(w, world_floorDiv((int)x, world_LmW), world_floorDiv((int)y, world_LmH));
+        WorldLandmark home = world_World_Landmark(w, floor_div((int)x, world_LmW), floor_div((int)y, world_LmH));
         CHECK(home.Kind < world_LRuin, "seed %llu wakes beside rare place %d", (unsigned long long)seed, home.Kind);
         world_World_free(w);
     }
