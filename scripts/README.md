@@ -74,7 +74,17 @@ The table at the top, `species`, is the place to start. Each animal has:
 | `burrow` | ducks into its hole instead of running |
 | `friendly` | comes up to a walker who stands still |
 
-Below the table are the rules themselves. The game uses two of them:
+Below the table are the rules themselves. What an animal does is the list `behaviours`, most pressing first: hiding
+behind its tree, fleeing, running with the herd, looking back, coming up to a still walker, catching up, standing,
+picking a stroll, strolling. Each tick an animal does the first one whose `when` is true; to teach them something new,
+add a row where it belongs in that order, as for the dog below. `when(a, c)` answers yes or no and `go(a, c)` sets where
+the animal is heading (`a.tx, a.ty`) and returns how fast to go there; returning nothing means it stays put this tick.
+`c` is what the animal can tell this tick: its kind's row of the table (`c.s`), the walker (`c.px, c.py`, how long it
+has stood `c.still`, how far off `c.d`, and the direction from it `c.dx, c.dy`), how near it lets the walker come
+(`c.shy`, and `c.reach` once running), how lively it feels (`c.act`), the spot it keeps to (`c.cx, c.cy`), a frightened
+herd mate (`c.mate`) and whether it was running a moment ago (`c.ran`). If a behaviour fails, the card names it.
+
+The game uses two of the rules:
 
 - `characters.animals.tick(actors, world)` once a tick. `actors[1]` to `actors[actors.n]` are the animals awake near
   the walker.
