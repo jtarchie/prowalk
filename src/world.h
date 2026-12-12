@@ -13,6 +13,16 @@ typedef struct {
     double High; // 0 lowland … 1 on a highland shelf
 } WorldTheme;
 
+// WorldBridge carries a trail straight over water too deep to wade, from bank to bank.
+typedef struct {
+    double AX, AY, BX, BY; // the deck's ends, a little way onto each bank
+    double W, L;           // width across and length along
+    double BankA, BankB;   // the ground's height at each end, which the deck meets
+    int Style;
+} WorldBridge;
+enum { world_BStones, world_BPlank, world_BArch };
+#define world_BridgesMax 8 // most bridges near one spot, and in one chunk
+
 // World memoises pure functions of its seed; one World per thread, never shared, since queries mutate its caches.
 typedef struct {
     uint64_t Seed;
@@ -20,6 +30,9 @@ typedef struct {
     double corners[4][7];
     int lastGX, lastGY;
     bool lastOK;
+    WorldBridge br[128]; // the bridges of every trail that can pass the landmark cell last asked about, and nearby
+    int brN, brCX, brCY;
+    bool brOK;
 } World;
 
 World *world_New(uint64_t seed);
@@ -32,9 +45,12 @@ void world_World_free(World *w); // C only: Go's GC reclaimed the caches
 ArtSample world_World_At(World *w, int wx, int wy, WorldTheme *th); // th may be NULL
 ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *th);
 ArtSample world_World_Sample(World *w, int wx, int wy);
+// Depth and Surface are what a foot meets: a bridge's deck counts as dry ground at its height, and a railed bridge's
+// sides as water too deep to wade, so walkers, the dog and boats all keep to the deck without knowing of bridges.
 double world_World_Depth(World *w, double fx, double fy);
 double world_World_DepthSurface(World *w, double fx, double fy, double *surface); // returns depth
 double world_World_Surface(World *w, double fx, double fy);
+double world_World_WaterDepth(World *w, double fx, double fy); // the water alone, as if there were no bridges
 void world_World_Spawn(World *w, double *x, double *y);
 
 // ---------- things.go ----------
@@ -84,6 +100,7 @@ enum {
     world_FruitTree,
     world_Gate, // a ruin's gateway; a model, like the hall corner
     world_Hall,
+    world_Rail, // a slice of a bridge's side, Var 1 for stone and 2 for a post; placed by bake, not the world
 };
 
 // WorldThing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -184,6 +201,13 @@ int world_World_TrailFrom(World *w, int ax, int ay, int bx, int by, double pts[w
 bool world_World_NearestTrail(World *w, double x, double y, double r, int cells[4], int *seg);
 bool world_World_NearestOnTrail(World *w, double x, double y, double r, double *px, double *py, double *dx, double *dy);
 WorldPuddles world_World_Puddles(World *w, double x0, double y0, double x1, double y1); // caller vec_frees
+
+// Bridges copies up to max bridges that reach into the box; Bridge_Hit says whether (x,y) is on one's deck, and if so
+// the deck's height there and how far along and across it the spot lies.
+int world_World_Bridges(World *w, double x0, double y0, double x1, double y1, WorldBridge *out, int max);
+bool world_Bridge_Hit(const WorldBridge *b, double x, double y, double *deck, double *along, double *across);
+// BridgeAt names the bridge whose deck holds (x,y), for the sound of a step; -1 for none.
+int world_World_BridgeAt(World *w, double x, double y);
 
 // ---------- docks.go ----------
 

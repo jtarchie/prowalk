@@ -346,6 +346,43 @@ static void test_rare_places(void) {
     CHECK(rare * 2 < plain, "%d rare places to %d ordinary landmarks", rare, plain);
 }
 
+// test_bridges: a bridge only spans water a step would sink into, holds walkers on its deck, and walls in its sides.
+static void test_bridges(void) {
+    int n = 0, styles[3] = {0};
+    for (uint64_t seed = 7; seed <= 9; seed++) {
+        World *w = world_New(seed);
+        WorldBridge bs[world_BridgesMax];
+        for (int y = -3000; y < 3000; y += 500) {
+            for (int x = -3000; x < 3000; x += 500) {
+                int k = world_World_Bridges(w, x, y, x + 500, y + 500, bs, world_BridgesMax);
+                for (int i = 0; i < k; i++) {
+                    const WorldBridge *b = &bs[i];
+                    double ux = (b->BX - b->AX) / b->L, uy = (b->BY - b->AY) / b->L, deepest = 0;
+                    for (double a = 0; a <= b->L; a += 1) {
+                        deepest = fmax(deepest, world_World_WaterDepth(w, b->AX + ux * a, b->AY + uy * a));
+                    }
+                    double mx = (b->AX + b->BX) / 2, my = (b->AY + b->BY) / 2;
+                    CHECK(deepest >= 1 && b->L >= 16 && b->L <= 128, "bridge over %.1f deep, %.0f long at %.0f,%.0f",
+                          deepest, b->L, mx, my);
+                    if (b->Style != world_BStones) {
+                        CHECK(world_World_Depth(w, mx, my) < 0 && world_World_BridgeAt(w, mx, my) == b->Style,
+                              "the middle of a deck at %.0f,%.0f is not dry", mx, my);
+                        double sx = mx - uy * (b->W / 2 + 1), sy = my + ux * (b->W / 2 + 1);
+                        CHECK(world_World_WaterDepth(w, sx, sy) <= 0.3 ||
+                                  world_World_Depth(w, sx, sy) > world_WadeDepth,
+                              "the side of a deck at %.0f,%.0f lets a step off into the water", sx, sy);
+                    }
+                    styles[b->Style]++;
+                    n++;
+                }
+            }
+        }
+        world_World_free(w);
+    }
+    fprintf(stderr, "  %d bridges: %d stones, %d plank, %d arch\n", n, styles[0], styles[1], styles[2]);
+    CHECK(n > 50 && styles[world_BPlank] > 0 && styles[world_BArch] > 0, "too few bridges, or a style missing");
+}
+
 int main(void) {
     art_init();
     RUN(test_deterministic_across_visit_order);
@@ -358,5 +395,6 @@ int main(void) {
     RUN(test_bench);
     RUN(test_signs_point_at_places);
     RUN(test_rare_places);
+    RUN(test_bridges);
     return TEST_END();
 }

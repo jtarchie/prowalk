@@ -7,7 +7,7 @@ static WorldDockPair placeDock(World *w, int cx, int cy) {
         uint64_t h = art_Hash(w->Seed + 60, cx * 24 + i, cy);
         double sx = (double)(cx * world_DockW) + (double)(h % world_DockW);
         double sy = (double)(cy * world_DockH) + (double)((h >> 16) % world_DockH);
-        double d = world_World_Depth(w, sx, sy);
+        double d = world_rawDepth(w, sx, sy);
         if (d > -0.2 || d < -1.5) {
             continue; // a dock starts right at the water's edge
         }
@@ -15,9 +15,9 @@ static WorldDockPair placeDock(World *w, int cx, int cy) {
             int dir = (j + (int)((h >> 40) % 4)) % 4;
             double ux = dirs[dir][0], uy = dirs[dir][1];
             // open water: deep at the dock's end and well beyond, so the boat has somewhere to go
-            if (world_World_Depth(w, sx + ux * art_DockLen, sy + uy * art_DockLen) < world_WadeDepth ||
-                world_World_Depth(w, sx + ux * 70, sy + uy * 70) < world_WadeDepth ||
-                world_World_Depth(w, sx + ux * 120, sy + uy * 120) < world_WadeDepth) {
+            if (world_rawDepth(w, sx + ux * art_DockLen, sy + uy * art_DockLen) < world_WadeDepth ||
+                world_rawDepth(w, sx + ux * 70, sy + uy * 70) < world_WadeDepth ||
+                world_rawDepth(w, sx + ux * 120, sy + uy * 120) < world_WadeDepth) {
                 continue;
             }
             uint64_t v = (h & ~(uint64_t)3) | (uint64_t)dir;

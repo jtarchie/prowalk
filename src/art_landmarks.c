@@ -151,6 +151,28 @@ ArtSprite *art_Signpost(uint64_t seed) {
     return s;
 }
 
+ArtSprite *art_Rail(bool stone, bool post) {
+    ArtSprite *s;
+    if (stone) {
+        s = art_newSprite(2, 3, 0, 2);
+        for (int y = 0; y < 3; y++) {
+            art_Sprite_set(s, 0, y, art_Stone.data[3 - y]);
+            art_Sprite_set(s, 1, y, art_Stone.data[3 - y]);
+        }
+    } else {
+        // posts stop at the rail: taller ones read as a row of flags
+        s = art_newSprite(2, 4, 0, 3);
+        art_Sprite_set(s, 0, 0, art_Bark.data[1]);
+        art_Sprite_set(s, 1, 0, art_Bark.data[1]);
+        for (int y = 1; y < (post ? 4 : 1); y++) {
+            art_Sprite_set(s, 0, y, art_Bark.data[0]);
+        }
+    }
+    s->ShadowRX = 0;
+    s->ShadowRY = 0;
+    return s;
+}
+
 ArtSprite *art_Cairn(uint64_t seed) {
     ArtSprite *s = art_newSprite(12, 14, 6, 13);
     int y = 13;

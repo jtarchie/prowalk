@@ -1378,6 +1378,54 @@ static void test_detour_around_water(void) {
     game_Game_free(g);
 }
 
+// plankBridge finds seed 7's footbridge nearest its spawn, by way of the world, so the test follows the world's layout.
+static WorldBridge plankBridge(Game *g) {
+    WorldBridge bs[world_BridgesMax], best = {0};
+    for (int r = 200; best.L == 0 && r < 4000; r += 200) {
+        int n = world_World_Bridges(g->World, g->Player.X - r, g->Player.Y - r, g->Player.X + r, g->Player.Y + r, bs,
+                                    world_BridgesMax);
+        for (int i = 0; i < n && best.L == 0; i++) {
+            if (bs[i].Style == world_BPlank && bs[i].L > 25) {
+                best = bs[i];
+            }
+        }
+    }
+    return best;
+}
+
+// a walk over a footbridge stays dry and at full pace, sounds of planks, and the rails stop a step off the side.
+static void test_bridge_crossing(void) {
+    Game *g = game_New(7);
+    WorldBridge b = plankBridge(g);
+    CHECK(b.L > 0, "no footbridge near the start");
+    double ux = (b.BX - b.AX) / b.L, uy = (b.BY - b.AY) / b.L;
+    g->Player.X = b.AX - ux * 6;
+    g->Player.Y = b.AY - uy * 6;
+    int wade = 0, planks = 0;
+    for (int k = 0; k < 600 && (g->Player.X - b.BX) * ux + (g->Player.Y - b.BY) * uy < 4; k++) {
+        vec_clear(&g->Steps);
+        game_Game_Update(g, dir(ux, uy));
+        wade += g->Player.Wading;
+        for (int i = 0; i < g->Steps.len; i++) {
+            planks += g->Steps.data[i] == sound_Plank;
+        }
+    }
+    double past = (g->Player.X - b.BX) * ux + (g->Player.Y - b.BY) * uy;
+    CHECK(past >= 4 && wade == 0 && planks >= 2, "crossed %.0f px past the end, wading %d ticks, %d plank steps", past,
+          wade, planks);
+    g->Player.X = (b.AX + b.BX) / 2;
+    g->Player.Y = (b.AY + b.BY) / 2;
+    double deepest = 0;
+    for (int k = 0; k < 240; k++) {
+        game_Game_Update(g, dir(-uy, ux));
+        deepest = fmax(deepest, world_World_Depth(g->World, g->Player.X, g->Player.Y));
+    }
+    // the rail turns a push sideways into a slide along it and off at the bank, never a step into the river
+    CHECK(deepest < 1, "pushed against the rail, the walker went %.1f deep and ended at %.0f,%.0f", deepest,
+          g->Player.X, g->Player.Y);
+    game_Game_free(g);
+}
+
 static void test_held_directions_keep_going(void) {
     const struct {
         uint64_t seed;
@@ -2433,5 +2481,6 @@ int main(void) {
     RUN(test_signpost);
     RUN(test_rare_places_draw);
     RUN(test_wander_through_places);
+    RUN(test_bridge_crossing);
     return TEST_END();
 }

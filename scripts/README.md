@@ -44,7 +44,8 @@ infinite) is ignored and the old value kept.
 
 The game provides these to every script:
 
-- `depth(x, y)`: how deep the water is at a spot; 0 or less on land.
+- `depth(x, y)`: how deep the water is at a spot; 0 or less on land. A bridge's deck counts as land, and the water just
+  beside a railed bridge reads too deep to wade, so anything that keeps out of deep water keeps to the deck.
 - `height(x, y)`: how high the ground is. `surface(x, y)`: the ground or the water on it, whichever is higher.
 - `hypot(x, y)`: the length of a step `x` across and `y` down.
 - `random(a)`: a number from 0 up to 1, and `random_int(a, n)`: a whole number from 0 to `n - 1`, for an animal or the

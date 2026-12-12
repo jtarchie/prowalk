@@ -1,6 +1,7 @@
 #include "world_internal.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 static bool fallsNear(World *w, WorldLandmark *l);
 
@@ -9,17 +10,17 @@ static bool fallsNear(World *w, WorldLandmark *l);
 static bool shoreNear(World *w, WorldLandmark *l, bool light) {
     for (int iy = -66; iy <= 66; iy += 6) {
         for (int ix = -66; ix <= 66; ix += 6) {
-            double x = l->X + (double)ix, y = l->Y + (double)iy, d = world_World_Depth(w, x, y);
+            double x = l->X + (double)ix, y = l->Y + (double)iy, d = world_rawDepth(w, x, y);
             if (light ? (d > -1.5 || d < -7) : (d < 0.4 || d > 1.6)) {
                 continue;
             }
             for (int k = 0; k < 8; k++) {
                 double c = cos(k * M_PI / 4), s = sin(k * M_PI / 4);
-                bool ok = light ? world_World_Depth(w, x + c * 22, y + s * 22) > 1 &&
-                                      world_World_Depth(w, x + c * 60, y + s * 60) > 4 &&
-                                      world_World_Depth(w, x + c * 110, y + s * 110) > 4
-                                : world_World_Depth(w, x + c * 10, y + s * 10) < 0 &&
-                                      world_World_Depth(w, x - c * 24, y - s * 24) > 1;
+                bool ok = light ? world_rawDepth(w, x + c * 22, y + s * 22) > 1 &&
+                                      world_rawDepth(w, x + c * 60, y + s * 60) > 4 &&
+                                      world_rawDepth(w, x + c * 110, y + s * 110) > 4
+                                : world_rawDepth(w, x + c * 10, y + s * 10) < 0 &&
+                                      world_rawDepth(w, x - c * 24, y - s * 24) > 1;
                 if (ok) {
                     l->FX = x;
                     l->FY = y;
@@ -34,7 +35,7 @@ static bool shoreNear(World *w, WorldLandmark *l, bool light) {
 // rim reports a highland edge where the land falls away toward the camera's first view, which is the way a bench
 // faces: a lookout is only worth the name if the seat looks out.
 static bool rim(World *w, const WorldLandmark *l, const WorldTheme *th) {
-    return th->High > 0.5 && world_World_Surface(w, l->X, l->Y + 90) < world_World_Surface(w, l->X, l->Y) - 60;
+    return th->High > 0.5 && world_rawSurface(w, l->X, l->Y + 90) < world_rawSurface(w, l->X, l->Y) - 60;
 }
 
 // rarePlace turns a cairn into one of the rare places if the land here suits any, starting from a different one each
@@ -89,8 +90,7 @@ static WorldLandmark placeLandmark(World *w, int cx, int cy) {
         uint64_t hh = art_Hash(w->Seed + 31, cx * 8 + i, cy);
         double x = (double)(cx * world_LmW) + world_LmW * (0.2 + 0.6 * (double)(hh % 1000) / 1000);
         double y = (double)(cy * world_LmH) + world_LmH * (0.2 + 0.6 * (double)((hh >> 16) % 1000) / 1000);
-        if (world_World_Depth(w, x, y) > -3 ||
-            fabs(world_World_Surface(w, x + 10, y) - world_World_Surface(w, x - 10, y)) > 6) {
+        if (world_rawDepth(w, x, y) > -3 || fabs(world_rawSurface(w, x + 10, y) - world_rawSurface(w, x - 10, y)) > 6) {
             continue;
         }
         WorldTheme th;
@@ -375,9 +375,6 @@ static WorldSeg *trail(World *w, const WorldLandmark *a, const WorldLandmark *b)
         double m = sin(t * M_PI * 3 + (double)(a->Var % 7)) * 14 * sin(t * M_PI);
         x = x + px * m;
         y = y + py * m;
-        if (world_World_Depth(w, x, y) >= world_WadeDepth) {
-            return NULL;
-        }
         pts[i][0] = x;
         pts[i][1] = y;
     }
@@ -397,8 +394,195 @@ void world_World_freeEdges(World *w) {
     }
 }
 
-// edge returns the flattened trail between two landmark cells, or none if it would cross deep water.
-static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
+#define bridgeMax 120.0 // longest crossing a bridge spans; wider water stops a trail
+#define bridgeEnd 4.0   // how far a deck runs onto each bank
+
+static const double bridgeW[] = {[world_BStones] = 4, [world_BPlank] = 6, [world_BArch] = 7};
+
+// bridges spans each run of a trail through water a step would sink into with a straight deck from bank to bank; false
+// if some run too deep to wade is too long to span, which drops the trail as deep water always has.
+static bool bridges(World *w, WorldEdgeData *e) {
+    const int sub = 16;
+    bool wet = false;
+    double deepest = 0, px = e->segs[0].AX, py = e->segs[0].AY, sx = 0, sy = 0;
+    int si = 0;
+    for (int i = 0; i < e->n; i++) {
+        const WorldSeg *g = &e->segs[i];
+        for (int k = 1; k <= sub; k++) {
+            double t = (double)k / (double)sub;
+            double x = g->AX + (g->BX - g->AX) * t, y = g->AY + (g->BY - g->AY) * t;
+            double d = world_rawDepth(w, x, y);
+            bool now = d > 0.2;
+            if (now && !wet) {
+                sx = px;
+                sy = py;
+                si = i;
+                deepest = 0;
+            }
+            deepest = fmax(deepest, d);
+            bool last = i == e->n - 1 && k == sub;
+            double dx = x - sx, dy = y - sy, l = hypot(dx, dy);
+            bool ends = wet && (!now || last);
+            if (ends && (now || deepest < 1 || l < 8 || l > bridgeMax || e->nbr == 4)) {
+                // shallow or narrow water is waded as it always was, so puddle edges stay bare; too deep, the trail
+                // goes
+                if (deepest >= world_WadeDepth) {
+                    return false;
+                }
+            } else if (ends) {
+                double ux = dx / l, uy = dy / l;
+                WorldTheme th;
+                world_World_AtF(w, (sx + x) / 2, (sy + y) / 2, &th);
+                WorldBridge b = {.AX = sx - ux * bridgeEnd,
+                                 .AY = sy - uy * bridgeEnd,
+                                 .BX = x + ux * bridgeEnd,
+                                 .BY = y + uy * bridgeEnd,
+                                 .L = l + 2 * bridgeEnd};
+                // ponytail: log (woods) and rope (cold) bridges from board 24 wait; plank stands in for both
+                b.Style = l < 16 ? world_BStones : th.Gold > 0.5 ? world_BArch : world_BPlank;
+                b.W = bridgeW[b.Style];
+                b.BankA = fmax(0, world_rawSurface(w, b.AX, b.AY));
+                b.BankB = fmax(0, world_rawSurface(w, b.BX, b.BY));
+                e->br[e->nbr++] = b;
+                // the trail's bends over the water move onto the deck, so its painted ends and anyone following it
+                // line up with the bridge instead of wading beside it
+                for (int v = si; v < i; v++) {
+                    double at = fmax(0, fmin(l, (e->segs[v].BX - sx) * ux + (e->segs[v].BY - sy) * uy));
+                    e->segs[v].BX = e->segs[v + 1].AX = sx + ux * at;
+                    e->segs[v].BY = e->segs[v + 1].AY = sy + uy * at;
+                }
+            }
+            wet = now;
+            px = x;
+            py = y;
+        }
+    }
+    return true;
+}
+
+bool world_Bridge_Hit(const WorldBridge *b, double x, double y, double *deck, double *along, double *across) {
+    double dx = b->BX - b->AX, dy = b->BY - b->AY;
+    double t = ((x - b->AX) * dx + (y - b->AY) * dy) / (b->L * b->L);
+    double s = ((y - b->AY) * dx - (x - b->AX) * dy) / b->L;
+    if (t < 0 || t > 1 || fabs(s) > b->W / 2) {
+        return false;
+    }
+    // the deck steps up off each bank within a few px, then a plank bows a little and an arch humps with its length
+    double k = fmin(1, fmin(t, 1 - t) * b->L / 6);
+    k = k * k * (3 - 2 * k);
+    double c = 1.2, hump = sin(M_PI * t);
+    if (b->Style == world_BPlank) {
+        c = 2.6 * k + fmin(2, b->L * 0.03) * hump;
+    } else if (b->Style == world_BArch) {
+        c = 3 * k + fmin(9, b->L * 0.14) * hump;
+    }
+    deck[0] = fmax(b->BankA + (b->BankB - b->BankA) * t, c);
+    along[0] = t * b->L;
+    across[0] = s;
+    return true;
+}
+
+static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by);
+
+static bool bridgeIn(const WorldBridge *b, double x0, double y0, double x1, double y1) {
+    double r = b->W / 2 + 2;
+    return fmax(b->AX, b->BX) + r >= x0 && fmin(b->AX, b->BX) - r <= x1 && fmax(b->AY, b->BY) + r >= y0 &&
+           fmin(b->AY, b->BY) - r <= y1;
+}
+
+// overlap: do two decks touch anywhere along their length
+static bool overlap(const WorldBridge *a, const WorldBridge *b) {
+    double bx = b->BX - b->AX, by = b->BY - b->AY;
+    for (int k = 0; k <= 8; k++) {
+        double x = a->AX + (a->BX - a->AX) * k / 8, y = a->AY + (a->BY - a->AY) * k / 8;
+        double t = fmax(0, fmin(1, ((x - b->AX) * bx + (y - b->AY) * by) / (b->L * b->L)));
+        if (hypot(x - b->AX - bx * t, y - b->AY - by * t) < (a->W + b->W) / 2 + 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// nearCell gathers the bridges of every trail that can pass through a landmark cell: trails run to the next cell over
+// and bend, so the cells around it count too.
+static void nearCell(World *w, int cx, int cy) {
+    static const int nb[3][2] = {{1, 0}, {0, 1}, {1, 1}};
+    if (w->brOK && w->brCX == cx && w->brCY == cy) {
+        return;
+    }
+    int n = 0;
+    for (int y = cy - 1; y <= cy + 1; y++) {
+        for (int x = cx - 1; x <= cx + 1; x++) {
+            for (int j = 0; j < 3; j++) {
+                WorldEdgeData e = edge(w, x, y, x + nb[j][0], y + nb[j][1]);
+                for (int i = 0; i < e.nbr && n < (int)(sizeof w->br / sizeof w->br[0]); i++) {
+                    w->br[n++] = e.br[i];
+                }
+            }
+        }
+    }
+    w->brN = n;
+    w->brCX = cx;
+    w->brCY = cy;
+    w->brOK = true;
+}
+
+int world_World_Bridges(World *w, double x0, double y0, double x1, double y1, WorldBridge *out, int max) {
+    int c0 = world_floorDiv((int)floor(x0), world_LmW), c1 = world_floorDiv((int)floor(x1), world_LmW);
+    int r0 = world_floorDiv((int)floor(y0), world_LmH), r1 = world_floorDiv((int)floor(y1), world_LmH);
+    int n = 0;
+    for (int cy = r0; cy <= r1; cy++) {
+        for (int cx = c0; cx <= c1; cx++) {
+            nearCell(w, cx, cy);
+            for (int i = 0; i < w->brN && n < max; i++) {
+                const WorldBridge *b = &w->br[i];
+                bool seen = false;
+                for (int k = 0; k < n && !seen; k++) {
+                    seen = out[k].AX == b->AX && out[k].AY == b->AY;
+                }
+                if (!seen && bridgeIn(b, x0, y0, x1, y1)) {
+                    out[n++] = *b;
+                }
+            }
+        }
+    }
+    return n;
+}
+
+int world_World_BridgeAt(World *w, double x, double y) {
+    WorldBridge bs[world_BridgesMax];
+    int n = world_World_Bridges(w, x, y, x, y, bs, world_BridgesMax);
+    for (int i = 0; i < n; i++) {
+        double deck, along, across;
+        if (world_Bridge_Hit(&bs[i], x, y, &deck, &along, &across)) {
+            return bs[i].Style;
+        }
+    }
+    return -1;
+}
+
+// overWreck: a deck over a wreck would bury it, so the trail that needs that deck goes
+static bool overWreck(World *w, const WorldEdgeData *e) {
+    for (int i = 0; i < e->nbr; i++) {
+        WorldBridge b = e->br[i];
+        int cx = world_floorDiv((int)b.AX, world_LmW), cy = world_floorDiv((int)b.AY, world_LmH);
+        b.W += 16;
+        for (int y = cy - 1; y <= cy + 1; y++) {
+            for (int x = cx - 1; x <= cx + 1; x++) {
+                WorldLandmark l = world_World_Landmark(w, x, y);
+                double deck, along, across;
+                if (l.Kind == world_LWreck && world_Bridge_Hit(&b, l.FX, l.FY, &deck, &along, &across)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// rawEdge returns the flattened trail between two landmark cells, or none if it would cross deep water, before edge
+// weighs its bridges against its neighbours'.
+static WorldEdgeData rawEdge(World *w, int ax, int ay, int bx, int by) {
     int32_t k[4] = {(int32_t)ax, (int32_t)ay, (int32_t)bx, (int32_t)by};
     const WorldEdgeData *hit = map_get(&w->edges, k);
     if (hit) {
@@ -425,8 +609,57 @@ static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
         e.y0 = fmin(e.y0, fmin(s->AY, s->BY));
         e.y1 = fmax(e.y1, fmax(s->AY, s->BY));
     }
+    if (e.n && (!bridges(w, &e) || overWreck(w, &e))) {
+        free(e.segs);
+        e.segs = NULL;
+        e.n = 0;
+        e.nbr = 0;
+    }
     WorldEdgeData *v = map_put(&w->edges, k, NULL);
     v[0] = e;
+    return e;
+}
+
+// edge is a trail as walked. Two trails often cross a river side by side, and their decks would merge into one wide
+// muddle; the deck lying first by place keeps the spot and the other trail goes, as if it met deep water. Both sides
+// judge from the raw bridges alone, so the outcome never depends on which trail was asked about first.
+static WorldEdgeData edge(World *w, int ax, int ay, int bx, int by) {
+    static const int nb[3][2] = {{1, 0}, {0, 1}, {1, 1}};
+    WorldEdgeData e = rawEdge(w, ax, ay, bx, by);
+    if (e.state == 0) {
+        WorldBridge mine[4];
+        int nm = e.nbr;
+        memcpy(mine, e.br, sizeof mine);
+        bool lose = false;
+        for (int i = 0; i < nm && !lose; i++) {
+            int cx = world_floorDiv((int)floor(mine[i].AX), world_LmW);
+            int cy = world_floorDiv((int)floor(mine[i].AY), world_LmH);
+            for (int y = cy - 2; y <= cy + 2 && !lose; y++) {
+                for (int x = cx - 2; x <= cx + 2 && !lose; x++) {
+                    for (int j = 0; j < 3 && !lose; j++) {
+                        if (x == ax && y == ay && x + nb[j][0] == bx && y + nb[j][1] == by) {
+                            continue;
+                        }
+                        WorldEdgeData o = rawEdge(w, x, y, x + nb[j][0], y + nb[j][1]);
+                        for (int k = 0; k < o.nbr && !lose; k++) {
+                            const WorldBridge *ob = &o.br[k];
+                            lose = overlap(&mine[i], ob) &&
+                                   (ob->AX < mine[i].AX || (ob->AX == mine[i].AX && ob->AY < mine[i].AY));
+                        }
+                    }
+                }
+            }
+        }
+        rawEdge(w, ax, ay, bx, by); // the lookups above may have evicted it: the memo is of a pure function
+        int32_t key[4] = {(int32_t)ax, (int32_t)ay, (int32_t)bx, (int32_t)by};
+        WorldEdgeData *p = map_get(&w->edges, key);
+        p->state = lose ? 2 : 1;
+        e = *p;
+    }
+    if (e.state == 2) {
+        e.n = 0;
+        e.nbr = 0;
+    }
     return e;
 }
 
@@ -592,12 +825,12 @@ static bool fallsNear(World *w, WorldLandmark *l) {
     for (int iy = -60; iy <= 60; iy += 6) {
         for (int ix = -60; ix <= 60; ix += 6) {
             double x = l->X + (double)ix, y = l->Y + (double)iy;
-            if (world_World_Depth(w, x, y) < 0.8 || world_World_Depth(w, x - 8, y) < 0.3 ||
-                world_World_Depth(w, x + 8, y) < 0.3 || world_World_Depth(w, x, y + 8) < 0.3) {
+            if (world_rawDepth(w, x, y) < 0.8 || world_rawDepth(w, x - 8, y) < 0.3 ||
+                world_rawDepth(w, x + 8, y) < 0.3 || world_rawDepth(w, x, y + 8) < 0.3) {
                 continue;
             }
             for (int d = 2; d <= 10; d++) {
-                if (world_World_Depth(w, x, y - (double)d) <= 0 && world_World_Surface(w, x, y - (double)d) > 11) {
+                if (world_rawDepth(w, x, y - (double)d) <= 0 && world_rawSurface(w, x, y - (double)d) > 11) {
                     l->FX = x;
                     l->FY = y;
                     return true;

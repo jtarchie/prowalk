@@ -424,6 +424,35 @@ static int nearestSeen(const terrainJob *j, int s0, int s1, int H) {
 // world row to the farthest, keeping the highest pixel it has covered (top). The rows are the outer loop and the
 // columns the inner one, so chunk cells and pixels are read and written along memory rather than across it; a column
 // at a time, every step was a cache miss, and the ground was most of a frame.
+// bridgeFace is what shows on a deck's side d rows below its top: the deck's edge, its posts or the arch's stone, and
+// shaded water under it, which stays still so the kept land need not repaint it.
+static Color bridgeFace(const gameChunk *ch, int i, int wx, int wy, int d) {
+    const WorldBridge *b = &ch->brs[ch->deck[i] - 1];
+    double deck, a, s;
+    world_Bridge_Hit(b, wx, wy, &deck, &a, &s);
+    Color under = art_Darken(art_WaterColorN(2, wx, wy, 0, 0), 0.35);
+    if (b->Style == world_BStones) {
+        return art_Stone.data[d <= 1 ? 1 : 0];
+    }
+    if (b->Style == world_BArch) {
+        int n = imax(1, (int)lround(b->L / 18));
+        double seg = b->L / n, u = fmod(a, seg) / seg;
+        double r = 1 - sqrt(fmax(0, 1 - (2 * u - 1) * (2 * u - 1)));
+        if ((double)d > 2 + r * (deck - 1.5) && u > 0.08 && u < 0.92) {
+            return under; // the arch's opening
+        }
+        bool joint = d % 3 == 0 || fmod(a + (d / 3 % 2) * 2, 4) < 0.8;
+        return art_Stone.data[joint ? 0 : 1];
+    }
+    if (d <= 2) {
+        return art_Bark.data[d == 1 ? 1 : 0];
+    }
+    if (fmod(a, 6) < 1.2 || a > b->L - 1.5 || a < 1.5) {
+        return art_Bark.data[0]; // a post down to the water
+    }
+    return under;
+}
+
 static void terrainBand(void *ctx, int band) {
     const terrainJob *j = ctx;
     Image *img = j->img;
@@ -506,7 +535,9 @@ static void terrainBand(void *ctx, int band) {
             int span = top - y;
             for (int py = imax(y, 0), end = imin(top, j->clip); py < end; py++) {
                 Color cc = c;
-                if (water || py <= y + 1) {
+                if (ch->deck[i] && py > y) {
+                    cc = bridgeFace(ch, i, wx, wy, py - y);
+                } else if (water || py <= y + 1) {
                 } else if (span > 8) {
                     cc = art_BankColor(ch->kind[i], wx, py - y, span); // a tall face: exposed earth
                 } else if (span > 2) {
@@ -732,7 +763,9 @@ __attribute__((always_inline)) static inline bool paintCell(const terrainJob *j,
     int span = top - y;
     for (int py = imax(y, 0); py < top; py++) {
         Color cc = c;
-        if (water || py <= y + 1) {
+        if (ch->deck[i] && py > y) {
+            cc = bridgeFace(ch, i, wx, wy, py - y);
+        } else if (water || py <= y + 1) {
         } else if (span > 8) {
             cc = art_BankColor(ch->kind[i], wx, py - y, span);
         } else if (span > 2) {

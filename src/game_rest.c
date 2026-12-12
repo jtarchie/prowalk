@@ -130,8 +130,11 @@ void game_Game_footstep(Game *g, double before) {
     }
     SoundGround gr = sound_Grass;
     ArtSample s = world_World_AtF(g->World, p->X, p->Y, NULL);
-    bool puddle = !p->Wading && game_Game_inPuddle(g, p->X, p->Y);
-    if (p->Wading || puddle) {
+    int bridge = world_World_BridgeAt(g->World, p->X, p->Y);
+    bool puddle = bridge < 0 && !p->Wading && game_Game_inPuddle(g, p->X, p->Y);
+    if (bridge >= 0) {
+        gr = bridge == world_BPlank ? sound_Plank : sound_Stone; // a deck sounds of what it is made of
+    } else if (p->Wading || puddle) {
         gr = sound_Splash;
         if (puddle) {
             vec_push(&g->splashes, ((gameSplash){p->X, p->Y, g->Tick}));

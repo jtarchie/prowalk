@@ -269,6 +269,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_LanternPost(strcmp(frame, "lit") == 0);
     case world_Campfire:
         return art_Campfire(frame[0] == '\0' ? -1 : frame[0] - '0');
+    case world_Rail:
+        return art_Rail((t->Var & 1) != 0, (t->Var & 2) != 0);
     }
     return NULL;
 }
@@ -277,7 +279,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
 ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame) {
     ArtSprite *s = sprite(self, frame);
     if (self->Snowy && s && !world_Thing_SpriteShared(self) && self->Kind != world_Torch &&
-        self->Kind != world_Campfire && self->Kind != world_Signpost && self->Kind != world_Steam) {
+        self->Kind != world_Campfire && self->Kind != world_Signpost && self->Kind != world_Steam &&
+        self->Kind != world_Rail) {
         ArtSprite *capped = art_SnowCap(s);
         art_Sprite_free(s);
         return capped;

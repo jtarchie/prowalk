@@ -7,7 +7,7 @@
 #define grid 4
 #define maxNodes (1 << 19)
 #define highFrom 0.60     // FBM level where a highland starts to rise
-#define riverFloor (-1.4) // ponytail: rivers stay wadeable until docks/bridges exist; deepen then
+#define riverFloor (-1.4) // wadeable, so walking off the trails never stalls at a river; trails cross on bridges
 
 World *world_New(uint64_t seed) {
     World *w = xcalloc(1, sizeof *w);
@@ -142,20 +142,58 @@ ArtSample world_World_AtF(World *w, double fx, double fy, WorldTheme *tho) {
 
 ArtSample world_World_Sample(World *w, int wx, int wy) { return world_World_At(w, wx, wy, NULL); }
 
-double world_World_Depth(World *w, double fx, double fy) {
+double world_World_WaterDepth(World *w, double fx, double fy) {
     ArtSample s = world_World_AtF(w, fx, fy, NULL);
     return s.WaterH - s.H;
 }
+
+double world_rawDepth(World *w, double fx, double fy) { return world_World_WaterDepth(w, fx, fy); }
+
+double world_rawSurface(World *w, double fx, double fy) {
+    ArtSample s = world_World_AtF(w, fx, fy, NULL);
+    return fmax(s.H, s.WaterH);
+}
+
+// a deck's sides stand this far past its edge, and read as too deep to step into
+#define railWall 1.5
 
 double world_World_DepthSurface(World *w, double fx, double fy, double *surface) {
     ArtSample s = world_World_AtF(w, fx, fy, NULL);
+    double depth = s.WaterH - s.H;
     surface[0] = fmax(s.H, s.WaterH);
-    return s.WaterH - s.H;
+    if (depth < -2) {
+        return depth; // high and dry: no deck reaches up here, and most queries end at this test
+    }
+    WorldBridge bs[world_BridgesMax];
+    int n = world_World_Bridges(w, fx - railWall, fy - railWall, fx + railWall, fy + railWall, bs, world_BridgesMax);
+    for (int i = 0; i < n; i++) {
+        double deck, along, across;
+        if (world_Bridge_Hit(&bs[i], fx, fy, &deck, &along, &across)) {
+            surface[0] = fmax(surface[0], deck);
+            return fmin(depth, -0.5);
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        WorldBridge wide = bs[i];
+        wide.W += 2 * railWall;
+        double deck, along, across;
+        if (bs[i].Style != world_BStones && depth > 0.3 && world_Bridge_Hit(&wide, fx, fy, &deck, &along, &across) &&
+            along > 0.5 && along < wide.L - 0.5) {
+            return world_WadeDepth + 1;
+        }
+    }
+    return depth;
+}
+
+double world_World_Depth(World *w, double fx, double fy) {
+    double surface;
+    return world_World_DepthSurface(w, fx, fy, &surface);
 }
 
 double world_World_Surface(World *w, double fx, double fy) {
-    ArtSample s = world_World_AtF(w, fx, fy, NULL);
-    return fmax(s.H, s.WaterH);
+    double surface;
+    world_World_DepthSurface(w, fx, fy, &surface);
+    return surface;
 }
 
 // underCanopy reports a tree standing just in front of (x,y), whose crown would hide the walker on the first frame.
@@ -210,7 +248,7 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
                 // inside the clearing, clear of the signpost, so the first frame is open ground
                 for (int i = 0; i < 8; i++) {
                     double x = l.X + offs[i][0], y = l.Y + offs[i][1];
-                    if (world_World_Depth(w, x, y) < -3 && !underCanopy(w, x, y, &l)) {
+                    if (world_rawDepth(w, x, y) < -3 && !underCanopy(w, x, y, &l)) {
                         xo[0] = x;
                         yo[0] = y;
                         return;
@@ -225,8 +263,8 @@ void world_World_Spawn(World *w, double *xo, double *yo) {
         double a = 0;
         while (a < 2 * M_PI) {
             double x = r * cos(a), y = r * sin(a);
-            if (world_World_Depth(w, x, y) < -3 &&
-                fabs(world_World_Surface(w, x + 8, y) - world_World_Surface(w, x - 8, y)) < 4 &&
+            if (world_rawDepth(w, x, y) < -3 &&
+                fabs(world_rawSurface(w, x + 8, y) - world_rawSurface(w, x - 8, y)) < 4 &&
                 !underCanopy(w, x, y, &none)) {
                 xo[0] = x;
                 yo[0] = y;

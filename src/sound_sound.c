@@ -106,6 +106,10 @@ static double step_dur(SoundGround g) {
         return 0.45;
     case sound_Crunch:
         return 0.13;
+    case sound_Plank:
+        return 0.18;
+    case sound_Stone:
+        return 0.06;
     default:
         return 0;
     }
@@ -356,6 +360,17 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                         v.lp += noise(s) * 0.8;
                     }
                     x = v.lp * 0.4;
+                    break;
+                case sound_Plank:
+                    // a board knocked over a hollow: a low wooden ring under a dry tap
+                    v.phase += (140 + 50 * v.f0) * dt;
+                    v.lp += (n - v.lp) * v.f0 * 0.4;
+                    x = (osc(v.phase) + 0.4 * osc(v.phase * 2.7)) * 0.3 + v.lp * 0.3 * exp(-e * 12);
+                    break;
+                case sound_Stone:
+                    // a heel on dressed stone: bright, short, with no give
+                    v.lp += (n - v.lp) * 0.3;
+                    x = (n - v.lp) * 0.35 + osc(v.t * (820 + 160 * v.f0)) * 0.08;
                     break;
                 case sound_Oar:
                     // a slow dip and pull: soft, low water swelling then fading

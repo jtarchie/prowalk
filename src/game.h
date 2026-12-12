@@ -140,6 +140,8 @@ typedef struct {
     uint8_t rime[game_CS * game_CS]; // how heavily dawn frost settles here, from the cold
     float wn[game_CS * game_CS];     // the water's still ripple texture, baked so each frame only adds the motion
     float peak;                      // the tallest surface here, so a frame can skip chunks too low to rise into it
+    uint8_t deck[game_CS * game_CS]; // 1 + which of brs holds this cell's deck, 0 for none
+    WorldBridge brs[world_BridgesMax];
     WorldThings things;
     ArtSprite **sprites; // grown by the baker, NULL for animals, which share per-frame art
     int used;

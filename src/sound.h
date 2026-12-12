@@ -24,6 +24,8 @@ enum {
     sound_Splash,
     sound_Oar,
     sound_Crunch, // a boot in snow
+    sound_Plank,  // a footbridge: hollow wood over water
+    sound_Stone,  // an arch or stepping stones: a hard clack
 };
 
 typedef struct {

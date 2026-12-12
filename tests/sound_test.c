@@ -56,7 +56,8 @@ static void test_levels(void) {
     double quiet, r, pk;
     rms(s, 0.3, &r, &quiet);
     double smooth = edge;
-    const SoundGround grounds[] = {sound_Grass, sound_Path, sound_Sand, sound_Splash, sound_Crunch};
+    const SoundGround grounds[] = {sound_Grass,  sound_Path,  sound_Sand, sound_Splash,
+                                   sound_Crunch, sound_Plank, sound_Stone};
     for (size_t i = 0; i < sizeof grounds / sizeof grounds[0]; i++) {
         sound_Synth_Step(s, grounds[i]);
         rms(s, 0.3, &r, &pk);

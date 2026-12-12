@@ -1,6 +1,8 @@
 // The chunk cache: baked terrain pixels and things, filled by background bakers so walking never stalls a frame.
 #include "game_internal.h"
 
+#include <limits.h>
+
 #include <sched.h>
 #include <stdlib.h>
 #include <string.h>
@@ -268,6 +270,78 @@ static bool placeFloor(const WorldLandmark *l, int wx, int wy, Color *c) {
     return false;
 }
 
+static Color deckColor(int style, double along, double across, double w, int wx, int wy) {
+    double e = fabs(across) / (w / 2);
+    if (style == world_BStones) {
+        return art_Ramp_Pick(&art_Stone, 0.7 - e * 0.25, wx, wy, 0.15);
+    }
+    if (style == world_BArch) {
+        bool joint = fmod(along + (fmod(floor(across + 10), 2) > 0.5 ? 2.5 : 0), 5) < 1 || fmod(across + 20, 3) < 0.6;
+        return art_Ramp_Pick(&art_Stone, 0.66 - e * 0.12 - (joint ? 0.18 : 0), wx, wy, 0.15);
+    }
+    // dark gaps between the boards, so a deck seen end-on still reads as planks rather than trail
+    if (fmod(along, 3) < 0.8) {
+        return art_Bark.data[1];
+    }
+    return art_Ramp_Pick(&art_Bark, 0.78 - e * 0.18, wx, wy, 0.2);
+}
+
+// onStone: stepping stones lie every few px along their line, each nudged a little so the row looks laid by hand
+static bool onStone(const WorldBridge *b, double along, double across) {
+    uint64_t seed = (uint64_t)(int64_t)floor(b->AX * 7 + b->AY);
+    double k = floor(along / 4.5);
+    double c = k * 4.5 + 2.2 + (double)(art_Hash(seed, (int)k, 1) % 10) / 10 - 0.5;
+    double cs = (double)(art_Hash(seed, (int)k, 2) % 10) / 10 - 0.5;
+    return hypot((along - c) / 1.7, (across - cs) / 1.9) < 1;
+}
+
+// decks paints each bridge into the chunk like paving, at its own height, and lines its sides with rails.
+static void decks(World *w, gameChunk *ch, int x0, int y0) {
+    enum { CS = game_CS };
+    int n = world_World_Bridges(w, x0, y0, x0 + CS, y0 + CS, ch->brs, world_BridgesMax);
+    for (int b = 0; b < n; b++) {
+        const WorldBridge *br = &ch->brs[b];
+        for (int y = 0; y < CS; y++) {
+            for (int x = 0; x < CS; x++) {
+                int i = y * CS + x;
+                double deck, along, across;
+                if (!world_Bridge_Hit(br, x0 + x, y0 + y, &deck, &along, &across) ||
+                    (br->Style == world_BStones && !onStone(br, along, across))) {
+                    continue;
+                }
+                ch->surf[i] = (float)fmax((double)ch->surf[i], deck);
+                ch->depth[i] = fminf(ch->depth[i], -0.5f);
+                ch->rime[i] = 0;
+                ch->deck[i] = (uint8_t)(b + 1);
+                ch->col[i] = deckColor(br->Style, along, across, br->W, x0 + x, y0 + y);
+            }
+        }
+        if (br->Style == world_BStones) {
+            continue;
+        }
+        // a 2 px slice every 1.6 px leaves no gap at any angle with half the things a 1 px one needs; posts every 6 px
+        // and at the far end
+        double ux = (br->BX - br->AX) / br->L, uy = (br->BY - br->AY) / br->L;
+        for (int side = -1; side <= 1; side += 2) {
+            double off = (br->W / 2 - 0.6) * side;
+            int px = INT_MIN, py = INT_MIN;
+            for (int k = 0; 1.5 + 1.6 * k <= br->L - 1.5; k++) {
+                double a = 1.5 + 1.6 * k;
+                bool post = br->Style == world_BPlank && (fmod(a, 6) < 1.6 || a > br->L - 3.1);
+                WorldThing t = {.Kind = world_Rail,
+                                .Var = (uint64_t)(br->Style == world_BArch) | (uint64_t)post << 1,
+                                .WX = (int)floor(br->AX + ux * a - uy * off),
+                                .WY = (int)floor(br->AY + uy * a + ux * off)};
+                if (t.WX >= x0 && t.WX < x0 + CS && t.WY >= y0 && t.WY < y0 + CS && (t.WX != px || t.WY != py)) {
+                    vec_push(&ch->things, t);
+                }
+                px = t.WX;
+                py = t.WY;
+            }
+        }
+    }
+}
+
 // bake reads only the pure world function (with a margin for slopes), so a chunk never depends on its neighbours or on
 // visit order.
 gameChunk *game_bake(World *w, int cx, int cy) {
@@ -386,6 +460,7 @@ gameChunk *game_bake(World *w, int cx, int cy) {
         }
     }
 #undef INSIDE
+    decks(w, ch, x0, y0);
     for (int i = 0; i < ch->things.len; i++) {
         WorldThing *t = &ch->things.data[i];
         if (t->Kind != world_Dock && t->Kind != world_Boat && world_World_Sample(w, t->WX, t->WY).Kind == art_KSnow) {
