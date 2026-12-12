@@ -245,12 +245,18 @@ GameActor *game_newActor(WorldThing t);
 void game_Actor_Update(GameActor *a, World *w, double px, double py, int still);
 const char *game_Actor_Frame(const GameActor *a);
 
+#define game_flockLook 35 // land samples kept along a flock's line, eight ticks apart: four behind, thirty ahead
+
 // GameFlock is a small V of birds crossing the sky in daylight.
 typedef struct {
     double X, Y, VX, VY;
+    double Z;                   // the height all its birds share, eased so hills pass under them
+    float land[game_flockLook]; // the land along its line, oldest first; unread while life is at its start
     int N;
     int life;
 } GameFlock;
+
+#define game_flockLife 600
 
 // GameBoat is a dock's rowboat once the walker has used it; until then it is just a moored thing in the chunk.
 typedef struct {

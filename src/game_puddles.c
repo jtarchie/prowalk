@@ -67,10 +67,61 @@ static void ring(Image *img, int cx, int cy, double r, const keepIn *keep) {
     }
 }
 
+// still reports open water at a spot, from the baked land: not ice, not under a bridge's deck.
+static bool still(const Game *g, int wx, int wy, float deep, float *surf) {
+    int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+    const gameChunk *ch = game_Chunks_peek(g->Chunks, cx, cy);
+    if (ch == NULL) {
+        return false;
+    }
+    int i = (wy - cy * game_CS) * game_CS + (wx - cx * game_CS);
+    if (surf != NULL) {
+        surf[0] = ch->surf[i];
+    }
+    return ch->depth[i] > deep && ch->kind[i] != art_KIce && ch->deck[i] == 0;
+}
+
+// rainRings drops rings on open water while it rains: each 8 px cell gets a chance of one a quarter second.
+static void rainRings(Game *g, Image *img, const ArtDepth *d, int ox, int oy, double x0, double y0, double x1,
+                      double y1) {
+    double rain = g->Sky->Now.Rain - game_Game_snowing(g);
+    int W = rect_dx(img->rect);
+    const gameChunk *ch = NULL;
+    for (int cy = (int)floor(y0 / 8); cy <= (int)floor(y1 / 8); cy++) {
+        for (int cx = (int)floor(x0 / 8); cx <= (int)floor(x1 / 8); cx++) {
+            if ((cx & 7) == 0 || cx == (int)floor(x0 / 8)) {
+                ch = game_Chunks_peek(g->Chunks, cx >> 3, cy >> 3);
+            }
+            if (ch == NULL || ch->depth[((cy & 7) * 8 + 4) * game_CS + (cx & 7) * 8 + 4] <= 0) {
+                continue; // most of a frame is land: pass it by before any dice are thrown
+            }
+            int t = g->Tick + (int)(art_Hash(g->World->Seed + 91, cx, cy) % 14); // cells out of step with each other
+            uint64_t h = art_Hash(g->World->Seed + 92 + (uint64_t)(t / 14), cx, cy);
+            if ((double)(h % 1000) > rain * 110) {
+                continue;
+            }
+            int wx = cx * 8 + (int)((h >> 10) % 8), wy = cy * 8 + (int)((h >> 14) % 8);
+            float surf;
+            if (!still(g, wx, wy, 0.3F, &surf) || !still(g, wx - 4, wy, 0, NULL) || !still(g, wx + 4, wy, 0, NULL) ||
+                !still(g, wx, wy + 3, 0, NULL) || !still(g, wx, wy - 3, 0, NULL)) {
+                continue; // a ring keeps off the shore
+            }
+            double vx, vy;
+            game_Game_toView(g, wx, wy, &vx, &vy);
+            int sx = (int)vx - ox, sy = (int)floor(vy * art_Squash - (double)surf) - oy;
+            if (!pt_in(pt(sx, sy), img->rect) || fabs((double)d->Row[sy * W + sx] - vy) > 3) {
+                continue;
+            }
+            ring(img, sx, sy, (double)(t % 14) / 14 * 3.5 + 0.8, NULL);
+        }
+    }
+}
+
 // drawPuddles paints the visible puddles as little mirrors of the sky, shrinking as they dry, with drop rings while it
 // rains.
 void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int oy) {
-    if (g->wet < 0.1) {
+    bool raining = g->Sky->Now.Rain - game_Game_snowing(g) > 0.2;
+    if (g->wet < 0.1 && !raining) {
         return;
     }
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
@@ -83,8 +134,13 @@ void game_Game_drawPuddles(Game *g, Image *img, const ArtDepth *d, int ox, int o
         y0 = g->camY - r;
         y1 = g->camY + r;
     }
-    bool raining = g->Sky->Now.Rain - game_Game_snowing(g) > 0.2;
-    WorldPuddles ps = world_World_Puddles(g->World, x0, y0, x1, y1);
+    if (raining) {
+        rainRings(g, img, d, ox, oy, x0, y0, x1, y1);
+    }
+    WorldPuddles ps = {0};
+    if (g->wet >= 0.1) {
+        ps = world_World_Puddles(g->World, x0, y0, x1, y1);
+    }
     for (int pi = 0; pi < ps.len; pi++) {
         WorldPuddle p = ps.data[pi];
         double rx = p.RX * g->wet, ry = p.RY * g->wet;

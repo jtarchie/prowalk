@@ -356,7 +356,7 @@ static void drawDogSplash(Game *g, Image *img, int ox, int oy) {
     }
 }
 
-// drawFlock flies the birds 60 px above the land and drops their shadows straight down onto it.
+// drawFlock flies the birds at the flock's one height and drops their shadows straight down onto the land.
 static void drawFlock(Game *g, Image *img, int ox, int oy) {
     const GameFlock *f = g->flock;
     if (f == NULL) {
@@ -373,7 +373,7 @@ static void drawFlock(Game *g, Image *img, int ox, int oy) {
         double vx, vy;
         game_Game_toView(g, wx, wy, &vx, &vy);
         double gy = vy * art_Squash - world_World_Surface(g->World, wx, wy);
-        int x = (int)vx - ox, sy = (int)gy - oy, y = (int)(gy - 60) - oy;
+        int x = (int)vx - ox, sy = (int)gy - oy, y = (int)(vy * art_Squash - f->Z) - oy;
         for (int yy = 0; yy < rect_dy(b->Img->rect); yy++) {
             for (int xx = 0; xx < rect_dx(b->Img->rect); xx++) {
                 if (image_at(b->Img, xx, yy).a != 0) {

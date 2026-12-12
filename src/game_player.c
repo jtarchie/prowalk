@@ -86,6 +86,59 @@ int game_Player_Turn(const GamePlayer *p) {
     return p->turn;
 }
 
+#define trunkR 2.5 // a trunk's foot: inside game_arrive, so a tap on a tree still ends beside it
+
+// roundTrunk bends a step into a tree round the trunk at the same pace; one it cannot bend goes through, as all did.
+// ponytail: scattered trees only. A landmark's own trees (giant oak, maples, orchard) need world_Landmark_Things.
+static void roundTrunk(World *w, const GamePlayer *p, double deep, double *nx, double *ny) {
+    double v = hypot(nx[0] - p->X, ny[0] - p->Y);
+    int cx0 = game_floorDiv((int)floor(nx[0] - trunkR), world_CellW),
+        cx1 = game_floorDiv((int)floor(nx[0] + trunkR), world_CellW);
+    int cy0 = game_floorDiv((int)floor(ny[0] - trunkR), world_CellH),
+        cy1 = game_floorDiv((int)floor(ny[0] + trunkR), world_CellH);
+    double tx = 0, ty = 0, sx = 0, sy = 0;
+    int hits = 0;
+    uint64_t var = 0;
+    for (int cy = cy0; cy <= cy1; cy++) {
+        for (int cx = cx0; cx <= cx1; cx++) {
+            WorldThing t = world_World_Cell(w, cx, cy);
+            if ((t.Kind != world_Broadleaf && t.Kind != world_Conifer) ||
+                hypot(nx[0] - (double)t.WX, ny[0] - (double)t.WY) >= trunkR) {
+                continue;
+            }
+            hits++;
+            tx = (double)t.WX;
+            ty = (double)t.WY;
+            var = t.Var;
+        }
+    }
+    double ox = p->X - tx, oy = p->Y - ty, d0 = hypot(ox, oy);
+    if (hits != 1 || d0 < trunkR - 0.25 || v <= 0) {
+        return; // no trunk, two at once, or already inside one (a walk that starts there walks out)
+    }
+    double cross = ox * (ny[0] - p->Y) - oy * (nx[0] - p->X);
+    double side = fabs(cross) < 0.05 * d0 * v ? (var & 1 ? 1.0 : -1.0) : copysign(1, cross); // head-on: the tree picks
+    double a = atan2(oy, ox) + side * v / trunkR;
+    sx = cos(a) * trunkR + tx;
+    sy = sin(a) * trunkR + ty;
+    if (world_World_Depth(w, sx, sy) >= deep) {
+        return;
+    }
+    for (int cy = game_floorDiv((int)floor(sy - trunkR), world_CellH);
+         cy <= game_floorDiv((int)floor(sy + trunkR), world_CellH); cy++) {
+        for (int cx = game_floorDiv((int)floor(sx - trunkR), world_CellW);
+             cx <= game_floorDiv((int)floor(sx + trunkR), world_CellW); cx++) {
+            WorldThing t = world_World_Cell(w, cx, cy);
+            if ((t.Kind == world_Broadleaf || t.Kind == world_Conifer) && ((double)t.WX != tx || (double)t.WY != ty) &&
+                hypot(sx - (double)t.WX, sy - (double)t.WY) < trunkR) {
+                return;
+            }
+        }
+    }
+    nx[0] = sx;
+    ny[0] = sy;
+}
+
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
 void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run) {
     double l = hypot(dx, dy);
@@ -161,6 +214,7 @@ void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run) {
         p->Moving = false;
         return;
     }
+    roundTrunk(w, p, deep, &nx, &ny);
     if (!gliding) { // gliding: feet still, no steps
         p->dist += hypot(nx - p->X, ny - p->Y);
     }

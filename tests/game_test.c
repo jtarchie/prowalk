@@ -1068,7 +1068,7 @@ static void test_row_across(void) {
 }
 
 static void test_wander_takes_boats(void) {
-    Game *g = game_New(7);
+    Game *g = game_New(14); // a world whose idle walk reaches docks: about one in six has none in half an hour
     int trips = 0, cur = 0, longest = 0;
     for (int i = 0; i < 30 * 3600; i++) {
         bool was = g->Player.Rowing;
@@ -1793,6 +1793,84 @@ static bool hasPuddle(Game *g, ArtSample s, double x, double y, void *ctx) {
     return any;
 }
 
+// test_flock_keeps_one_height: the birds ease over hills instead of copying each bump, and never touch the land.
+static void test_flock_keeps_one_height(void) {
+    Game *g = game_New(7);
+    int ticks = 0, jumps = 0;
+    for (int k = 0; k < 12; k++) {
+        double a = (double)k * 0.7;
+        GameFlock *f = calloc(1, sizeof *f);
+        f->X = 900.0 * k - cos(a) * 420;
+        f->Y = -700.0 * k - sin(a) * 420;
+        f->VX = cos(a) * 1.6;
+        f->VY = sin(a) * 1.6;
+        f->N = 5;
+        f->life = game_flockLife;
+        g->flock = f;
+        double was = 0;
+        for (int i = 0; g->flock != NULL; i++) {
+            game_Game_updateFlock(g);
+            if (g->flock == NULL) {
+                break;
+            }
+            double land = world_World_Surface(g->World, f->X, f->Y);
+            CHECK(f->Z >= land + 20 - 1e-6, "flock %d at tick %d is %.1f over the land", k, i, f->Z - land);
+            jumps += i > 0 && fabs(f->Z - was) > 0.5 + 1e-6;
+            was = f->Z;
+            ticks++;
+        }
+    }
+    CHECK(ticks == 12 * (game_flockLife - 1), "flocks flew %d ticks", ticks);
+    CHECK(jumps * 100 < ticks, "the flock jumped on %d of %d ticks", jumps, ticks);
+    game_Game_free(g);
+}
+
+// test_walker_rounds_trunks: a walk straight at a tree goes round its trunk without slowing, and one begun inside a
+// trunk walks out.
+static void test_walker_rounds_trunks(void) {
+    World *w = world_New(7);
+    int tried = 0, through = 0;
+    for (int cy = 0; cy < 400 && tried < 40; cy++) {
+        for (int cx = 0; cx < 400 && tried < 40; cx += 7) {
+            WorldThing t = world_World_Cell(w, cx, cy);
+            if (t.Kind != world_Broadleaf && t.Kind != world_Conifer) {
+                continue;
+            }
+            double a = (double)tried * 0.61, ux = cos(a), uy = sin(a);
+            GamePlayer p = {.X = (double)t.WX - ux * 12, .Y = (double)t.WY - uy * 12};
+            bool wet = false;
+            for (int i = -12; i <= 30; i++) {
+                wet = wet || world_World_Depth(w, (double)t.WX + ux * i, (double)t.WY + uy * i) > 0;
+            }
+            if (wet) {
+                continue; // a shore here would be what stops the walker
+            }
+            tried++;
+            double least = 1e9;
+            int still = 0;
+            for (int i = 0; i < 90; i++) {
+                double x = p.X, y = p.Y;
+                game_Player_Step(&p, w, ux, uy, false);
+                still += i > 10 && hypot(p.X - x, p.Y - y) < 0.05; // the first steps ease up from a stand
+                least = fmin(least, hypot(p.X - (double)t.WX, p.Y - (double)t.WY));
+            }
+            CHECK(still == 0, "walker stood still %d ticks at the tree at %d,%d", still, t.WX, t.WY);
+            through += least < 2.4; // a second trunk in the way: the step goes through, as it always did
+            CHECK((p.X - (double)t.WX) * ux + (p.Y - (double)t.WY) * uy > 5, "walker never passed the tree at %d,%d",
+                  t.WX, t.WY);
+            GamePlayer in = {.X = (double)t.WX + 0.4, .Y = (double)t.WY + 0.3};
+            for (int i = 0; i < 40; i++) {
+                game_Player_Step(&in, w, ux, uy, false);
+            }
+            CHECK(hypot(in.X - (double)t.WX, in.Y - (double)t.WY) > 6, "walker stayed inside the trunk at %d,%d", t.WX,
+                  t.WY);
+        }
+    }
+    CHECK(tried == 40, "only %d trees to walk at", tried);
+    CHECK(through <= 4, "walker went through %d of %d trunks", through, tried);
+    world_World_free(w);
+}
+
 static void test_puddles(void) {
     Game *g = game_New(42);
     g->Wandering = false;
@@ -2459,6 +2537,8 @@ int main(void) {
     RUN(test_slow_click);
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);
+    RUN(test_flock_keeps_one_height);
+    RUN(test_walker_rounds_trunks);
     RUN(test_puddles);
     RUN(test_sit_on_bench);
     RUN(test_wander_rests_then_walks_on);

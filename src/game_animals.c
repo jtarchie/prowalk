@@ -203,7 +203,8 @@ void game_Game_updateFlock(Game *g) {
             f->VX = cos(a) * 1.6;
             f->VY = sin(a) * 1.6;
             f->N = 3 + (int)(art_Hash(g->World->Seed + 73, g->Tick, 0) % 5);
-            f->life = 600;
+            f->life = game_flockLife;
+            f->Z = world_World_Surface(g->World, f->X, f->Y) + 60; // drawn once before its first tick sets it
             g->flock = f;
         }
         return;
@@ -211,6 +212,23 @@ void game_Game_updateFlock(Game *g) {
     GameFlock *f = g->flock;
     f->X = f->X + f->VX;
     f->Y = f->Y + f->VY;
+    int age = game_flockLife - f->life;
+    if (age % 8 == 0) {
+        // one new sample at the far end; a new flock reads its whole line
+        memmove(f->land, f->land + 1, sizeof f->land - sizeof f->land[0]);
+        for (int i = age == 0 ? 0 : game_flockLook - 1; i < game_flockLook; i++) {
+            double t = (double)(i - 4) * 8;
+            f->land[i] = (float)world_World_Surface(g->World, f->VX * t + f->X, f->VY * t + f->Y);
+        }
+    }
+    double top = (double)f->land[0], here = world_World_Surface(g->World, f->X, f->Y);
+    for (int i = 1; i < game_flockLook; i++) {
+        top = fmax(top, (double)f->land[i]);
+    }
+    // 60 px over the highest land coming, but never so far above the land below that the flock leaves the screen
+    double want = fmin(top + 60, here + 120);
+    f->Z = age == 0 ? want : f->Z + fmax(-0.3, fmin(0.5, want - f->Z));
+    f->Z = fmax(f->Z, here + 20); // a cliff the easing was too slow for
     if (--f->life <= 0) {
         free(g->flock);
         g->flock = NULL;
