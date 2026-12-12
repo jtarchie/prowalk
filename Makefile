@@ -195,7 +195,7 @@ $(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
 bench: $(BUILD)/tests/game_bench
 	$(BUILD)/tests/game_bench
 
-# The gate before every commit: warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
+# The gate, run once before a commit (make test is the loop while working): warnings-as-errors build, format, clang-tidy, cppcheck, tests, and tests under sanitizers.
 .PHONY: check
 check: fmt-check tidy cppcheck lualint test asan tsan
 

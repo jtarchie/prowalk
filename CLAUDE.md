@@ -6,9 +6,11 @@ where phones matter most. README.md has setup, controls and the full list of mak
 
 ## Commands
 
-- `make check` is the gate before every commit: format check, clang-tidy, cppcheck, tests, tests under the address/leak
-  sanitizers (`make asan`) and again under the thread sanitizer (`make tsan`).
-  All warnings are errors. Run `make fmt` first.
+- While working, run `make test` (about a minute: it compiles with all warnings as errors and runs the tests), plus
+  `make lualint` after touching a script. That is the loop; do not run the full gate after each change.
+- `make check` is the gate, run once before a commit: format check, clang-tidy, cppcheck, the Lua linters, tests, tests
+  under the address/leak sanitizers (`make asan`) and again under the thread sanitizer (`make tsan`). It takes about 17
+  minutes, most of it the thread sanitizer. Run `make fmt` first.
 - `make run` plays on the desktop. `build/prowalk -seed 7 -frames 600` is a smoke run that prints frame timings.
 - `make serve` / `make serve-mt` build the browser game (single-threaded / threaded) and serve it at
   http://localhost:8642 with the cross-origin isolation headers threads need. Test UI changes there, in a desktop

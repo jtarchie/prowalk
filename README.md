@@ -14,7 +14,8 @@ and sound. It runs on the desktop and, through Emscripten, in a browser (phones 
 ```sh
 make run        # build and play on the desktop
 make serve      # build for the browser and serve it at http://localhost:8642
-make check      # format, lint, tests, sanitizers: run before every commit
+make test       # compile and run the tests: about a minute, the loop while you work
+make check      # format, lint, tests, sanitizers: about 17 minutes, run once before a commit
 ```
 
 The first build downloads raylib's source (pinned version, checked against a hash) into `vendor/raylib/`.
@@ -114,8 +115,8 @@ address.
 | Target | Does |
 | --- | --- |
 | `make` / `make run` | build `build/prowalk` / build and run it |
-| `make test` | the tests |
-| `make check` | `fmt-check`, `tidy`, `cppcheck`, `test`, `asan`, `tsan`: the gate before a commit |
+| `make test` | compile and run the tests: the quick check while working |
+| `make check` | `fmt-check`, `tidy`, `cppcheck`, `test`, `asan`, `tsan`: the full gate, once before a commit |
 | `make fmt` | format the code in place |
 | `make asan` | the tests again under address, leak and undefined-behaviour sanitizers |
 | `make tsan` | the tests again under the thread sanitizer, for data races |
