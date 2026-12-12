@@ -120,7 +120,7 @@ address.
 | `make fmt` | format the code in place |
 | `make asan` | the tests again under address, leak and undefined-behaviour sanitizers |
 | `make tsan` | the tests again under the thread sanitizer, for data races |
-| `make bench` | time the hot drawing paths, at desktop and phone sizes, with each part of a frame timed apart |
+| `make bench` | time the hot drawing paths, at desktop and phone sizes, with each part of a frame timed apart; its walks draw every frame twice, from the kept land and afresh, and compare the two (`build/tests/game_bench walks` runs only those) |
 | `make bench-web` | the same timings as wasm under node, nearer what a browser runs (`WEB=build-web-mt WEB_THREADS=1` for the threaded build) |
 | `make shot` | build `build/shot SEED FRAMES out.png`, a screenshot with no window |
 | `make web` / `serve` / `serve-mt` / `site` | the browser builds, above |

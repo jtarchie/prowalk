@@ -88,7 +88,76 @@ static void bench(const char *name, int w, int h, double day, int weather, void 
     game_Game_free(g);
 }
 
-int main(void) {
+static int byTime(const void *a, const void *b) {
+    double d = *(const double *)a - *(const double *)b;
+    return (d > 0) - (d < 0);
+}
+
+// report prints the middle, the slow end and the worst of n frame times, and the mean time spent on the land.
+static void report(const char *name, const char *how, double *ms, int n, const GameRenderer *r) {
+    qsort(ms, (size_t)n, sizeof ms[0], byTime);
+    double sum = 0;
+    for (int i = 0; i < n; i++) {
+        sum += ms[i];
+    }
+    printf("%-18s %-5s mean %6.3f  p50 %6.3f  p95 %6.3f  worst %6.3f  terrain %6.3f ms\n", name, how, sum / n,
+           ms[n / 2], ms[n * 95 / 100], ms[n - 1], r->stage[game_StTerrain] * 1000 / n);
+}
+
+// pair draws each frame of one walk twice, by way of the kept land and with all the land painted afresh, so the two
+// are timed on the same frames and every frame of one can be checked against the other.
+static void pair(const char *name, int w, int h, double day, int weather, const GameInput *ins, int nins, int steps) {
+    GameRenderer *r[2];
+    Game *g = warmGame(&r[0], w, h, day, weather);
+    r[1] = game_NewRenderer(w, h);
+    r[1]->fresh = true;
+    memset(r[0]->stage, 0, sizeof r[0]->stage);
+    double *ms[2] = {malloc(sizeof(double) * (size_t)steps), malloc(sizeof(double) * (size_t)steps)};
+    int bad = 0, first = -1;
+    for (int i = 0; i < steps; i++) {
+        game_Game_Update(g, ins[i * nins / steps]);
+        for (int q = 0; q < 2; q++) {
+            int k = (i + q) & 1; // take turns going first
+            double t0 = now();
+            game_Game_Draw(g, r[k]);
+            ms[k][i] = (now() - t0) * 1000;
+        }
+        size_t n = (size_t)w * (size_t)h;
+        if (memcmp(r[0]->Img->pix, r[1]->Img->pix, n * 4) != 0 ||
+            memcmp(r[0]->depth->Row, r[1]->depth->Row, n * sizeof(int32_t)) != 0) {
+            bad++;
+            if (first < 0) {
+                first = i;
+            }
+        }
+    }
+    report(name, "kept", ms[0], steps, r[0]);
+    report(name, "fresh", ms[1], steps, r[1]);
+    if (bad) {
+        printf("%-18s %d of %d frames DIFFER, the first at step %d\n", name, bad, steps, first);
+    }
+    for (int k = 0; k < 2; k++) {
+        free(ms[k]);
+        game_Renderer_free(r[k]);
+    }
+    game_Game_free(g);
+}
+
+int main(int argc, char **argv) {
+    const GameInput side[] = {{.DX = 1}}, diag[] = {{.DX = 1, .DY = 0.3}}, up[] = {{.DX = 0.2, .DY = -1}},
+                    round[] = {{.DX = 1},  {.DY = 1},           {0}, {.DX = -1, .DY = -0.5}, {.DX = 0.3, .DY = -1}, {0},
+                               {.DX = -1}, {.DY = 1, .DX = 0.5}};
+    pair("PhoneWideSide", 390, 844, 0.45, 1, side, 1, 900);
+    pair("PhoneWideDiag", 390, 844, 0.45, 1, diag, 1, 900);
+    pair("PhoneWideUp", 390, 844, 0.45, 1, up, 1, 900);
+    pair("PhoneWideRound", 390, 844, 0.45, 1, round, 8, 1600);
+    pair("PhoneWideDawn", 390, 844, 0.195, 1, round, 8, 1600);
+    pair("PhoneWideNightRain", 390, 844, 0.95, 4, round, 8, 1600);
+    pair("PhoneUprightRound", 292, 633, 0.45, 1, round, 8, 1600);
+    pair("480Round", 480, 270, 0.45, 1, round, 8, 1600);
+    if (argc > 1 && strcmp(argv[1], "walks") == 0) {
+        return 0;
+    }
     bench("Draw480Day", 480, 270, 0.45, 1, draw);
     bench("Draw480Night", 480, 270, 0.95, 0, draw);
     bench("Draw960NightRain", 960, 540, 0.95, 4, draw);

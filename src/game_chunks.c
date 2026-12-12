@@ -392,6 +392,10 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             t->Snowy = true; // landmarks in the snow get capped too
         }
     }
+    ch->peak = ch->surf[0];
+    for (int i = 1; i < game_CS * game_CS; i++) {
+        ch->peak = fmaxf(ch->peak, ch->surf[i]);
+    }
     ch->sprites = xcalloc((size_t)(ch->things.len ? ch->things.len : 1), sizeof(ArtSprite *));
     for (int i = 0; i < ch->things.len; i++) {
         if (!game_isAnimal(ch->things.data[i].Kind)) {

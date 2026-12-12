@@ -139,6 +139,7 @@ typedef struct {
     ArtKind kind[game_CS * game_CS];
     uint8_t rime[game_CS * game_CS]; // how heavily dawn frost settles here, from the cold
     float wn[game_CS * game_CS];     // the water's still ripple texture, baked so each frame only adds the motion
+    float peak;                      // the tallest surface here, so a frame can skip chunks too low to rise into it
     WorldThings things;
     ArtSprite **sprites; // grown by the baker, NULL for animals, which share per-frame art
     int used;
@@ -294,6 +295,12 @@ typedef struct {
     ArtDepth *depth;
     Image *prev;                // the last frame, which the camera's turn smears into the next
     double stage[game_NStages]; // seconds spent in each part, summed over frames until the caller zeroes them
+    Image *ground;              // the land alone, kept so the next frame only paints what the camera's move uncovers
+    int gox, goy;               // the view the kept land was painted for
+    uint64_t gseed;             // and the world it shows
+    double gdawn;               // and the frost it was painted under, which only matters where frost can lie
+    bool gvalid, gfrost;
+    bool fresh; // paint all the land every frame, as a check on the kept land and a baseline to time it against
 } GameRenderer;
 
 GameRenderer *game_NewRenderer(int w, int h);

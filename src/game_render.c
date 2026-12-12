@@ -21,6 +21,7 @@ void game_Renderer_free(GameRenderer *r) {
     }
     image_free(r->Img);
     image_free(r->prev);
+    image_free(r->ground);
     art_Depth_free(r->depth);
     free(r);
 }
@@ -395,7 +396,29 @@ typedef struct {
     int ncx;
     double pcx, pcy, c, s; // the turned view: pivot and rotation; cx0, cy0 then bound a world box, not the screen
     int quarter;           // 1..3 when the view rests on a quarter turn, where every step is one whole cell
+    int x0, x1;            // the screen columns to paint
+    int stop;              // a column is done once it is covered up to this row: 0 paints it to the top of the frame
+    int clip;              // rows from here down are left alone
+    bool carry;            // go on up from the kept land's row `clip` instead of starting below the frame
+    bool defer;            // paint for the kept land: water is coloured when the frame is put together, so only mark it
 } terrainJob;
+
+enum { markWater = 0, markFrost = 1, markPlain = 255 }; // a kept pixel's alpha says what the frame must still do to it
+
+// nearestSeen is the nearest world row whose ground could show in these columns, going by each chunk's tallest point;
+// the rows between it and `near` are below the frame and too low to rise into it.
+static int nearestSeen(const terrainJob *j, int s0, int s1, int H) {
+    int cxa = game_floorDiv(s0 + j->ox, game_CS) - j->cx0, cxb = game_floorDiv(s1 - 1 + j->ox, game_CS) - j->cx0;
+    for (int cy = j->cy0 + j->ncy - 1; cy >= j->cy0; cy--) {
+        for (int cx = cxa; cx <= cxb; cx++) {
+            const gameChunk *ch = j->cols[(size_t)cx * (size_t)j->ncy + (size_t)(cy - j->cy0)];
+            if ((double)(cy * game_CS) * art_Squash - (double)j->oy - (double)ch->peak < (double)H) {
+                return imin(j->near, (cy + 1) * game_CS - 1);
+            }
+        }
+    }
+    return j->cy0 * game_CS - 1;
+}
 
 // terrainBand draws the ground for one band of screen columns. Each column is its own painter's walk from the nearest
 // world row to the farthest, keeping the highest pixel it has covered (top). The rows are the outer loop and the
@@ -405,16 +428,36 @@ static void terrainBand(void *ctx, int band) {
     const terrainJob *j = ctx;
     Image *img = j->img;
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
-    int s0 = band * j->W / j->bands, s1 = (band + 1) * j->W / j->bands;
+    int s0 = j->x0 + band * (j->x1 - j->x0) / j->bands, s1 = j->x0 + (band + 1) * (j->x1 - j->x0) / j->bands;
+    if (s0 >= s1) {
+        return;
+    }
     int *tops = j->tops;
-    for (int sx = s0; sx < s1; sx++) {
-        tops[sx] = H;
+    int from;
+    if (j->carry) {
+        // each column goes on from the cell showing in the kept land's top row, whose run downwards ends at the top
+        // it was painted under; nearer cells lie at or below that top, so the walk passes over them
+        from = INT_MIN;
+        for (int sx = s0; sx < s1; sx++) {
+            const int32_t *row = j->d->Row + (size_t)j->clip * (size_t)W + sx;
+            int r = 1;
+            while (j->clip + r < H && row[(size_t)r * (size_t)W] == row[0]) {
+                r++;
+            }
+            tops[sx] = j->clip + r;
+            from = imax(from, row[0]);
+        }
+    } else {
+        for (int sx = s0; sx < s1; sx++) {
+            tops[sx] = H;
+        }
+        from = nearestSeen(j, s0, s1, H);
     }
     int live = s1 - s0;
     int cxi0 = game_floorDiv(s0 + j->ox, game_CS);
     int lx0 = s0 + j->ox - cxi0 * game_CS;
     double dawn = j->g->dawn;
-    for (int wy = j->near; live > 0; wy--) {
+    for (int wy = from; live > 0; wy--) {
         double base = (double)wy * art_Squash + (-(double)j->oy);
         if (base < 0) {
             break; // farther rows project above the frame
@@ -445,13 +488,23 @@ static void terrainBand(void *ctx, int band) {
             int wx = sx + j->ox;
             bool water = ch->depth[i] > 0;
             Color c = ch->col[i];
+            uint8_t mark = markPlain;
             if (water) {
-                c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
-            } else if (dawn > 0 && ch->rime[i] > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
-                c = art_Frosted(c, 0.5);
+                if (j->defer) {
+                    mark = markWater;
+                } else {
+                    c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+                }
+            } else if (ch->rime[i] > 0) {
+                if (j->defer) {
+                    mark = markFrost;
+                }
+                if (dawn > 0 && art_Rand01(72, wx, wy) < dawn * (double)ch->rime[i] / 255 * 0.6) {
+                    c = art_Frosted(c, 0.5);
+                }
             }
             int span = top - y;
-            for (int py = imax(y, 0); py < top; py++) {
+            for (int py = imax(y, 0), end = imin(top, j->clip); py < end; py++) {
                 Color cc = c;
                 if (water || py <= y + 1) {
                 } else if (span > 8) {
@@ -465,15 +518,198 @@ static void terrainBand(void *ctx, int band) {
                 o[0] = cc.r;
                 o[1] = cc.g;
                 o[2] = cc.b;
-                o[3] = 255;
+                o[3] = mark;
                 j->d->Row[py * W + sx] = (int32_t)wy;
             }
             tops[sx] = y;
-            if (y <= 0) {
+            if (y <= j->stop) {
+                tops[sx] = 0;
                 live--;
             }
         }
     }
+}
+
+// shift slides kept rows so that what was at (x+dx, y+dy) is at (x, y); the uncovered edges are left for repainting.
+static void shift(uint8_t *pix, size_t stride, size_t px, int W, int H, int dx, int dy) {
+    size_t n = (size_t)(W - abs(dx)) * px, to = (size_t)imax(-dx, 0) * px, at = (size_t)imax(dx, 0) * px;
+    for (int k = 0; k < H - abs(dy); k++) {
+        int y = dy >= 0 ? k : H - 1 - k; // towards the rows not yet read
+        memmove(pix + (size_t)y * stride + to, pix + (size_t)(y + dy) * stride + at, n);
+    }
+}
+
+typedef struct {
+    const terrainJob *t;
+    const Image *land;
+    uint8_t *frost; // per row: whether any ground there can take frost
+} landJob;
+
+// landRows copies the kept land into the frame and colours its water, which moves every frame.
+static void landRows(void *ctx, int y0, int y1) {
+    const landJob *lj = ctx;
+    const terrainJob *j = lj->t;
+    int W = j->W;
+    for (int y = y0; y < y1; y++) {
+        const uint8_t *s = lj->land->pix + (size_t)y * (size_t)lj->land->stride;
+        uint8_t *o = j->img->pix + (size_t)y * (size_t)j->img->stride;
+        const int32_t *row = j->d->Row + (size_t)y * (size_t)W;
+        memcpy(o, s, (size_t)W * 4);
+        const gameChunk *ch = NULL;
+        int lcx = INT_MIN, lcy = INT_MIN;
+        uint8_t frost = 0;
+        for (int x = 0; x < W; x++) {
+            uint8_t mark = s[x * 4 + 3];
+            if (mark == markPlain) {
+                continue;
+            }
+            o[x * 4 + 3] = 255;
+            if (mark == markFrost) {
+                frost = 1;
+                continue;
+            }
+            int wx = x + j->ox, wy = row[x];
+            int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+            if (ch == NULL || cx != lcx || cy != lcy) {
+                ch = j->cols[(size_t)(cx - j->cx0) * (size_t)j->ncy + (size_t)(cy - j->cy0)];
+                lcx = cx;
+                lcy = cy;
+            }
+            int i = (wy - cy * game_CS) * game_CS + (wx - cx * game_CS);
+            Color c = art_WaterColorN((double)ch->depth[i], wx, wy, j->t, (double)ch->wn[i]);
+            o[x * 4] = c.r;
+            o[x * 4 + 1] = c.g;
+            o[x * 4 + 2] = c.b;
+        }
+        lj->frost[y] = frost;
+    }
+}
+
+typedef struct {
+    const terrainJob *t;
+    const Image *land;
+    double was;     // the frost the kept land was painted under
+    uint8_t *dirty; // per column: a cell there has frosted over or thawed since
+    int y0, y1;
+} frostJob;
+
+// frostBand finds the columns whose kept land the change in frost has made wrong: a few cells a frame, each turning
+// when the frost passes its own threshold, by the same test terrainBand paints with.
+static void frostBand(void *ctx, int band) {
+    const frostJob *fj = ctx;
+    const terrainJob *j = fj->t;
+    int s0 = j->x0 + band * (j->x1 - j->x0) / j->bands, s1 = j->x0 + (band + 1) * (j->x1 - j->x0) / j->bands;
+    double now = j->g->dawn, was = fj->was;
+    for (int y = fj->y0; y < fj->y1; y++) {
+        const uint8_t *s = fj->land->pix + (size_t)y * (size_t)fj->land->stride;
+        const int32_t *row = j->d->Row + (size_t)y * (size_t)j->W;
+        const gameChunk *ch = NULL;
+        int lcx = INT_MIN, lcy = INT_MIN;
+        for (int x = s0; x < s1; x++) {
+            if (s[x * 4 + 3] != markFrost || fj->dirty[x]) {
+                continue;
+            }
+            int wx = x + j->ox, wy = row[x];
+            int cx = game_floorDiv(wx, game_CS), cy = game_floorDiv(wy, game_CS);
+            if (ch == NULL || cx != lcx || cy != lcy) {
+                ch = j->cols[(size_t)(cx - j->cx0) * (size_t)j->ncy + (size_t)(cy - j->cy0)];
+                lcx = cx;
+                lcy = cy;
+            }
+            int i = (wy - cy * game_CS) * game_CS + (wx - cx * game_CS);
+            double k = art_Rand01(72, wx, wy);
+            bool a = was > 0 && k < was * (double)ch->rime[i] / 255 * 0.6;
+            bool b = now > 0 && k < now * (double)ch->rime[i] / 255 * 0.6;
+            fj->dirty[x] = a != b;
+        }
+    }
+}
+
+// paint runs terrainBand over some columns: across the cores, or here when there is too little to share out.
+static void paint(terrainJob *tj, int x0, int x1, int stop, int clip, bool carry, bool wide) {
+    tj->x0 = x0;
+    tj->x1 = x1;
+    tj->stop = stop;
+    tj->clip = clip;
+    tj->carry = carry;
+    if (wide) {
+        parallel_for(tj->bands, terrainBand, tj);
+        return;
+    }
+    int bands = tj->bands;
+    tj->bands = 1;
+    terrainBand(tj, 0);
+    tj->bands = bands;
+}
+
+// land paints the ground of an unturned view by way of the kept land: the last frame's ground slid by the camera's
+// move, with only the uncovered edges painted, and any column where frost has come or gone. Each column's lowest
+// cell is painted again after a move up or down, since its face is shaded by how much of it the frame's bottom edge
+// cuts off.
+static void land(const Game *g, GameRenderer *r, terrainJob *tj, int H) {
+    int W = tj->W;
+    Image *frame = tj->img;
+    if (r->ground == NULL || rect_dx(r->ground->rect) != W || rect_dy(r->ground->rect) != H) {
+        image_free(r->ground);
+        r->ground = image_new(frame->rect);
+        r->gvalid = false;
+    }
+    int dx = tj->ox - r->gox, dy = tj->oy - r->goy;
+    bool keep = r->gvalid && r->gseed == g->World->Seed && abs(dx) < W / 2 && abs(dy) < H / 2;
+    tj->img = r->ground;
+    tj->defer = true;
+    int k0 = imax(-dx, 0), k1 = W - imax(dx, 0); // the columns that keep their land
+    uint8_t *dirty = NULL;
+    int ndirty = 0;
+    if (keep && (dx != 0 || dy != 0)) {
+        shift(r->ground->pix, (size_t)r->ground->stride, 4, W, H, dx, dy);
+        shift((uint8_t *)tj->d->Row, (size_t)W * sizeof(int32_t), sizeof(int32_t), W, H, dx, dy);
+    }
+    if (keep && r->gfrost && r->gdawn != g->dawn) {
+        dirty = xcalloc((size_t)W, 1);
+        frostJob fj = {tj, r->ground, r->gdawn, dirty, imax(-dy, 0), H - imax(dy, 0)};
+        tj->x0 = k0;
+        tj->x1 = k1;
+        parallel_for(tj->bands, frostBand, &fj);
+        for (int x = k0; x < k1; x++) {
+            ndirty += dirty[x];
+        }
+        keep = ndirty < W / 4; // past that the whole frame is as quick
+    }
+    if (!keep) {
+        paint(tj, 0, W, 0, H, false, true);
+    } else {
+        if (dx != 0) {
+            paint(tj, dx > 0 ? k1 : 0, dx > 0 ? W : k0, 0, H, false, false);
+        }
+        for (int x = k0; ndirty > 0 && x < k1; x++) {
+            if (dirty[x]) {
+                int end = x + 1;
+                while (end < k1 && dirty[end]) {
+                    end++;
+                }
+                paint(tj, x, end, 0, H, false, false);
+                x = end;
+            }
+        }
+        if (dy != 0) {
+            paint(tj, k0, k1, dy > 0 ? H - dy : H - 1, H, false, true); // the uncovered rows, or just the lowest cell
+        }
+        if (dy < 0) {
+            paint(tj, k0, k1, 0, -dy, true, true);
+        }
+    }
+    free(dirty);
+    tj->img = frame;
+    r->gox = tj->ox;
+    r->goy = tj->oy;
+    r->gseed = g->World->Seed;
+    r->gdawn = g->dawn;
+    r->gvalid = true;
+    landJob lj = {tj, r->ground, xcalloc((size_t)H, 1)};
+    game_inRows(H, landRows, &lj);
+    r->gfrost = memchr(lj.frost, 1, (size_t)H) != NULL;
+    free(lj.frost);
 }
 
 // paintCell draws one cell of a turned view up its screen column, as terrainBand does inline; true once the column
@@ -877,8 +1113,15 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
                      .pcy = pivotY(g),
                      .c = cos(g->yaw),
                      .s = sin(g->yaw),
-                     .quarter = turned && g->yaw == (double)g->View * M_PI / 2 ? g->View & 3 : 0};
-    parallel_for(tj.bands, tj.quarter ? terrainBandQuarter : turned ? terrainBandTurned : terrainBand, &tj);
+                     .quarter = turned && g->yaw == (double)g->View * M_PI / 2 ? g->View & 3 : 0,
+                     .x1 = W,
+                     .clip = H};
+    if (turned || r->fresh) {
+        r->gvalid = false; // these paint straight into the frame and its depths, which the kept land shares
+        parallel_for(tj.bands, tj.quarter ? terrainBandQuarter : turned ? terrainBandTurned : terrainBand, &tj);
+    } else {
+        land(g, r, &tj, H);
+    }
     free(tj.tops);
     lap(r, game_StTerrain, &tm);
     game_Game_drawPrints(g, img, d, ox, oy);

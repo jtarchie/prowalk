@@ -66,6 +66,10 @@ where phones matter most. README.md has setup, controls and the full list of mak
   the sprite; turn 0 faces the camera, 8 right, 16 away, 24 left.
 - The camera turns in quarter turns (`g->yaw`). Anything drawn at a world spot goes through `game_Game_toView` (and
   depth tests compare view rows); taps come back through `game_Game_fromView`. At yaw 0 both are exact identities.
+- An unturned view keeps its land from frame to frame (`land` in `src/game_render.c`): the last frame's ground is slid
+  by the camera's move and only the uncovered edges, the water and any cell whose frost has turned are painted.
+  `test_kept_land` holds it to a fresh painting, pixel for pixel; `GameRenderer.fresh` turns it off. Turned views
+  paint all their land every frame.
 - In the game a creature keeps a heading and eases its turn with `game_easeTurn`; don't flip sprites. A sprite that is
   anchored above its bottom edge (the rowboat) must be ordered by its near edge, as `boatNear` does, or the ground in
   front hides its lower half. Seats do it per facing with `nearRows`, since an end-on log reaches far past its middle.

@@ -92,6 +92,100 @@ static void test_single_threaded_chunks(void) {
     game_Game_free(h);
 }
 
+// test_kept_land: a frame drawn from the land kept from the last one is the frame drawn with all its land painted
+// afresh, pixel for pixel and depth for depth: through walks every way, standing, frost coming off at dawn, a turn of
+// the view and back, and a change of the frame's size.
+static void test_kept_land(void) {
+    Game *g = game_New(7);
+    g->Sky->Day = 0.198; // frost begins to lift a few seconds in
+    // the kept land's hard cases are tall faces cut by the frame's bottom edge and ground cold enough to frost: start
+    // on the steepest cold ground within reach
+    double best = 0;
+    for (int y = -6000; y <= 6000; y += 150) {
+        for (int x = -6000; x <= 6000; x += 150) {
+            WorldTheme th;
+            ArtSample a = world_World_At(g->World, x, y, &th);
+            if (th.Cold < 0.3 || a.WaterH > a.H) {
+                continue;
+            }
+            double rise = fabs(world_World_Surface(g->World, x, y + 30) - world_World_Surface(g->World, x, y - 30));
+            if (rise > best) {
+                best = rise;
+                g->Player.X = g->camX = x;
+                g->Player.Y = g->camY = y;
+            }
+        }
+    }
+    CHECK(best > 20, "no steep cold ground found: only a %.0f px rise", best);
+    // the world's steepest step is about 7 px, so no face is tall enough to be shaded by its height; raise walls
+    // across the walk, so one is cut by the frame's bottom edge as the view moves over it
+    for (int k = 0; k < 13 * 6; k++) {
+        int wy = (int)g->Player.Y - 200 + k / 6 * 48 + k % 6; // thirteen walls, each six rows deep
+        int cy = game_floorDiv(wy, game_CS), x0 = (int)g->Player.X - 500;
+        for (int cx = game_floorDiv(x0, game_CS); cx <= game_floorDiv(x0 + 1000, game_CS); cx++) {
+            gameChunk *ch = game_Chunks_get(g->Chunks, cx, cy);
+            for (int lx = 0; lx < game_CS; lx++) {
+                ch->surf[(wy - cy * game_CS) * game_CS + lx] += 30;
+            }
+            ch->peak = 400; // above any wall, which is all a chunk's peak has to be
+        }
+    }
+    int w = 240, h = 200;
+    GameRenderer *r[2] = {game_NewRenderer(w, h), game_NewRenderer(w, h)};
+    r[1]->fresh = true;
+    const GameInput walk[] = {{.DX = 1},
+                              {.DY = 1},
+                              {0},
+                              {.DX = -1, .DY = -0.5},
+                              {.DX = 0.3, .DY = -1},
+                              {.Turn = 1},
+                              {.DX = 1, .DY = 0.4},
+                              {.Turn = -1},
+                              {.DX = -1},
+                              {.DX = 0.5, .DY = 1}};
+    int steps = 1500, bad = 0, first = -1, frosty = 0, cut = 0, oy = 0;
+    for (int i = 0; i < steps; i++) {
+        int leg = i * 10 / steps;
+        GameInput in = walk[leg];
+        if (in.Turn != 0 && i != leg * steps / 10) {
+            in.Turn = 0; // a turn is one press; the rest of its leg lets the view come round
+        }
+        if (i == steps / 2) {
+            w = 200, h = 300;
+            for (int k = 0; k < 2; k++) {
+                game_Renderer_free(r[k]);
+                r[k] = game_NewRenderer(w, h);
+            }
+            r[1]->fresh = true;
+        }
+        game_Game_Update(g, in);
+        game_Game_Draw(g, r[0]);
+        game_Game_Draw(g, r[1]);
+        frosty += r[0]->gfrost;
+        // a tall face cut by the bottom edge while the view moves up: a run of one cell up the frame's last rows
+        const int32_t *row = r[1]->depth->Row;
+        for (int x = 0; g->yaw == 0 && g->view.oy < oy && x < w; x++) {
+            if (row[(h - 1) * w + x] == row[(h - 9) * w + x]) {
+                cut++;
+                break;
+            }
+        }
+        oy = g->view.oy;
+        size_t n = (size_t)w * (size_t)h;
+        if (memcmp(r[0]->Img->pix, r[1]->Img->pix, n * 4) != 0 ||
+            memcmp(r[0]->depth->Row, r[1]->depth->Row, n * sizeof(int32_t)) != 0) {
+            bad++;
+            first = first < 0 ? i : first;
+        }
+    }
+    CHECK(bad == 0, "%d of %d frames differ from a fresh painting, the first at step %d", bad, steps, first);
+    CHECK(cut > 0, "no tall face met the bottom edge on a move up: that repaint went untested");
+    CHECK(frosty > steps / 10, "only %d frames had ground that takes frost: the dawn went untested", frosty);
+    game_Renderer_free(r[0]);
+    game_Renderer_free(r[1]);
+    game_Game_free(g);
+}
+
 // test_mouse_follow: a mouse that moved is a destination with no click, the walker stops there, and a finger isn't.
 static void test_mouse_follow(void) {
     for (int follow = 0; follow < 2; follow++) {
@@ -2266,6 +2360,7 @@ int main(void) {
     RUN(test_pace);
     RUN(test_bake_independent_of_order);
     RUN(test_single_threaded_chunks);
+    RUN(test_kept_land);
     RUN(test_mouse_follow);
     RUN(test_far_goal_hurries);
     RUN(test_long_walk_memory_bounded);
