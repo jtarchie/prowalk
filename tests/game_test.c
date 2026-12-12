@@ -411,7 +411,7 @@ static void test_dog_script_errors_are_survivable(void) {
     snprintf(dogPath, sizeof dogPath, "%s/dog.lua", dir);
     snprintf(animals, sizeof animals, "%s/no_such_animals.lua", dir); // its folder is where dog.lua is looked for
     FILE *f = fopen(dogPath, "w");
-    fputs("characters.dog = { stay = 7, bye = 3, tick = function(d) d.X = 1e9 error('woof') end }\n", f);
+    fputs("characters.dog = { stay = 7, bye = 3, doing = 'nap', tick = function(d) d.X = 1e9 error('woof') end }\n", f);
     fclose(f);
     CHECK(game_Script_Load(animals), "a dog script that only fails when run still loads: %s", game_Script_Error());
     unlink(dogPath);
@@ -423,6 +423,8 @@ static void test_dog_script_errors_are_survivable(void) {
     game_Game_Update(g, (GameInput){.DX = 1});
     CHECK(g->dog != NULL && g->dog->X == x0, "a failed tick should leave the dog where it was");
     CHECK(strstr(game_Script_Error(), "woof") != NULL, "the error should be there to show: %s", game_Script_Error());
+    CHECK(strstr(game_Script_Error(), "\"nap\"") != NULL, "the error should name the behaviour: %s",
+          game_Script_Error());
     CHECK(game_Script_Load("scripts/animals.lua") && game_Script_Error()[0] == 0, "the real scripts should load again");
     for (int i = 0; i < 120; i++) {
         game_Game_Update(g, (GameInput){.DX = 1});

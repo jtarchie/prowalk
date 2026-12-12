@@ -11,8 +11,10 @@ function tick(world)
     failed[name] = nil
     local who = world[name]
     if who then
-      local ok, err = pcall(characters[name].tick, who, world)
-      if not ok then failed[name] = err or "failed" end
+      local c = characters[name]
+      local ok, err = pcall(c.tick, who, world)
+      -- a character that works through named behaviours says which one it was in
+      if not ok then failed[name] = (c.doing and '"' .. c.doing .. '" ' or "") .. tostring(err or "failed") end
     end
   end
   return failed

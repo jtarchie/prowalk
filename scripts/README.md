@@ -90,7 +90,28 @@ leaves in `X, Y, tx, ty, HX, HY, dist, wait, watch, moving, fleeing, startled, h
 
 The numbers at the top are the place to start: `dog.stay` is how long a dog walks with you before it heads home and
 `dog.bye` how long its goodbye lasts, both in ticks; below them are how far behind it keeps (`back`), how far away it
-loses you (`lost_at`), and how deep the water is before it swims (`swim_in`, `swim_out`).
+loses you (`lost_at`), how deep the water is before it swims (`swim_in`, `swim_out`), and its speeds (`trot`, `amble`, `potter`).
+
+What the dog does is the list `dog.behaviours`, most pressing first: saying goodbye, going home, lost, lying down by a
+sitting walker, waiting ashore, following, pausing, pottering. Each tick the dog does the first one whose `when` is
+true. To teach it something new, add a row where it belongs in that order:
+
+```lua
+{
+  name = "shelter",
+  when = function(d, world, toP) return world.rain > 0.5 and toP < 40 end,
+  go = function(d, world, toP)
+    d.tx, d.ty = world.walker.X, world.walker.Y + 6
+    return amble
+  end,
+},
+```
+
+`when(d, world, toP)` answers yes or no; `toP` is how far the dog is from the walker. `go(d, world, toP)` sets where the
+dog is heading (`d.tx, d.ty`) and returns how fast to go there, in pixels a tick; the script then walks it there, slower
+up a bank and swimming where it is deep. `go` may also return `true` second if the dog is trotting at heel and `true`
+third if its nose is down. Returning nothing means the dog has done all it will this tick. If a behaviour fails, the
+card names it.
 
 The game calls `characters.dog.tick(d, world)` once a tick while a dog is with you. Setting `d.gone = true` sends it
 back to doze where it was found. If the script fails part-way through a tick the dog stays where it was, but anything
