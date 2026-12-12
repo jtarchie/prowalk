@@ -169,6 +169,7 @@ typedef struct {
     bool threaded; // background bakers; the single-threaded web build bakes its queue a little each Collect instead
     VEC(gameBakeReq) queue;
     VEC(gameChunk *) dead[2]; // evicted chunks wait two frames, since last frame's hits still point at their sprites
+    VEC(World *) warm;        // Warm's bakers keep their worlds, whose landmarks and trails are most of a cold bake
 } GameChunks;
 
 #define game_bakers 3

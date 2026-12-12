@@ -5,9 +5,9 @@
 #include <string.h>
 
 #define grid 4
-#define maxNodes (1 << 19)
-#define highFrom 0.60     // FBM level where a highland starts to rise
-#define riverFloor (-1.4) // wadeable, so walking off the trails never stalls at a river; trails cross on bridges
+#define maxNodes (1 << 15) // hundreds of chunks of corners; 1<<19 made each World hold ~75 MB
+#define highFrom 0.60      // FBM level where a highland starts to rise
+#define riverFloor (-1.4)  // wadeable, so walking off the trails never stalls at a river; trails cross on bridges
 
 World *world_New(uint64_t seed) {
     World *w = xcalloc(1, sizeof *w);

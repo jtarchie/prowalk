@@ -54,6 +54,27 @@ static void test_bake_independent_of_order(void) {
     world_World_free(w2);
 }
 
+// test_warm_kept_worlds: Warm's kept worlds have baked elsewhere first, and must bake what a fresh world would.
+static void test_warm_kept_worlds(void) {
+    World *w = world_New(7), *fresh = world_New(7);
+    GameChunks *c = game_NewChunksThreaded(w, false);
+    game_Chunks_Warm(c, 0, 3, 0, 3);
+    game_Chunks_Warm(c, 9, 12, -2, 1);
+    bool same = true;
+    for (int cy = -2; cy <= 1; cy++) {
+        for (int cx = 9; cx <= 12; cx++) {
+            gameChunk *a = game_Chunks_peek(c, cx, cy), *b = game_bake(fresh, cx, cy);
+            same = same && a != NULL && memcmp(a->surf, b->surf, sizeof a->surf) == 0 &&
+                   memcmp(a->col, b->col, sizeof a->col) == 0 && a->things.len == b->things.len;
+            game_chunk_free(b);
+        }
+    }
+    CHECK(same, "a chunk Warm baked on a kept world differs from a fresh bake");
+    game_Chunks_free(c);
+    world_World_free(w);
+    world_World_free(fresh);
+}
+
 static void wakeAll(Game *g) {
     int x = (int)g->Player.X, y = (int)g->Player.Y, r = 700;
     game_Chunks_Warm(g->Chunks, game_floorDiv(x - r, game_CS), game_floorDiv(x + r, game_CS),
@@ -2334,6 +2355,7 @@ static void test_wander_through_places(void) {
 int main(void) {
     RUN(test_pace);
     RUN(test_bake_independent_of_order);
+    RUN(test_warm_kept_worlds);
     RUN(test_single_threaded_chunks);
     RUN(test_kept_land);
     RUN(test_mouse_follow);

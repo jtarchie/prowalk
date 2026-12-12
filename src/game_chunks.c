@@ -114,6 +114,10 @@ void game_Chunks_free(GameChunks *c) {
         }
         vec_free(&c->dead[k]);
     }
+    for (int i = 0; i < c->warm.len; i++) {
+        world_World_free(c->warm.data[i]);
+    }
+    vec_free(&c->warm);
     map_free(&c->m);
     map_free(&c->pending);
     vec_free(&c->queue);
@@ -489,19 +493,18 @@ gameChunk *game_Chunks_at(GameChunks *c, int wx, int wy, int *i) {
 }
 
 typedef struct {
-    uint64_t seed;
+    World **ws;
     const gameKey *keys;
     gameChunk **out;
     int nkeys, n;
 } warmJob;
 
+// each worker takes a run of neighbouring keys, so its world works out the landmarks and trails of one patch, not all
 static void warmWorker(void *ctx, int i) {
     const warmJob *j = ctx;
-    World *w = world_New(j->seed);
-    for (int k = i; k < j->nkeys; k += j->n) {
-        j->out[k] = game_bake(w, j->keys[k].x, j->keys[k].y);
+    for (int k = i * j->nkeys / j->n; k < (i + 1) * j->nkeys / j->n; k++) {
+        j->out[k] = game_bake(j->ws[i], j->keys[k].x, j->keys[k].y);
     }
-    world_World_free(w);
 }
 
 // Warm bakes every missing chunk in the given ranges at once, across all cores, each baker with its own world.
@@ -518,7 +521,12 @@ void game_Chunks_Warm(GameChunks *c, int cx0, int cx1, int cy0, int cy1) {
         return;
     }
     gameChunk **out = xcalloc((size_t)keys.len, sizeof(gameChunk *));
-    warmJob j = {c->w->Seed, keys.data, out, keys.len, imax(1, num_cpu())};
+    int n = imax(1, num_cpu());
+    while (n > 1 && c->warm.len < n) {
+        vec_push(&c->warm, world_New(c->w->Seed));
+    }
+    // no threads: the main world has already seen this land
+    warmJob j = {n > 1 ? c->warm.data : &c->w, keys.data, out, keys.len, n};
     parallel_for(j.n, warmWorker, &j);
     for (int k = 0; k < keys.len; k++) {
         out[k]->used = c->frame;
