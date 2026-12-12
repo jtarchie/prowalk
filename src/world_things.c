@@ -16,7 +16,10 @@ bool world_Thing_Eq(const WorldThing *a, const WorldThing *b) {
 }
 
 // Cell decides what, if anything, grows in a scatter cell.
-WorldThing world_World_Cell(World *w, int cx, int cy) {
+WorldThing world_World_Cell(World *w, int cx, int cy) { return world_World_CellOn(w, cx, cy, NULL, 0); }
+
+// CellOn is Cell given the trails within 7 px of its thing's spot, which a chunk bake has; NULL finds them.
+WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, int nsegs) {
     uint64_t s = w->Seed;
     uint64_t h = art_Hash(s + 6, cx, cy);
     int wx = cx * world_CellW + (int)(h % world_CellW), wy = cy * world_CellH + (int)((h >> 8) % world_CellH);
@@ -31,7 +34,8 @@ WorldThing world_World_Cell(World *w, int cx, int cy) {
     double depth = sm.WaterH - sm.H;
     WorldLandmark l = world_World_Landmark(w, world_floorDiv(wx, world_LmW), world_floorDiv(wy, world_LmH));
     if (hypot((double)wx - l.X, (double)wy - l.Y) < world_Landmark_clearing(&l) ||
-        world_World_PathDist(w, (double)wx, (double)wy) < 7) {
+        (segs ? world_SegDist(segs, nsegs, (double)wx, (double)wy) : world_World_PathDist(w, (double)wx, (double)wy)) <
+            7) {
         return (WorldThing){0}; // keep trails and landmark clearings open
     }
     if ((l.Kind == world_LLighthouse || l.Kind == world_LWreck) && hypot((double)wx - l.FX, (double)wy - l.FY) < 26) {

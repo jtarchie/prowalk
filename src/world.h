@@ -192,6 +192,7 @@ int world_Sign_Arms(uint64_t var, int turns[2]);                   // unpacks Si
 WorldThings world_Landmark_Things(const WorldLandmark *self);                         // caller vec_frees
 WorldSegs world_World_Segments(World *w, double x0, double y0, double x1, double y1); // caller vec_frees
 double world_SegDist(const WorldSeg *segs, int n, double x, double y);
+WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, int nsegs);
 double world_World_PathWidth(const World *w, double x, double y);
 double world_World_PathDist(World *w, double x, double y);
 #define world_TrailN 28 // stretches in one trail

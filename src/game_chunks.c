@@ -355,14 +355,19 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     double *gh = xmalloc(sizeof(double) * side * side);
     ArtSample *smp = xmalloc(sizeof(ArtSample) * CS * CS);
     WorldTheme *thm = xmalloc(sizeof(WorldTheme) * CS * CS);
-    for (int y = 0; y < side; y++) {
-        for (int x = 0; x < side; x++) {
-            WorldTheme th;
-            ArtSample s = world_World_At(w, x0 + x - m, y0 + y - m, &th);
-            gh[y * side + x] = s.H;
-            if (x >= m && y >= m && x < CS + m && y < CS + m) {
-                smp[(y - m) * CS + (x - m)] = s;
-                thm[(y - m) * CS + (x - m)] = th;
+    // in 4x4 blocks of the world's grid, so each block's four corners are looked up once rather than once a row
+    for (int by = game_floorDiv(y0 - m, 4) * 4 - (y0 - m); by < side; by += 4) {
+        for (int bx = game_floorDiv(x0 - m, 4) * 4 - (x0 - m); bx < side; bx += 4) {
+            for (int y = imax(by, 0); y < imin(by + 4, side); y++) {
+                for (int x = imax(bx, 0); x < imin(bx + 4, side); x++) {
+                    WorldTheme th;
+                    ArtSample s = world_World_At(w, x0 + x - m, y0 + y - m, &th);
+                    gh[y * side + x] = s.H;
+                    if (x >= m && y >= m && x < CS + m && y < CS + m) {
+                        smp[(y - m) * CS + (x - m)] = s;
+                        thm[(y - m) * CS + (x - m)] = th;
+                    }
+                }
             }
         }
     }
@@ -415,7 +420,6 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             }
         }
     }
-    vec_free(&segs);
     free(gh);
     free(smp);
     free(thm);
@@ -455,15 +459,17 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             }
         }
     }
-    for (int cy2 = game_floorDiv(y0, world_CellH) - 1; cy2 <= game_floorDiv(y0 + CS, world_CellH) + 1; cy2++) {
-        for (int cx2 = game_floorDiv(x0, world_CellW) - 1; cx2 <= game_floorDiv(x0 + CS, world_CellW) + 1; cx2++) {
-            WorldThing t = world_World_Cell(w, cx2, cy2);
+    // a cell's thing stays inside its cell, so only cells overlapping the chunk can add one
+    for (int cy2 = game_floorDiv(y0, world_CellH); cy2 <= game_floorDiv(y0 + CS - 1, world_CellH); cy2++) {
+        for (int cx2 = game_floorDiv(x0, world_CellW); cx2 <= game_floorDiv(x0 + CS - 1, world_CellW); cx2++) {
+            WorldThing t = world_World_CellOn(w, cx2, cy2, segs.data, segs.len);
             if (t.Kind != world_None && INSIDE(t)) {
                 vec_push(&ch->things, t);
             }
         }
     }
 #undef INSIDE
+    vec_free(&segs);
     decks(w, ch, x0, y0);
     for (int i = 0; i < ch->things.len; i++) {
         WorldThing *t = &ch->things.data[i];

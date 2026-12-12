@@ -147,6 +147,29 @@ static void test_bench(void) {
     world_World_free(w);
 }
 
+// test_cell_on_chunk_trails: a chunk bake hands each cell the trails it found round the chunk, which must decide the
+// same as looking them up afresh; trails crossing the chunk make sure some cells are kept clear.
+static void test_cell_on_chunk_trails(void) {
+    World *w = world_New(7);
+    int differ = 0, near = 0;
+    for (int k = 0; k < 400; k++) {
+        int x0 = (k % 20 - 10) * 64, y0 = (k / 20 - 10) * 64;
+        WorldSegs segs = world_World_Segments(w, x0 - 8, y0 - 8, x0 + 72, y0 + 72);
+        near += segs.len > 0;
+        for (int cy = world_floorDiv(y0, world_CellH); cy <= world_floorDiv(y0 + 63, world_CellH); cy++) {
+            for (int cx = world_floorDiv(x0, world_CellW); cx <= world_floorDiv(x0 + 63, world_CellW); cx++) {
+                WorldThing a = world_World_Cell(w, cx, cy), b = world_World_CellOn(w, cx, cy, segs.data, segs.len);
+                bool inside = a.WX >= x0 && a.WX < x0 + 64 && a.WY >= y0 && a.WY < y0 + 64; // the bake keeps only these
+                differ += inside && !world_Thing_Eq(&a, &b);
+            }
+        }
+        vec_free(&segs);
+    }
+    CHECK(near > 20, "only %d of 400 chunks had a trail near: the test proves nothing", near);
+    CHECK(differ == 0, "%d cells decided differently on the chunk's trails", differ);
+    world_World_free(w);
+}
+
 // test_animals_keep_to_their_places: each of the newer animals turns up, and only where it belongs.
 static void test_animals_keep_to_their_places(void) {
     World *w = world_New(7);
@@ -388,6 +411,7 @@ int main(void) {
     RUN(test_deterministic_across_visit_order);
     RUN(test_reachable_in_all_directions);
     RUN(test_docks_stay_clear);
+    RUN(test_cell_on_chunk_trails);
     RUN(test_edge_eviction);
     RUN(test_animals_keep_to_their_places);
     RUN(test_highlands_are_some_of_the_world);
