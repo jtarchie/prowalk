@@ -57,55 +57,55 @@ enum { TOUCH_ROW = 28, BUTTON = 30, UI_MARGIN = 6 }; // touch rows and the ? but
 struct App {
     Game *g;
     GameRenderer *r, *rw; // rw is the wide view, made at whatever size the window needs
-    int frames, max_frames;
-    bool hud;
-    double *work; // per-frame update+draw seconds, for the smoke-test report
-    int nwork;
+    double *work;         // per-frame update+draw seconds, for the smoke-test report
     double upd;
     SoundSynth *synth;
     Image *prev; // the last game frame at the old zoom, kept for the dissolve
-    Point prev_at;
-    int prev_k;
-    bool wide;
-    int fade;
-    char shot[1024];
-    char save_path[1024];
-    Point fit, fit_size; // where the frame sits in the window, and its scale, from the last draw
-    int fit_k;
-    bool touch;
-    int base_k;
-    Image *ui; // the cards, drawn at the normal view's scale
+    Image *ui;   // the cards, drawn at the normal view's scale
     Image *cursor;
     Image *last; // the game image shown last frame, for the dissolve
+    time_t wall; // the clock at the last tick: a long gap is time away (a hidden tab, a sleeping laptop)
+    double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
+    const Image *tex[TEX_COUNT];
+    int frames, max_frames;
+    int nwork;
+    int prev_k;
+    int fade;
+    int fit_k;
+    int base_k;
     int hint_t;
+    int frame_n;
+    int begin_t; // frames left of the card fading out
+    int ui_k;
+    int ndraws;
+    Point prev_at;
+    Point fit, fit_size; // where the frame sits in the window, and its scale, from the last draw
     Point last_cursor;
+    Point ui_at;     // where the card layer sits in the window, and its scale, from the last draw
+    int inset[4];    // top, right, bottom, left in screen pixels: the notch and the home bar
+    int ui_inset[4]; // the same in card-layer pixels, from the last draw
+    AppDraw draws[TEX_COUNT];
+    bool hud;
+    bool wide;
+    bool touch;
     bool cursor_hidden, fullscreen_toggle;
     bool help;       // the controls card, held open by ? until ? again
     bool touch_seen; // a finger has been used: the touch card and the ? button replace the keyboard card
     bool first_touch;
     bool finger; // a finger is down right now; touch above means the pointer was last a finger
     bool fs_supported, fs_on;
-    char row_text[T_ROWS][32];
-    char act_text[64];
-    char spoken[192]; // what the cards say, for a screen reader
-    time_t wall;      // the clock at the last tick: a long gap is time away (a hidden tab, a sleeping laptop)
-    bool fill;        // the view takes the screen's shape (phones) instead of the fixed 480x270
-    int inset[4];     // top, right, bottom, left in screen pixels: the notch and the home bar
-    int ui_inset[4];  // the same in card-layer pixels, from the last draw
-    char version[48];
-    double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
-    int frame_n;
-    char frame_text[48];                       // the last full window, for the info card
+    bool fill; // the view takes the screen's shape (phones) instead of the fixed 480x270
     bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering on hold
-    int begin_t;                               // frames left of the card fading out
     bool mouse_was, mouse_ui;                  // the button was down last tick; this click landed on the look button
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
-    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
-    int ui_k;
-    const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
-    AppDraw draws[TEX_COUNT];
-    int ndraws;
+    char version[48];
+    char frame_text[48]; // the last full window, for the info card
+    char act_text[64];
+    char spoken[192]; // what the cards say, for a screen reader
+    char row_text[T_ROWS][32];
+    char shot[1024];
+    char save_path[1024];
 };
 
 App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const char *save_path, bool resumed) {
