@@ -32,7 +32,10 @@ where phones matter most. README.md has setup, controls and the full list of mak
   into a strip of the whole circle (terrain near to far, then nearby things' own sprites), and each frame paints the
   sky behind it: colours by the sun's height (`game_Sky_Sun`, which must stay in step with `lightKeys`), the land's
   own cloud field under a thin high cloud that is always there (so a clear sky is never bare, and sunsets have
-  something to light), the world's seeded stars. The same stars are laid on still water in the land view. While up,
+  something to light), the world's seeded stars. The sky is laid out as a Mercator map (a column is one bearing, a
+  row one height), which is what lets the land's clouds stand up as heaps for one sweep up each column: don't change
+  the projection without replacing that sweep. Near sunrise and sunset the view swings to face the sun
+  (`sunSwing`) unless the player has turned it, and land toward the sun goes dark against it. The same stars are laid on still water in the land view. While up,
   `game_Game_look` swallows the input before anything else reads it; the idle walker looks up only when
   `g->AutoLook` is set, which the app leaves off in smoke runs.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.

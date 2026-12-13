@@ -131,6 +131,7 @@ double game_Sky_TimeOfDay(const GameSky *s);
 void game_Sky_Light(const GameSky *s, double *r, double *g, double *b, double *night); // any may be NULL
 // Sun is how high the sun stands and its bearing, both in radians; bearing 0 is the way the first view faces, right +.
 void game_Sky_Sun(const GameSky *s, double *alt, double *az);
+double game_Sky_SunEdge(const GameSky *s); // the bearing of today's sunrise in the morning, sunset after noon
 void game_Sky_Clock(const GameSky *s, int *h, int *m);
 
 // ---------- chunks.go ----------
@@ -481,6 +482,7 @@ typedef struct {
     int lookAfter;         // what waits for the tilt back down: game_lookStand or game_lookWander
     bool lookHeld;         // the button was down last tick, so a held press looks down only once
     bool lookTurned;       // the view was turned while up: the land needs baking before it shows again
+    bool lookOwn;          // and so the facing is the player's own: the sky no longer turns to a low sun for them
     bool AutoLook;         // the idle walker may look up from a seat by itself; off in tests and smoke runs
     struct gameLook *look; // the stars, and the land round the walker as the sky view sees it
 } Game;

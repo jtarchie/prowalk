@@ -141,6 +141,7 @@ void game_Game_look(Game *g, GameInput *in); // before anything else reads the i
 void game_Game_lookIdle(Game *g);            // the idle walker has just sat down: it may look up
 void game_Game_lookTrace(Game *g, GameRenderer *r, bool all);
 void game_Game_drawLook(Game *g, GameRenderer *r);
+double game_Game_lookYaw(const Game *g); // the bearing the sky view last faced
 void game_Game_drawLand(Game *g, GameRenderer *r);
 void game_Game_starsInWater(Game *g, const Image *img, const ArtDepth *d, int ox, int oy, double t);
 void game_Game_starsShine(Game *g, Image *img);

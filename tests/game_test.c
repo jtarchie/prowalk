@@ -2105,7 +2105,7 @@ static uint64_t skyAt(uint64_t seed, double day, int turns, double *sunX) {
             const uint8_t *q = r->Img->pix + image_off(r->Img, x, y);
             pale += y < 200 && q[0] > 190 && q[1] > 190 && q[2] > 190;
             warm += y < 200 && q[0] > q[2] + 50;
-            if (q[0] == 255 && q[1] > 170 && q[0] + q[1] + q[2] > best) {
+            if (q[0] == 255 && q[1] > 170 && q[2] < q[1] - 15 && q[0] + q[1] + q[2] > best) { // warm: not a white cloud
                 best = q[0] + q[1] + q[2];
                 sunX[0] = x;
             }
@@ -2164,6 +2164,77 @@ static void test_sky_never_bare(void) {
     CHECK(skyWarm > 0.4, "facing the sunset, only %.0f%% of the sky is warm", skyWarm * 100);
     skyAt(7, 0.5, 0, &sx);
     CHECK(skyWarm < 0.05, "a noon sky should not be sunset-coloured: %.0f%%", skyWarm * 100);
+}
+
+// test_look_faces_sunset: looking up near sunset the sky swings to put the sun a third of the way in, comes back with
+// the tilt down, leaves a noon view alone, and gives way to the player's own turn.
+static void test_look_faces_sunset(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    g->Player.X = 69;
+    g->Player.Y = -54;
+    g->Sky->Now = game_weathers[0];
+    g->Sky->Target = 0;
+    g->Sky->hold = 1 << 30;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    double alt, az, third = 480.0 / 6 / (1440 / (2 * M_PI));
+    for (int pass = 0; pass < 2; pass++) {
+        g->Sky->Day = pass == 0 ? 0.5 : 0.815;
+        game_Game_Update(g, (GameInput){.Look = true});
+        for (int i = 0; i < 140; i++) {
+            game_Game_Update(g, (GameInput){0});
+            game_Game_Draw(g, r);
+        }
+        game_Sky_Sun(g->Sky, &alt, &az);
+        double off = remainder(game_Game_lookYaw(g) - g->yaw, 2 * M_PI);
+        if (pass == 0) {
+            CHECK(g->tilt >= 1 && fabs(off) < 1e-9, "a noon look should face as the land does: off by %.3f", off);
+        } else {
+            CHECK(near(remainder(game_Sky_SunEdge(g->Sky) - game_Game_lookYaw(g), 2 * M_PI), -third, 0.02) &&
+                      fabs(remainder(az - game_Sky_SunEdge(g->Sky), 2 * M_PI)) < 0.06,
+                  "a sunset look should put where the sun sets a third in from the left: sun %.3f, facing %.3f", az,
+                  off);
+        }
+        game_Game_Update(g, (GameInput){.Look = true});
+        for (int i = 0; i < 57; i++) {
+            game_Game_Update(g, (GameInput){0});
+            game_Game_Draw(g, r);
+        }
+        off = remainder(game_Game_lookYaw(g) - g->yaw, 2 * M_PI);
+        CHECK(g->tilt > 0 && g->tilt < 0.05 && fabs(off) < 0.03, "pass %d: back down, the sky is %.3f off the land",
+              pass, off);
+        for (int i = 0; i < 10; i++) {
+            game_Game_Update(g, (GameInput){0});
+            game_Game_Draw(g, r);
+        }
+    }
+    // a sunset that begins under a look already up pans the view to it
+    g->Sky->Day = 0.7;
+    game_Game_Update(g, (GameInput){.Look = true});
+    for (int i = 0; i < 500; i++) {
+        g->Sky->Day = i < 140 ? 0.7 : 0.815;
+        game_Game_Update(g, (GameInput){0});
+        game_Game_Draw(g, r);
+        CHECK(i != 139 || fabs(remainder(game_Game_lookYaw(g) - g->yaw, 2 * M_PI)) < 1e-9,
+              "an afternoon look should face as the land does");
+    }
+    game_Sky_Sun(g->Sky, &alt, &az);
+    CHECK(near(remainder(game_Sky_SunEdge(g->Sky) - game_Game_lookYaw(g), 2 * M_PI), -third, 0.03),
+          "the view should have panned to the sunset: sun %.3f, facing %.3f", az, game_Game_lookYaw(g));
+    game_Game_Update(g, (GameInput){.Look = true});
+    for (int i = 0; i < 80; i++) {
+        game_Game_Update(g, (GameInput){0});
+        game_Game_Draw(g, r);
+    }
+    game_Game_Update(g, (GameInput){.Look = true});
+    for (int i = 0; i < 200; i++) {
+        game_Game_Update(g, (GameInput){.Turn = i == 120});
+        game_Game_Draw(g, r);
+    }
+    CHECK(g->View == 1 && fabs(remainder(game_Game_lookYaw(g) - g->yaw, 2 * M_PI)) < 1e-9,
+          "the player's own turn should win over the sunset: view %d, sky %.3f, land %.3f", g->View,
+          game_Game_lookYaw(g), g->yaw);
+    freeBoth(g, r);
 }
 
 // test_look_keeps_land: after the sky, and a turn made under it, the kept land still matches a fresh painting.
@@ -3066,6 +3137,7 @@ int main(void) {
     RUN(test_look_up_holds);
     RUN(test_same_sky);
     RUN(test_sky_never_bare);
+    RUN(test_look_faces_sunset);
     RUN(test_look_keeps_land);
     RUN(test_idle_looks_up);
     RUN(test_flock_keeps_one_height);

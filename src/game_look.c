@@ -8,17 +8,19 @@ enum {
     lookTicks = 60,   // the tilt takes a second each way
     lookWait = 18,    // and waits this long first, while the land ahead is traced a little each frame
     lookStars = 4200, // one sky per world
-    lookPW = 1440,    // the land strip's columns: the whole circle, a quarter of a degree each
+    lookPW = 1440,    // the land strip's columns in a wide frame: the whole circle, a quarter of a degree each
+    lookMaxPW = 4096, // and the most it has, on an upright phone, whose view is narrower and so finer
     lookLow = 40,     // rows of land kept under the horizon
     lookFar = 2400,   // how far out the skyline is traced, in world pixels
     lookEye = 8,      // the eye's height over the ground the walker sits on
     lookNear = 300,   // trees and other standing things are drawn out to here
     lookGrid = 4,     // clouds are worked out every fourth pixel and smoothed between
 };
-#define lookFx ((double)lookPW / (2 * M_PI)) // sky pixels per radian across: 120 degrees fill a 480 px frame
+#define lookFx ((double)lookPW / (2 * M_PI)) // a wide frame's pixels per radian: 120 degrees fill a 480 px frame
 #define lookHighH 1400.0                     // the thin high cloud that is always there, and shades nothing
 #define lookHighAt 0.47                      // how thick that cloud's noise must be to show
 #define lookCloudH 420.0                     // how high the clouds that shade the land float over the walker
+#define lookMinAlt 0.03                      // the sine of the height under which they are lost in the haze
 
 typedef struct {
     float x, y, z, b;
@@ -40,22 +42,27 @@ struct gameLook {
     bool made;
     uint64_t seed;
     lookStar stars[lookStars];
-    double gal[3];          // the pole of the band most faint stars keep to
-    Image *pano;            // the land as a strip of the whole circle: its day colour, and in alpha how far off it is
-    uint8_t state[lookPW];  // per column: 0 not traced, 1 land traced, 2 standing things drawn too
-    uint16_t ridge[lookPW]; // the highest land row in each column
-    int ph, hz, fh;         // the strip's rows, its horizon row, and the frame height it was shaped for
-    double fy;              // rows per radian of height
-    double px, py, z0;      // where it was traced from
+    double gal[3];            // the pole of the band most faint stars keep to
+    Image *pano;              // the land as a strip of the whole circle: its day colour, and in alpha how far off it is
+    uint8_t state[lookMaxPW]; // per column: 0 not traced, 1 land traced, 2 standing things drawn too
+    uint16_t ridge[lookMaxPW]; // the highest land row in each column
+    int pw, ph, hz, fw, fh;    // the strip's columns and rows, its horizon row, and the frame it was shaped for
+    double fy, f;              // the strip's rows per radian of height, and the camera's pixels per radian
+    double swing, aim, sil;    // how far the view has turned to face a low sun and is turning to, and how backlit
+    double px, py, z0;         // where it was traced from
     bool valid, placed;
     int fill;         // how far round the rest of the circle has been traced in the background
     double lift, yaw; // rows the horizon is pushed down so a hollow still shows sky, and the eased facing
     uint8_t *mask;    // this frame: 0 open sky, 1 cloud, 2 thin high cloud, 255 land
-    float *cloud, *cir, *cosd, *band;
+    float *cloud, *slope, *cir, *colS, *colC;
+    float *dens;   // this frame: how thick the land's cloud is over each pixel's spot on the cloud base
+    uint16_t *hit; // and the row of the heap seen there: its own for an underside, one below for a side or a top
+    double *lim;   // per row, the tangent of the height a heap's top reaches; then each row's own tangent
+    int *stk;
     int *pcol;
     int mw, mh;
-    double cirYaw, cirHz; // the view the high cloud was last worked out for
-    int cirTurn;          // which twelfth of its rows is worked out this frame
+    double cirYaw, cirHz; // the view the cloud grids were last worked out for
+    int cirTurn, cirFrom; // which share of their rows is worked out this frame, and the first row they hold
     VEC(lookWet) wet;     // stars lying on still water in the land view's last frame
 };
 
@@ -67,8 +74,13 @@ void game_look_free(struct gameLook *l) {
     free(l->mask);
     free(l->cloud);
     free(l->cir);
-    free(l->cosd);
-    free(l->band);
+    free(l->slope);
+    free(l->dens);
+    free(l->hit);
+    free(l->lim);
+    free(l->stk);
+    free(l->colS);
+    free(l->colC);
     free(l->pcol);
     vec_free(&l->wet);
     free(l);
@@ -143,6 +155,7 @@ void game_Game_lookIdle(Game *g) {
     uint64_t h = mix(art_Hash(g->World->Seed + 77, (int)g->Player.X, (int)g->Player.Y) ^ (uint64_t)floor(g->Sky->Day));
     if (sa < 12 * M_PI / 180 && n->Cloud < 0.5 && n->Rain < 0.05 && n->Fog < 0.1 && h % 2 == 0) {
         g->Up = true; // a clear evening or night
+        g->lookOwn = false;
         g->lookT = 0;
     }
 }
@@ -163,6 +176,7 @@ void game_Game_look(Game *g, GameInput *in) {
         g->Wandering = false;
         g->chose = true;
         g->Up = true;
+        g->lookOwn = false;
         g->lookT = 0;
         g->lookAfter = 0;
     } else if (g->Up && in->Look && !g->chose) {
@@ -178,6 +192,7 @@ void game_Game_look(Game *g, GameInput *in) {
             g->View = (g->View + (in->Turn > 0 ? 1 : -1) + 4) % 4; // only the sky swings: time keeps running
             g->yaw = (double)g->View * M_PI / 2;
             g->lookTurned = true;
+            g->lookOwn = true;
         }
     } else if (in->Look) {
         g->Up = true; // pressed again on the way down: back up from where it is
@@ -208,15 +223,19 @@ void game_Game_look(Game *g, GameInput *in) {
     in->Turn = 0;
 }
 
-static void shape(struct gameLook *l, int H) {
-    // an upright phone is taller than the sky is high: stretch it so the frame's top is still short of straight up
-    l->fy = fmax(lookFx, (double)(H - lookLow) / (85 * M_PI / 180));
+static void shape(struct gameLook *l, int W, int H) {
+    // an upright phone is taller than the sky is high: zoom in until its top is 70 degrees up, where shapes are still
+    // under three times their size at the horizon
+    l->f = fmin((double)lookMaxPW / (2 * M_PI), fmax(lookFx, (double)(H - lookLow) / 1.735));
+    l->pw = imin(lookMaxPW, ((int)lround(2 * M_PI * l->f) + 1) & ~1);
+    l->fy = l->f;
     l->hz = (int)ceil(l->fy * M_PI / 2);
     l->ph = l->hz + lookLow;
+    l->fw = W;
     l->fh = H;
-    if (l->pano == NULL || rect_dy(l->pano->rect) != l->ph) {
+    if (l->pano == NULL || rect_dy(l->pano->rect) != l->ph || rect_dx(l->pano->rect) != l->pw) {
         image_free(l->pano);
-        l->pano = image_new(rect(0, 0, lookPW, l->ph));
+        l->pano = image_new(rect(0, 0, l->pw, l->ph));
     }
 }
 
@@ -245,7 +264,7 @@ static void stretch(Game *g, struct gameLook *l, int c, double d, double x, doub
 
 // columns c and c+1 share one trace: a slope hides the doubling in its own stair steps
 static void traceColumn(Game *g, struct gameLook *l, int c) {
-    double az = (double)c * 2 * M_PI / (double)lookPW, ux = sin(az), uy = -cos(az);
+    double az = (double)c * 2 * M_PI / (double)l->pw, ux = sin(az), uy = -cos(az);
     for (int r = 0; r < l->ph; r++) {
         memset(l->pano->pix + (size_t)r * (size_t)l->pano->stride + (size_t)c * 4, 0, 8);
     }
@@ -290,7 +309,7 @@ static void standing(Game *g, struct gameLook *l) {
                     t->Kind == world_Boat) {
                     continue; // too small to stand against the sky, lying flat, or drawn live
                 }
-                ts[n++] = (lookThing){d, atan2(dx, -dy) * (double)lookPW / (2 * M_PI),
+                ts[n++] = (lookThing){d, atan2(dx, -dy) * (double)l->pw / (2 * M_PI),
                                       world_World_Surface(g->World, (double)t->WX, (double)t->WY), s, t->Flip};
             }
         }
@@ -298,7 +317,7 @@ static void standing(Game *g, struct gameLook *l) {
     qsort(ts, (size_t)n, sizeof ts[0], farFirst);
     uint8_t *pix = l->pano->pix;
     size_t stride = (size_t)l->pano->stride;
-    for (int c = 0; c < lookPW; c++) {
+    for (int c = 0; c < l->pw; c++) {
         if (l->state[c] != 1) {
             continue;
         }
@@ -307,10 +326,9 @@ static void standing(Game *g, struct gameLook *l) {
             const lookThing *t = &ts[i];
             const Image *si = t->s->Img;
             int sw = rect_dx(si->rect), sh = rect_dy(si->rect);
-            double de = fmax(t->d, lookFx / 3); // nearer than this a sprite's pixels would show as blocks
-            double sx = lookFx / de,
-                   sy = sx; // square, even where a tall phone stretches the sky: a sprite keeps its shape
-            double dc = remainder((double)c - t->col, (double)lookPW);
+            double de = fmax(t->d, l->f / 3); // nearer than this a sprite's pixels would show as blocks
+            double sx = l->f / de, sy = sx;
+            double dc = remainder((double)c - t->col, (double)l->pw);
             int u = (int)floor((double)t->s->AX + 0.5 + (t->flip ? -dc : dc) / sx);
             if (u < 0 || u >= sw) {
                 continue;
@@ -337,14 +355,28 @@ static void standing(Game *g, struct gameLook *l) {
     }
 }
 
-static int wrapCol(int c) { return ((c % lookPW) + lookPW) % lookPW; }
+static int wrapCol(const struct gameLook *l, int c) { return ((c % l->pw) + l->pw) % l->pw; }
+
+// sunSwing is how far the view turns from the land's facing to put a low sun a third of the way into the frame.
+static double sunSwing(const Game *g, const struct gameLook *l, int W) {
+    double sa, sz;
+    game_Sky_Sun(g->Sky, &sa, &sz);
+    const gameWeather *n = &g->Sky->Now;
+    // it aims at where the sun meets the horizon, not where it is now: that is where it will be when it matters most
+    double deg = sa * 180 / M_PI, off = remainder(game_Sky_SunEdge(g->Sky) - g->yaw, 2 * M_PI);
+    double third = (double)W / 6 / l->f;
+    if (g->lookOwn || deg < -7 || deg > 12 || n->Rain > 0.3 || n->Fog > 0.3 || fabs(off) <= third) {
+        return 0; // the player chose a facing, there is no sunrise or sunset to face, or it is in the frame already
+    }
+    return off - copysign(third, off);
+}
 
 void game_Game_lookTrace(Game *g, GameRenderer *r, bool all) {
     struct gameLook *l = lookOf(g);
     const GamePlayer *p = &g->Player;
     int W = rect_dx(r->Img->rect), H = rect_dy(r->Img->rect);
-    if (!l->valid || l->fh != H || l->px != p->X || l->py != p->Y) {
-        shape(l, H);
+    if (!l->valid || l->fw != W || l->fh != H || l->px != p->X || l->py != p->Y) {
+        shape(l, W, H);
         memset(l->state, 0, sizeof l->state);
         l->px = p->X;
         l->py = p->Y;
@@ -353,13 +385,18 @@ void game_Game_lookTrace(Game *g, GameRenderer *r, bool all) {
         l->placed = false;
         l->fill = 0;
     }
+    if (!all) {
+        l->placed = false; // not tilted yet: this is a new look, which picks its own facing
+        l->cirHz = -1;     // and the clouds have moved on since the last
+    }
     // what the frame shows comes first, from its middle out; then a little more of the circle each frame, for turning
-    int c0 = (int)lround((l->placed ? l->yaw : g->yaw) * (double)lookPW / (2 * M_PI)) & ~1, half = W / 2 + 4;
-    int budget = all ? lookPW : (W + 8) / (2 * lookWait) + 1;
+    double face = l->placed ? l->yaw : g->yaw + sunSwing(g, l, W);
+    int c0 = (int)lround(face * (double)l->pw / (2 * M_PI)) & ~1, half = W / 2 + 4;
+    int budget = all ? l->pw : (W + 8) / (2 * lookWait) + 1;
     bool seen = true;
     for (int k = 0; k <= half && budget > 0; k += 2) {
         for (int sgn = -1; sgn <= 1 && budget > 0; sgn += 2) {
-            int c = wrapCol(c0 + sgn * k);
+            int c = wrapCol(l, c0 + sgn * k);
             if (l->state[c] == 0) {
                 traceColumn(g, l, c);
                 budget--;
@@ -367,7 +404,7 @@ void game_Game_lookTrace(Game *g, GameRenderer *r, bool all) {
             }
         }
     }
-    for (int n = 0; seen && n < 6 && l->fill < lookPW; l->fill += 2) {
+    for (int n = 0; seen && n < 6 && l->fill < l->pw; l->fill += 2) {
         if (l->state[l->fill] == 0) {
             traceColumn(g, l, l->fill);
             n++;
@@ -429,35 +466,78 @@ static void toLocal(const double e[3], double ch, double sh, double o[3]) {
     o[2] = -y * cl + e[2] * sl;
 }
 
-// a cloud's lit colour and its shaded middle, by the sun's height: the sunset runs gold, orange, red, pink, dusk
-typedef struct {
-    double a, r, g, b;
-} cKey;
-static const cKey litKeys[] = {{-9, 64, 52, 86},  {-6, 150, 78, 132}, {-3.5, 232, 92, 118}, {-1.5, 252, 108, 72},
-                               {1, 255, 156, 76}, {4, 255, 206, 128}, {8, 255, 236, 200},   {14, 252, 249, 244}};
-static const cKey coreKeys[] = {
-    {-9, 40, 32, 52}, {-4, 74, 58, 96}, {0, 104, 84, 120}, {6, 170, 168, 186}, {14, 226, 219, 222}};
-static void keyAt(const cKey *k, size_t n, double d, double o[3]) {
-    size_t i = 1;
-    while (i < n - 1 && d > k[i].a)
-        i++;
-    double f = clamp01((d - k[i - 1].a) / (k[i].a - k[i - 1].a));
-    o[0] = k[i - 1].r + (k[i].r - k[i - 1].r) * f;
-    o[1] = k[i - 1].g + (k[i].g - k[i - 1].g) * f;
-    o[2] = k[i - 1].b + (k[i].b - k[i - 1].b) * f;
+// The sky is laid out as a Mercator map is: a column is one bearing, a row one height, and no shape is pulled out
+// of true, only drawn larger toward the top. rowOf gives a row's height above the horizon as sine, cosine and tangent.
+static void rowOf(const struct gameLook *l, double horizon, int ys, double *salt, double *calt, double *talt) {
+    double u = (horizon - (double)ys) / l->f;
+    salt[0] = tanh(u);
+    calt[0] = 1 / cosh(u);
+    talt[0] = sinh(u);
 }
+
+// toFrame is where a direction (east, north, up) lands: its column and its row in the whole sky picture
+static bool toFrame(const struct gameLook *l, double horizon, int W, const double d[3], double *x, double *y) {
+    if (d[2] > 0.999) {
+        return false; // straight up is off the top of any map
+    }
+    x[0] = (double)W / 2 + remainder(atan2(d[0], -d[1]) - l->yaw, 2 * M_PI) * l->f;
+    y[0] = horizon - l->f * atanh(d[2]);
+    return true;
+}
+
+// sunlight after its path through the air (Kasten and Young's air mass): white high up, gold, orange, red at the rim
+static void sunColour(double deg, double dawn, double c[3]) {
+    static const double dusk[3] = {0.042, 0.10, 0.21}, clean[3] = {0.036, 0.092, 0.17}; // morning air is clearer
+    double e = fmax(deg, -0.8), m = 1.0 / (sin(e * M_PI / 180) + 0.50572 * pow(e + 6.07995, -1.6364)), pk = 0;
+    for (int i = 0; i < 3; i++) {
+        c[i] = exp(-(dusk[i] + (clean[i] - dusk[i]) * dawn) * m);
+        pk = fmax(pk, c[i]);
+    }
+    double I = pow(pk, 0.3) * 255 / pk;
+    for (int i = 0; i < 3; i++) {
+        c[i] *= I;
+    }
+}
+
+static double grid4(const float *a, const float *b, int gx, double fx, double fy) {
+    return ((double)a[gx] * (1 - fx) + (double)a[gx + 1] * fx) * (1 - fy) +
+           ((double)b[gx] * (1 - fx) + (double)b[gx + 1] * fx) * fy;
+}
+
+// steps turns a light into three dithered levels, the land's own pixel language
+static double steps(double v, double bayer) {
+    v = fmin(1.4, v) * 3;
+    double lv = floor(v);
+    return (lv + (v - lv > 0.35 + 0.3 * bayer ? 1 : 0)) / 3;
+}
+
+enum { lookAlts = 512, lookHeaps = 256, lookNone = 0xffff };
+
+// a heap's height over the cloud base by how thick the land's cloud is there, from a table. It climbs from the edge
+// about as fast as the cloud widens, then rounds off: a mound with a flat base, never a spire
+static double heap(const double *heaps, double d) {
+    return d > 0 ? heaps[imin(lookHeaps, (int)(d * (double)lookHeaps / 0.4))] : 0;
+}
+
 // only rows shift..shift+rows-1 of the sky view are painted, at the frame's top: the tilt shows the rest as land
-static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows) {
+static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows, double up) {
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
+    int gw = W / lookGrid + 2, gh = H / lookGrid + 2;
     if (l->mw != W || l->mh != H) {
         l->mw = W;
         l->mh = H;
+        size_t cells = sizeof(float) * (size_t)gw * (size_t)(gh + 1);
         l->mask = xrealloc(l->mask, (size_t)W * (size_t)H);
-        l->cloud = xrealloc(l->cloud, sizeof(float) * (size_t)(W / lookGrid + 2) * (size_t)(H / lookGrid + 2));
-        l->cirHz = -1; // a new frame size: work the high cloud out afresh
-        l->cir = xrealloc(l->cir, sizeof(float) * (size_t)(W / lookGrid + 2) * (size_t)(H / lookGrid + 2));
-        l->cosd = xrealloc(l->cosd, sizeof(float) * (size_t)W);
-        l->band = xrealloc(l->band, sizeof(float) * (size_t)W);
+        l->cloud = xrealloc(l->cloud, cells);
+        l->slope = xrealloc(l->slope, cells);
+        l->dens = xrealloc(l->dens, sizeof(float) * (size_t)W * (size_t)H);
+        l->hit = xrealloc(l->hit, sizeof(uint16_t) * (size_t)W * (size_t)H);
+        l->lim = xrealloc(l->lim, sizeof(double) * (size_t)H * 2);
+        l->stk = xrealloc(l->stk, sizeof(int) * (size_t)H);
+        l->cir = xrealloc(l->cir, cells);
+        l->cirHz = -1; // a new frame size: work the clouds out afresh
+        l->colS = xrealloc(l->colS, sizeof(float) * (size_t)(W + 2 * lookGrid));
+        l->colC = xrealloc(l->colC, sizeof(float) * (size_t)(W + 2 * lookGrid));
         l->pcol = xrealloc(l->pcol, sizeof(int) * (size_t)W);
     }
     const gameWeather *now = &g->Sky->Now;
@@ -468,80 +548,131 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
     skyColours(deg, zc, hc);
     double low = clamp01(1 - fabs(deg - 1) / 14); // how near the sun is to the horizon
     double day = clamp01((deg + 6) / 14);
+    // dawn is not dusk run backwards: cleaner air, so cooler and rosier. Only near the horizon, and never a jump
+    double dawn = game_Sky_TimeOfDay(g->Sky) < 0.5 ? clamp01((20 - deg) / 10) * clamp01((deg + 14) / 6) : 0;
+    hc[0] *= 1 - 0.08 * dawn;
+    hc[1] *= 1 - 0.03 * dawn;
+    hc[2] = fmin(255, hc[2] * (1 + 0.12 * dawn));
     double grey = fmin(0.85, (now->Rain + game_Game_snowing(g) * 0.5) * 1.4), fog = fmin(0.85, now->Fog);
     double starA = clamp01((-deg - 3) / 9) * (1 - grey) * (1 - fog);
     double cover = now->Cloud, th = 1 - cover * 0.55; // the land's own cloud threshold
     double horizon = (double)(H - lookLow) + l->lift;
-    double ssa = sin(sa), csa = cos(sa);
     double st = starTurn(g), ch = cos(st), sh = sin(st), pole[3];
     toLocal(l->gal, ch, sh, pole);
-    double glow1[257], glow2[257];
+    pole[1] = -pole[1];
+    double L[3] = {cos(sa) * sin(sz), -cos(sa) * cos(sz), sin(sa)}, sunH[2] = {sin(sz), -cos(sz)};
+    double glow1[257], glow2[257], silver[257], veil[257];
     for (int i = 0; i <= 256; i++) {
         double q = (double)i / 256, cs = 1 - 2 * q * q; // q is the sine of half the angle from the sun
-        glow1[i] = exp((cs - 1) / 0.08) * (0.35 + 0.65 * low);
-        glow2[i] = exp((cs - 1) / 0.6) * low * 0.5;
+        glow1[i] = exp((cs - 1) / 0.04) * (0.35 + 0.65 * low);
+        glow2[i] = exp((cs - 1) / 0.3) * low * 0.5;
+        silver[i] = exp((cs - 1) / 0.035) * 2.2; // thin cloud between us and the sun shines: a silver lining
+        veil[i] = exp((cs - 1) / 0.05);
     }
     double haze[256];
     for (int i = 0; i < 256; i++) {
         double d = 3 * pow((double)lookFar / 3.0, (double)(i - 1) / 254);
         haze[i] = pow(clamp01((d - 60) / 1800), 0.7) * 0.75;
     }
-    for (int x = 0; x < W; x++) {
-        double az = l->yaw + ((double)x - (double)W / 2) / lookFx;
-        l->cosd[x] = (float)cos(az - sz);
-        l->band[x] = (float)(sin(az) * pole[0] + cos(az) * pole[1]);
-        l->pcol[x] = wrapCol((int)floor(az * (double)lookPW / (2 * M_PI) + 0.5));
+    double tw = clamp01(1 - fabs(deg + 1) / 11); // how much of a sunrise or sunset it is
+    double hs = clamp01(-deg / 7) * 7 * M_PI / 180 + 0.03, below = clamp01(-deg / 4);
+    // what the sky does by height alone, looked up by the sine of the height: both cameras share it
+    double aT[lookAlts + 1], aHot[lookAlts + 1], aYel[lookAlts + 1], aSh[lookAlts + 1], aPk[lookAlts + 1];
+    for (int i = 0; i <= lookAlts; i++) {
+        double alt = asin((double)i / (double)lookAlts);
+        aT[i] = pow(clamp01(alt / 0.9), 0.6);
+        aHot[i] = exp(-alt / 0.09);
+        aYel[i] = exp(-(alt - 0.17) * (alt - 0.17) / 0.017) * 0.6;
+        aSh[i] = clamp01((hs - alt) / 0.05) * 0.6;
+        aPk[i] = exp(-(alt - hs - 0.07) * (alt - hs - 0.07) / 0.008) * 0.7;
     }
-    int gw = W / lookGrid + 2;
-    bool clouds = cover > 0.05;
-    for (int gy = shift / lookGrid; clouds && gy <= (shift + rows) / lookGrid + 1; gy++) {
-        double alt = (horizon - (double)(gy * lookGrid)) / l->fy;
-        for (int gx = 0; gx < gw; gx++) {
-            float n = 0;
-            if (alt > 0.04) {
-                double az = l->yaw + ((double)(gx * lookGrid) - (double)W / 2) / lookFx, dist = lookCloudH / tan(alt);
-                n = (float)art_FBM(g->World->Seed + 40, (l->px + sin(az) * dist - g->Sky->WindX) / 240,
-                                   (l->py - cos(az) * dist - g->Sky->WindY) / 180, 3);
-            }
-            l->cloud[(size_t)gy * (size_t)gw + (size_t)gx] = n;
+    for (int x = 0; x < W + 2 * lookGrid; x++) {
+        double az = l->yaw + ((double)x - (double)W / 2) / l->f;
+        l->colS[x] = (float)sin(az);
+        l->colC[x] = (float)cos(az);
+        if (x < W) {
+            l->pcol[x] = wrapCol(l, (int)floor(az * (double)l->pw / (2 * M_PI) + 0.5));
         }
     }
-    double tw = clamp01(1 - fabs(deg + 1) / 11); // how much of a sunrise or sunset it is
+    // the low cloud's light: sunlight reddened by the air it crossed, let go of when the sun is under the cloud's rim
+    double sunLo[3], sunHi[3];
+    sunColour(deg + 1, dawn, sunLo);
+    sunColour(deg + 4, dawn, sunHi);                                             // high cloud still sees a higher sun
+    double litLo = clamp01((deg + 1.6) / 1.4), litHi = clamp01((deg + 6) / 2.5); // and keeps it for longer
+    double under = clamp01(-L[2] / 0.03); // the sun is below the cloud base: it lights the undersides
+    double amb[3] = {zc[0] * 0.55 + hc[0] * 0.45, zc[1] * 0.55 + hc[1] * 0.45, zc[2] * 0.55 + hc[2] * 0.45};
+    bool clouds = cover > 0.05, shade = litLo > 0 && under < 1;
+    double sl = fmax(0.2, hypot(L[0], L[1])), sx = L[0] * 70 / sl, sy = L[1] * 70 / sl; // a step toward the sun
+    // fair weather piles small tall heaps; a grey day spreads wide flat decks
+    double tmax = cover < 0.45  ? 100 + 70 * clamp01((cover - 0.25) / 0.2)
+                  : cover < 0.7 ? 170 - 80 * (cover - 0.45)
+                                : fmax(70, 150 - 400 * (cover - 0.7));
+    double heaps[lookHeaps + 1];
+    for (int i = 0; i <= lookHeaps; i++) {
+        heaps[i] = tmax * (1 - exp(-1200 * (0.4 * i / (double)lookHeaps) / tmax));
+    }
+    double bite = cover < 0.7 ? 0.09 : fmax(0.05, 0.09 - 0.2 * (cover - 0.7));
+    // both cloud grids are kept from frame to frame. A still view works out the rows the tilt has just shown and a
+    // share of the rest, since clouds drift slowly; a view that has turned works them all out
     bool stale = l->cirYaw != l->yaw || l->cirHz != horizon;
+    int g0 = shift / lookGrid, had = stale ? gh + 1 : l->cirFrom;
     l->cirYaw = l->yaw;
     l->cirHz = horizon;
     l->cirTurn = (l->cirTurn + 1) % 12;
-    for (int gy = 0; gy <= H / lookGrid + 1; gy++) {
-        if (!stale && gy % 12 != l->cirTurn) {
-            continue; // it drifts slowly: a twelfth of its rows a frame keeps up
+    l->cirFrom = imin(had, g0);
+    for (int gy = g0; clouds && gy <= gh; gy++) {
+        if (gy >= had && gy % 3 != l->cirTurn % 3) {
+            continue;
         }
-        double alt = (horizon - (double)(gy * lookGrid)) / l->fy;
+        double salt, calt, talt;
+        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
+        for (int gx = 0; gx < gw; gx++) {
+            float n = 0, dn = 0;
+            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
+            if (d[2] > lookMinAlt) {
+                double dist = lookCloudH / d[2], x = l->px + d[0] * dist - g->Sky->WindX,
+                       y = l->py + d[1] * dist - g->Sky->WindY;
+                double v = art_FBM(g->World->Seed + 40, x / 240, y / 180, 3);
+                if (shade && v > th - 0.06) { // thicker toward the sun means this side is in its shade
+                    dn = (float)(art_FBM(g->World->Seed + 40, (x + sx) / 240, (y + sy) / 180, 3) - v);
+                }
+                if (v > th - 0.09) { // finer billows bite the edge; the cover stays the land's on average
+                    v += bite * (art_FBM(g->World->Seed + 45, x / 52, y / 46, 2) - 0.5);
+                }
+                n = (float)v;
+            }
+            l->cloud[(size_t)gy * (size_t)gw + (size_t)gx] = n;
+            l->slope[(size_t)gy * (size_t)gw + (size_t)gx] = dn;
+        }
+    }
+    for (int gy = g0; gy <= gh; gy++) {
+        if (gy >= had && gy % 12 != l->cirTurn) {
+            continue; // the high cloud drifts slower still: a twelfth of its rows a frame keeps up
+        }
+        double salt, calt, talt;
+        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
         for (int gx = 0; gx < gw; gx++) {
             float n = 0;
-            if (alt > 0) {
-                double az = l->yaw + ((double)(gx * lookGrid) - (double)W / 2) / lookFx,
-                       dist = lookHighH / (sin(alt) + 0.25);
-                double wx = l->px + sin(az) * dist - g->Sky->WindX * 0.3,
-                       wy = l->py - cos(az) * dist - g->Sky->WindY * 0.3;
+            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
+            if (d[2] > 0.02) {
+                double dist = lookHighH / d[2]; // a flat sheet: no rule of its own to pull it into streaks overhead
+                double wx = l->px + d[0] * dist - g->Sky->WindX * 0.3, wy = l->py + d[1] * dist - g->Sky->WindY * 0.3;
                 double kind = clamp01((art_FBM(g->World->Seed + 42, wx / 5200, wy / 5200, 2) - 0.44) /
                                       0.12); // streaks here, ripples there
-                double bend = (art_FBM(g->World->Seed + 43, wx / 4200, wy / 4200, 2) - 0.5) *
-                              5200; // so streaks curve and never all point one way
-                double streak = art_FBM(g->World->Seed + 41, (wx + bend * 0.4) / 2400, (wy + bend) / 800, 3) - 0.07;
-                double pf = art_FBM(g->World->Seed + 44, wx / 300, wy / 250, 3) - 0.05;
+                double streak = 0, pf = 0;
+                if (kind > 0) {
+                    double bend = (art_FBM(g->World->Seed + 43, wx / 4200, wy / 4200, 2) - 0.5) *
+                                  5200; // so streaks curve and never all point one way
+                    streak = art_FBM(g->World->Seed + 41, (wx + bend * 0.4) / 2400, (wy + bend) / 800, 3) - 0.07;
+                }
+                if (kind < 1) {
+                    pf = art_FBM(g->World->Seed + 44, wx / 300, wy / 250, 3) - 0.05;
+                }
                 n = (float)(streak * kind + pf * (1 - kind));
             }
             l->cir[(size_t)gy * (size_t)gw + (size_t)gx] = n;
         }
     }
-    double ramp[2][65][3], core[3];
-    for (int i = 0; i <= 64; i++) {
-        double c = (double)i / 32 - 1;
-        keyAt(litKeys, sizeof litKeys / sizeof litKeys[0], deg + 3 * c, ramp[0][i]);
-        keyAt(litKeys, sizeof litKeys / sizeof litKeys[0], deg + 1 + 2 * c, ramp[1][i]);
-    }
-    keyAt(coreKeys, sizeof coreKeys / sizeof coreKeys[0], deg, core);
-    double hs = clamp01(-deg / 7) * 7 * M_PI / 180 + 0.03, below = clamp01(-deg / 4);
     double fogl = 60 + 150 * day, greyl = 50 + 105 * day;
     double dark = 1 - 0.08 * cover * (1 - night) - 0.32 * now->Rain * (1 - 0.7 * night); // as the land's own grade
     double far[3] = {hc[0] + (greyl - hc[0]) * grey, hc[1] + (greyl + 2 - hc[1]) * grey,
@@ -549,25 +680,71 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
     lr *= dark;
     lg *= dark;
     lb *= dark;
+    // toward a low sun the land is seen against the light and goes dark; it comes in with the tilt, so no seam shows
+    l->sil = 1.4 * clamp01((7 - deg) / 6) * clamp01((deg + 9) / 4) * (1 - grey) * (1 - fog) * up;
+    // the heaps: how thick the cloud is over every pixel's spot on the cloud base, then one sweep up each column.
+    // A column is one bearing, so what a ray meets as it climbs through the cloud layer lies in the rows under it:
+    // the nearest heap below whose top stands this high is the one seen. Nearer and taller hides farther and lower.
+    double *rtan = l->lim + H, *lim = l->lim;
     for (int y = 0; y < rows; y++) {
-        int ys = y + shift, pr = ys - (int)lround(horizon) + l->hz;
-        double alt = (horizon - (double)ys) / l->fy, t = pow(clamp01(alt / 0.9), 0.6), salt = sin(alt), calt = cos(alt);
-        double R0 = hc[0] + (zc[0] - hc[0]) * t, G0 = hc[1] + (zc[1] - hc[1]) * t, B0 = hc[2] + (zc[2] - hc[2]) * t;
-        double fade = clamp01((alt - 0.07) / 0.2), rise = fmin(1, alt / 0.25 + 0.2);
-        const uint8_t *prow = pr >= 0 && pr < l->ph ? l->pano->pix + (size_t)pr * (size_t)l->pano->stride : NULL;
-        uint8_t *o = img->pix + (size_t)y * (size_t)img->stride, *m = l->mask + (size_t)y * (size_t)W;
-        int gy = ys / lookGrid;
-        double fy = (double)(ys % lookGrid) / (double)lookGrid;
+        int ys = y + shift, gy = ys / lookGrid;
+        double salt, calt, fy = (double)(ys % lookGrid) / (double)lookGrid;
+        rowOf(l, horizon, ys, &salt, &calt, &rtan[y]);
         const float *c0 = l->cloud + (size_t)gy * (size_t)gw, *c1 = c0 + gw;
+        float *dn = l->dens + (size_t)y * (size_t)W;
+        for (int x = 0; clouds && x < W; x++) {
+            double fx = (double)(x % lookGrid) / (double)lookGrid;
+            dn[x] = salt > lookMinAlt ? (float)(grid4(c0, c1, x / lookGrid, fx, fy) - th) : -1;
+        }
+    }
+    for (int x = 0; clouds && x < W; x++) {
+        int n = 0;
+        for (int y = rows - 1; y >= 0; y--) {
+            double d = (double)l->dens[(size_t)y * (size_t)W + (size_t)x], t = rtan[y];
+            uint16_t *h = &l->hit[(size_t)y * (size_t)W + (size_t)x];
+            if (d <= 0) {
+                while (n > 0 && lim[l->stk[n - 1]] < t) {
+                    n--; // too low to reach this row, and so every row above it
+                }
+                h[0] = n > 0 ? (uint16_t)l->stk[n - 1] : lookNone;
+                continue;
+            }
+            h[0] = (uint16_t)y;                             // its own flat underside
+            lim[y] = t * (1 + heap(heaps, d) / lookCloudH); // the tangent of the height its top is seen at
+            while (n > 0 && lim[l->stk[n - 1]] <= lim[y]) {
+                n--; // farther and no taller: never seen past this one
+            }
+            l->stk[n++] = y;
+        }
+    }
+    double sunRise = 70 * L[2] / sl; // how far a ray to the sun climbs over the step the slope was taken across
+    for (int y = 0; y < rows; y++) {
+        int ys = y + shift, gy = ys / lookGrid;
+        double salt, calt, talt;
+        rowOf(l, horizon, ys, &salt, &calt, &talt);
+        int pr = imax(0, imin(l->ph - 1, (int)floor((double)l->hz - asin(salt) * l->fy)));
+        int ai = (int)(clamp01(salt) * (double)lookAlts);
+        double fy = (double)(ys % lookGrid) / (double)lookGrid, t = aT[ai];
         const float *h0 = l->cir + (size_t)gy * (size_t)gw, *h1 = h0 + gw;
-        double hotA = exp(-fmax(alt, 0) / 0.09), yelA = exp(-(alt - 0.17) * (alt - 0.17) / 0.017) * 0.6;
-        double shA = clamp01((hs - alt) / 0.05) * 0.6, pkA = exp(-(alt - hs - 0.07) * (alt - hs - 0.07) / 0.008) * 0.7;
+        const uint8_t *prow = l->pano->pix + (size_t)pr * (size_t)l->pano->stride;
+        uint8_t *o = img->pix + (size_t)y * (size_t)img->stride, *m = l->mask + (size_t)y * (size_t)W;
         for (int x = 0; x < W; x++, o += 4) {
-            const uint8_t *p = prow ? prow + (size_t)l->pcol[x] * 4 : NULL;
+            double d[3] = {calt * (double)l->colS[x], -calt * (double)l->colC[x], salt};
+            double cd = (double)l->colS[x] * sunH[0] - (double)l->colC[x] * sunH[1]; // toward the sun's bearing or away
+            const uint8_t *p = prow + (size_t)l->pcol[x] * 4;
             if (p != NULL && p[3] != 0) {
                 // land: its own colours under the hour's light, paling into the horizon with distance
                 double hz = haze[p[3]], f = fog * (0.3 + 0.7 * hz / 0.75);
                 double R = p[0] * lr, G = p[1] * lg, B = p[2] * lb;
+                if (l->sil > 0) {
+                    double k = fmin(1.4, l->sil * fmax(0, cd + 0.3) / 1.3), w = l->sil * litLo * fmax(0, -cd) * 0.16;
+                    R *= 1 - 0.62 * k;
+                    G *= 1 - 0.66 * k;
+                    B *= 1 - 0.52 * k;
+                    R += (sunLo[0] - R) * w; // and land facing the sun, away from us, warms
+                    G += (sunLo[1] - G) * w;
+                    B += (sunLo[2] - B) * w;
+                }
                 R += (far[0] - R) * hz;
                 G += (far[1] - G) * hz;
                 B += (far[2] - B) * hz;
@@ -575,74 +752,85 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
                 m[x] = 255;
                 continue;
             }
-            double R = R0, G = G0, B = B0;
-            if (tw > 0) {
-                double cd = (double)l->cosd[x], ws = cd > 0 ? cd * sqrt(cd) * tw : 0, wa = cd < 0 ? -cd * tw : 0;
-                double a = yelA * ws;
+            double bayer = art_Bayer(x, ys), fx = (double)(x % lookGrid) / (double)lookGrid;
+            double cs = d[0] * L[0] + d[1] * L[1] + d[2] * L[2];
+            int qi = (int)(sqrt(clamp01((1 - cs) / 2)) * 256), gx = x / lookGrid;
+            int src = clouds ? l->hit[(size_t)y * (size_t)W + (size_t)x] : lookNone;
+            double dn = src != lookNone ? (double)l->dens[(size_t)src * (size_t)W + (size_t)x] : 0;
+            bool heaped = src != lookNone && bayer < clamp01(dn / 0.025 + 0.35); // a hard dithered edge
+            double fa = heaped ? clamp01((lookCloudH / rtan[src] - 1800) / 9000) * 0.85 : 1;
+            double R = 0, G = 0, B = 0;
+            m[x] = 0;
+            if (fa > 0) { // the sky itself, unless a near heap hides all of it
+                R = hc[0] + (zc[0] - hc[0]) * t;
+                G = hc[1] + (zc[1] - hc[1]) * t;
+                B = hc[2] + (zc[2] - hc[2]) * t;
+            }
+            if (fa > 0 && tw > 0) {
+                double ws = cd > 0 ? cd * sqrt(cd) * tw : 0, wa = cd < 0 ? -cd * tw : 0;
+                double a = aYel[ai] * ws;
                 R += (255 - R) * a;
                 G += (208 - G) * a;
                 B += (120 - B) * a;
-                a = hotA * ws;
+                a = aHot[ai] * ws;
                 R += (244 - R) * a;
                 G += (98 - 24 * below - G) * a;
                 B += (50 + 30 * below - B) * a;
-                a = pkA * wa;
-                R += (232 - R) * a;
-                G += (150 - G) * a;
-                B += (176 - B) * a;
-                a = shA * wa;
+                a = aPk[ai] * wa;
+                R += (232 - 6 * dawn - R) * a;
+                G += (150 + 2 * dawn - G) * a;
+                B += (176 + 20 * dawn - B) * a;
+                a = aSh[ai] * wa;
                 R += (98 - R) * a;
                 G += (104 - G) * a;
                 B += (152 - B) * a;
             }
-            double cs = salt * ssa + calt * csa * (double)l->cosd[x];
-            int qi = (int)(sqrt(fmax(0, (1 - cs) / 2)) * 256);
-            double gl = glow1[qi] + glow2[qi] * (1 - t), ga = fmin(gl, 0.85) * clamp01(day + 0.3);
-            R += (255 - R) * ga;
-            G += (200 - 50 * low - G) * ga;
-            B += (140 - 60 * low - B) * ga;
-            if (starA > 0) {
-                double gb = calt * (double)l->band[x] + salt * pole[2];
-                if (fabs(gb) < 0.3) {
-                    double mw = exp(-(gb * gb) / 0.012) * rise * starA; // the Milky Way's own faint light
+            if (fa > 0) {
+                double gl = glow1[qi] + glow2[qi] * (1 - t), ga = fmin(gl, 0.85) * clamp01(day + 0.3);
+                R += (255 - R) * ga;
+                G += (200 - 50 * low - G) * ga;
+                B += (140 - 60 * low - B) * ga;
+            }
+            if (fa > 0 && starA > 0) {
+                double gb = d[0] * pole[0] + d[1] * pole[1] + d[2] * pole[2];
+                if (fabs(gb) < 0.3) { // the Milky Way's own faint light
+                    double mw = exp(-(gb * gb) / 0.012) * fmin(1, asin(clamp01(d[2])) / 0.25 + 0.2) * starA;
                     R += mw * 22;
                     G += mw * 18;
                     B += mw * 26;
                 }
             }
-            m[x] = 0;
-            int ci = (int)((cs + 1) * 32);
-            double fx = (double)(x % lookGrid) / (double)lookGrid;
-            int gx = x / lookGrid;
-            if (alt > 0) {
-                double n = ((double)h0[gx] * (1 - fx) + (double)h0[gx + 1] * fx) * (1 - fy) +
-                           ((double)h1[gx] * (1 - fx) + (double)h1[gx + 1] * fx) * fy;
-                double a = clamp01((n - lookHighAt + 0.03) / 0.09) * fmin(1, alt / 0.03);
-                if (a > 0.3 && art_Bayer(x, ys) < a * 1.1) { // hard dithered edges, as the land's clouds have
-                    const double *c = ramp[1][ci];
-                    double k = floor(clamp01((n - lookHighAt - 0.05) / 0.14) * 2.99) / 2 *
-                               (0.3 + 0.5 * tw); // thick parts shade themselves, in steps
-                    double thin =
-                        0.78 + 0.22 * tw -
-                        0.5 * (1 - day) * (1 - tw); // high cloud lets the sky through; at night it is barely there
-                    R += (c[0] + (core[0] - c[0]) * k - R) * thin;
-                    G += (c[1] + (core[1] - c[1]) * k - G) * thin;
-                    B += (c[2] + (core[2] - c[2]) * k - B) * thin;
+            if (!heaped && d[2] > 0.02) {
+                double n = grid4(h0, h1, gx, fx, fy);
+                double a = clamp01((n - lookHighAt + 0.03) / 0.09) * clamp01((d[2] - 0.02) / 0.06);
+                if (a > 0.3 && bayer < a * 1.1) { // hard dithered edges, as the land's clouds have
+                    double thick = floor(clamp01((n - lookHighAt - 0.04) / 0.14) * 2.99) / 2; // in steps
+                    double li = litHi * (0.75 + 0.6 * veil[qi] * (1 - thick)) * (1 - 0.35 * thick);
+                    // high cloud lets the sky through; at night it is barely there
+                    double op = 0.55 + 0.3 * tw - 0.35 * (1 - day) * (1 - tw);
+                    R += (amb[0] * 0.55 + sunHi[0] * li - R) * op;
+                    G += (amb[1] * 0.55 + sunHi[1] * li - G) * op;
+                    B += (amb[2] * 0.55 + sunHi[2] * li - B) * op;
                     m[x] = starA > 0.5 ? 0 : 2; // by night the stars show through it
                 }
             }
-            if (clouds && alt > 0.04) {
-                double n = ((double)c0[gx] * (1 - fx) + (double)c0[gx + 1] * fx) * (1 - fy) +
-                           ((double)c1[gx] * (1 - fx) + (double)c1[gx + 1] * fx) * fy;
-                double a = clamp01((n - th + 0.04) / 0.1) * fade; // far clouds shrink to specks: fade them out
-                if (a > 0.4 && art_Bayer(x, ys) < a * 1.15) {     // thinner wisps would be lone specks
-                    double thick = clamp01((n - th) / 0.12);      // thicker middles are darker underneath
-                    const double *c = ramp[0][ci];
-                    R = c[0] + (core[0] - c[0]) * thick;
-                    G = c[1] + (core[1] - c[1]) * thick;
-                    B = c[2] + (core[2] - c[2]) * thick;
-                    m[x] = 1;
-                }
+            if (heaped) {
+                int sy2 = src + shift, sg = sy2 / lookGrid;
+                const float *s0 = l->slope + (size_t)sg * (size_t)gw;
+                double up2 = grid4(s0, s0 + gw, gx, fx, (double)(sy2 % lookGrid) / (double)lookGrid);
+                double z = lookCloudH * (talt / rtan[src] - 1), hf = clamp01(z / tmax), thin = 1 - clamp01(dn / 0.08);
+                // in shade if the cloud toward the sun stands higher than the sun's ray has climbed by there
+                double occ = clamp01((heap(heaps, dn + up2) - z - sunRise) / 60);
+                // by day tops and sun sides catch it; after sundown the undersides, brightest toward where it went
+                double q =
+                    steps(litLo * ((1 - 0.6 * occ) * (0.6 + 0.4 * hf) * (1 - under) +
+                                   under * (0.55 + 0.45 * fmax(0, cd) + 0.3 * thin - 0.25 * hf) + silver[qi] * thin),
+                          bayer);
+                double ab = 0.62 + 0.35 * hf, near = 1 - fa; // bellies see less sky; far ones sink into the haze
+                R = R * fa + (amb[0] * ab + sunLo[0] * q * 0.85) * near;
+                G = G * fa + (amb[1] * ab + sunLo[1] * q * 0.85) * near;
+                B = B * fa + (amb[2] * ab + sunLo[2] * q * 0.85) * near;
+                m[x] = 1;
             }
             R += (greyl - R) * grey; // rain greys the whole sky over
             G += (greyl + 2 - G) * grey;
@@ -653,14 +841,14 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
     // stars come out as the sun sinks, the brightest first
     for (int i = 0; starA > 0 && i < lookStars; i++) {
         const lookStar *s = &l->stars[i];
-        double e[3] = {(double)s->x, (double)s->y, (double)s->z}, v[3];
+        double e[3] = {(double)s->x, (double)s->y, (double)s->z}, v[3], fx, fy;
         toLocal(e, ch, sh, v);
-        if (v[2] < 0) {
+        v[1] = -v[1];
+        if (v[2] < 0 || !toFrame(l, horizon, W, v, &fx, &fy)) {
             continue;
         }
-        double alt = asin(v[2]), da = remainder(atan2(v[0], v[1]) - l->yaw, 2 * M_PI);
-        int x = (int)lround((double)W / 2 + da * lookFx), y = (int)lround(horizon - alt * l->fy) - shift;
-        double b = (double)s->b * fmin(1, 0.35 + alt * 1.6);
+        int x = (int)lround(fx), y = (int)lround(fy) - shift;
+        double b = (double)s->b * fmin(1, 0.35 + asin(v[2]) * 1.6);
         if (x < 0 || x >= W || y < 0 || y >= rows || b < (1 - starA) * 0.6) {
             continue;
         }
@@ -683,9 +871,10 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
         }
     }
     // the sun: a hard pixel disc, redder low down, hidden by land, cloud, rain and fog
-    double sda = remainder(sz - l->yaw, 2 * M_PI), sun = (1 - grey) * (1 - fog);
-    if (deg > -9 && sun > 0.3 && fabs(sda) < M_PI / 2) {
-        double cx = (double)W / 2 + sda * lookFx, cy = horizon - sa * l->fy - (double)shift, rad = 5.2 + 2.3 * low;
+    double cx, cy, sun = (1 - grey) * (1 - fog);
+    if (deg > -9 && sun > 0.3 && toFrame(l, horizon, W, L, &cx, &cy)) {
+        double rad = 5.2 + 2.3 * low;
+        cy -= (double)shift;
         double sc[3] = {255, 244 - 44 * low, 214 - 110 * low};
         int vis = 0, hid = 0;
         for (int y = (int)(cy - rad); y <= (int)(cy + rad); y++) {
@@ -706,8 +895,8 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
         }
         for (int y = imax(0, (int)(cy - rad - 2)); y <= imin(rows - 1, (int)(cy + rad + 2)); y++) {
             for (int x = imax(0, (int)(cx - rad - 2)); x <= imin(W - 1, (int)(cx + rad + 2)); x++) {
-                double d = hypot((double)x + 0.5 - cx, (double)y + 0.5 - cy);
-                double a = d <= rad ? 1 : d <= rad + 1.5 ? 0.45 : 0;
+                double dd = hypot((double)x + 0.5 - cx, (double)y + 0.5 - cy);
+                double a = dd <= rad ? 1 : dd <= rad + 1.5 ? 0.45 : 0;
                 uint8_t mk = l->mask[(size_t)y * (size_t)W + (size_t)x];
                 if (a == 0 || mk == 255 || mk == 1) {
                     continue;
@@ -795,8 +984,13 @@ static void lit(Image *img, const ArtSprite *s, int x, int y, double lr, double 
 static void company(Game *g, Image *img, int down) {
     const GamePlayer *p = &g->Player;
     int W = rect_dx(img->rect), H = rect_dy(img->rect), x = W / 2, y = H - 6 + down;
-    double lr, lg, lb, night;
+    double lr, lg, lb, night, sa, sz;
     game_Sky_Light(g->Sky, &lr, &lg, &lb, &night);
+    game_Sky_Sun(g->Sky, &sa, &sz);
+    double k = fmin(1.4, g->look->sil * fmax(0, cos(sz - g->look->yaw) + 0.3) / 1.3); // backlit, as the land is
+    lr *= 1 - 0.62 * k;
+    lg *= 1 - 0.66 * k;
+    lb *= 1 - 0.52 * k;
     WorldThing seat;
     int mt;
     const char *model = game_Game_nearestSeat(g, 6, &seat) ? world_Thing_Model(&seat, &mt) : NULL;
@@ -837,6 +1031,8 @@ static void company(Game *g, Image *img, int down) {
     }
 }
 
+double game_Game_lookYaw(const Game *g) { return g->look != NULL && g->look->placed ? g->look->yaw : g->yaw; }
+
 void game_Game_drawLook(Game *g, GameRenderer *r) {
     Image *img = r->Img;
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
@@ -856,9 +1052,19 @@ void game_Game_drawLook(Game *g, GameRenderer *r) {
     game_Game_lookTrace(g, r, true);
     struct gameLook *l = g->look;
     // a hollow's sides would fill the frame: push the horizon down until the land ahead tops out under half way up
-    int c0 = (int)lround(g->yaw * (double)lookPW / (2 * M_PI)), top = l->ph;
+    // the facing is chosen as the look begins, and again only when a sunrise or sunset starts or ends under it: then
+    // the view pans over a few seconds. It does not follow the sun, which would rework every cloud every frame
+    double aim = sunSwing(g, l, W);
+    if (!l->placed || g->lookOwn) {
+        l->swing = l->aim = aim;
+    } else if ((aim != 0) != (l->aim != 0)) {
+        l->aim = aim;
+    }
+    l->swing = fabs(l->aim - l->swing) < 0.002 ? l->aim : l->swing + (l->aim - l->swing) * 0.02;
+    int c0 = (int)lround((g->yaw + l->swing) * (double)l->pw / (2 * M_PI)), top = l->ph;
     for (int k = -W / 3; k <= W / 3; k++) {
-        top = imin(top, l->ridge[wrapCol(c0 + k)]);
+        int c = wrapCol(l, c0 + k);
+        top = l->state[c] != 0 ? imin(top, l->ridge[c]) : top;
     }
     double lift = fmax(0, fmin((double)(l->hz - (H - lookLow)), 0.45 * H - (double)(H - lookLow - (l->hz - top))));
     if (!l->placed) {
@@ -866,14 +1072,16 @@ void game_Game_drawLook(Game *g, GameRenderer *r) {
         l->lift = lift;
         l->placed = true;
     }
-    l->yaw += remainder(g->yaw - l->yaw, 2 * M_PI) * 0.12; // a turn swings the sky round, eased
+    double face = g->yaw + l->swing * e; // it swings to the sun as it tilts up, and back as it comes down to the land
+    l->yaw += remainder(face - l->yaw, 2 * M_PI) * 0.12; // a turn swings the sky round, eased
     l->lift += (lift - l->lift) * 0.12;
-    if (fabs(remainder(g->yaw - l->yaw, 2 * M_PI)) < 0.002) {
-        l->yaw = g->yaw;
+    if (!g->lookOwn || fabs(remainder(face - l->yaw, 2 * M_PI)) < 0.002) {
+        l->yaw = face; // the swing to the sun is eased by the tilt already, and must end square on the land
     }
+    game_Game_lookTrace(g, r, true);
     // one tall picture, the sky over the land, slid past the frame
     enum { seam = 12 }; // the two meet in a dithered band, not a hard line
-    drawSky(g, img, l, H - sky, sky);
+    drawSky(g, img, l, H - sky, sky, e);
     for (int y = imax(0, sky - seam); sky < H && y < H; y++) {
         const uint8_t *land = r->held->pix + (size_t)imax(0, y - sky) * (size_t)img->stride;
         uint8_t *o = img->pix + (size_t)y * (size_t)img->stride;

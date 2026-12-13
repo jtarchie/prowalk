@@ -59,6 +59,13 @@ static void drawSpin(Game *g, GameRenderer *r) {
     game_Game_Update(g, (GameInput){.Turn = 1});
     game_Game_Draw(g, r);
 }
+// drawUp looks up at a cloudy sky and holds the hour there: the tilt up, then the settled view.
+static void drawUp(Game *g, GameRenderer *r) {
+    double day = g->Sky->Day;
+    game_Game_Update(g, (GameInput){.Look = !g->Up});
+    g->Sky->Day = day;
+    game_Game_Draw(g, r);
+}
 static void update(Game *g, GameRenderer *r) {
     (void)r;
     game_Game_Update(g, (GameInput){0});
@@ -171,6 +178,9 @@ int main(int argc, char **argv) {
     bench("DrawPhoneQuarter", 292, 633, 0.45, 1, drawQuarter);
     bench("Draw480Spin", 480, 270, 0.45, 1, drawSpin);
     bench("DrawPhoneSpin", 292, 633, 0.45, 1, drawSpin);
+    bench("Draw480UpNoon", 480, 270, 0.5, 2, drawUp);
+    bench("Draw480UpSunset", 480, 270, 0.815, 2, drawUp);
+    bench("DrawPhoneUpSunset", 390, 844, 0.815, 2, drawUp);
     bench("Update", 480, 270, 0.45, 1, update);
     bench("Walk", 480, 270, 0.45, 1, walk);
     World *w = world_New(7);

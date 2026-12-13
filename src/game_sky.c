@@ -96,6 +96,9 @@ void game_Sky_Sun(const GameSky *s, double *alt, double *az) {
     }
 }
 
+// SunEdge is the bearing the sun rose at this morning, or will set at this evening.
+double game_Sky_SunEdge(const GameSky *s) { return (game_Sky_TimeOfDay(s) < 0.5 ? 60 : -60) * M_PI / 180; }
+
 // Light returns the ambient colour multiplier and how much of night it is (0–1).
 void game_Sky_Light(const GameSky *s, double *ro, double *go, double *bo, double *nighto) {
     double t = game_Sky_TimeOfDay(s);
