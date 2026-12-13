@@ -141,6 +141,137 @@ void game_Game_detour(Game *g, double *dxp, double *dyp) {
     g->blockT = 0;
 }
 
+#define pullReach 120.0  // px to a bridge's near end worth walking to rather than into the water
+enum { pullAhead = 24 }; // px of the way ahead that must be water before a bridge is looked for
+
+// helps says a crossing from a to b goes the walker's way: toward a pointer's goal, or within 45 degrees of a key.
+// keep is looser than choosing, so a bridge once taken isn't dropped and taken again tick by tick.
+static bool helps(Game *g, gameXY a, gameXY b, double ux, double uy, bool keep) {
+    const GamePlayer *p = &g->Player;
+    if (g->ptr.hasGoal) {
+        const gameGoal *gl = &g->ptr.goal;
+        double left = hypot(gl->x - b.x, gl->y - b.y), now = hypot(gl->x - p->X, gl->y - p->Y);
+        // closer for crossing, and not a long way round: walk, deck and on from the far end
+        double via = hypot(a.x - p->X, a.y - p->Y) + hypot(b.x - a.x, b.y - a.y) + left;
+        return left + (keep ? -20 : 20) < now && (keep || via < now * 1.5 + 40);
+    }
+    double l = hypot(b.x - a.x, b.y - a.y);
+    return l > 0 && ((b.x - a.x) * ux + (b.y - a.y) * uy) / l > (keep ? 0 : cos(M_PI / 4));
+}
+
+// pickBridge finds the nearest bridge within reach whose crossing helps, its near end first.
+static bool pickBridge(Game *g, double ux, double uy, gameXY *na, gameXY *fb) {
+    const GamePlayer *p = &g->Player;
+    WorldBridge bs[world_BridgesMax];
+    int n = world_World_Bridges(g->World, p->X - pullReach, p->Y - pullReach, p->X + pullReach, p->Y + pullReach, bs,
+                                world_BridgesMax);
+    double best = pullReach;
+    bool found = false;
+    for (int i = 0; i < n; i++) {
+        gameXY a = {bs[i].AX, bs[i].AY}, b = {bs[i].BX, bs[i].BY};
+        if (hypot(b.x - p->X, b.y - p->Y) < hypot(a.x - p->X, a.y - p->Y)) {
+            gameXY t = a;
+            a = b;
+            b = t;
+        }
+        double d = hypot(a.x - p->X, a.y - p->Y);
+        if (d < best && helps(g, a, b, ux, uy, false)) {
+            best = d;
+            *na = a;
+            *fb = b;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool game_Game_bridgeAhead(Game *g, double ux, double uy) {
+    gameXY a, b;
+    return pickBridge(g, ux, uy, &a, &b);
+}
+
+// onDeck finds the bridge whose deck the walker stands on, with its end that goes the walker's way second.
+static bool onDeck(Game *g, double ux, double uy, gameXY *na, gameXY *fb) {
+    const GamePlayer *p = &g->Player;
+    WorldBridge bs[world_BridgesMax];
+    int n = world_World_Bridges(g->World, p->X - 2, p->Y - 2, p->X + 2, p->Y + 2, bs, world_BridgesMax);
+    for (int i = 0; i < n; i++) {
+        double deck, along, across;
+        if (world_Bridge_Hit(&bs[i], p->X, p->Y, &deck, &along, &across)) {
+            gameXY a = {bs[i].AX, bs[i].AY}, b = {bs[i].BX, bs[i].BY};
+            bool toB = g->ptr.hasGoal ? hypot(g->ptr.goal.x - b.x, g->ptr.goal.y - b.y) <
+                                            hypot(g->ptr.goal.x - a.x, g->ptr.goal.y - a.y)
+                                      : (b.x - a.x) * ux + (b.y - a.y) * uy > 0;
+            *na = toB ? a : b;
+            *fb = toB ? b : a;
+            return true;
+        }
+    }
+    return false;
+}
+
+// railAhead reports deep water or a rail between the walker and its goal, or just ahead of a key.
+static bool railAhead(Game *g, double ux, double uy) {
+    const GamePlayer *p = &g->Player;
+    double tx = ux * 8 + p->X, ty = uy * 8 + p->Y;
+    if (g->ptr.hasGoal) {
+        tx = g->ptr.goal.x, ty = g->ptr.goal.y;
+    }
+    int k = (int)ceil(hypot(tx - p->X, ty - p->Y));
+    for (int i = 1; i <= k; i++) {
+        double t = (double)i / k;
+        if (world_World_Depth(g->World, (tx - p->X) * t + p->X, (ty - p->Y) * t + p->Y) > game_stepDeep) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// bridgePull turns a walk into water toward a bridge near enough that goes the same way: to its near end, then
+// straight along the deck, so the rails never catch the walker. Without one, the walk goes on as before.
+bool game_Game_bridgePull(Game *g, double *dxp, double *dyp) {
+    GamePlayer *p = &g->Player;
+    double l = hypot(dxp[0], dyp[0]);
+    if (l < 0.01 || p->Rowing) {
+        g->pull = 0;
+        return false;
+    }
+    double ux = dxp[0] / l, uy = dyp[0] / l;
+    if (g->pull != 0 && !helps(g, g->pullA, g->pullB, ux, uy, true)) {
+        g->pull = 0; // turned well away from the crossing: a stream can still be waded on purpose
+        return false;
+    }
+    if (g->pull == 0) {
+        if (railAhead(g, ux, uy) && onDeck(g, ux, uy, &g->pullA, &g->pullB)) {
+            g->pull = 2; // on a deck with a rail in the way: the only ways are its two ends
+        } else {
+            bool wet = false;
+            for (int d = 8; d <= pullAhead && !wet; d += 8) {
+                wet = world_World_Depth(g->World, ux * d + p->X, uy * d + p->Y) > 0;
+            }
+            if (!wet || !pickBridge(g, ux, uy, &g->pullA, &g->pullB)) {
+                return false;
+            }
+            g->pull = 1;
+        }
+    }
+    gameXY t = g->pull == 1 ? g->pullA : g->pullB;
+    if (hypot(t.x - p->X, t.y - p->Y) < game_arrive) {
+        if (g->pull == 2) {
+            g->pull = 0; // across: the walk is the player's again
+            if (g->ptr.hasGoal && g->ptr.goal.ring) {
+                g->ptr.goal.plan = true; // a click's way on is worked out afresh from this bank
+            }
+            return false;
+        }
+        g->pull = 2;
+        t = g->pullB;
+    }
+    dxp[0] = t.x - p->X;
+    dyp[0] = t.y - p->Y;
+    return true;
+}
+
 // startHug begins a shore walk on whichever side opens up sooner.
 void game_Game_startHug(Game *g, double ang) {
     GamePlayer *p = &g->Player;

@@ -1753,6 +1753,65 @@ static void test_tap_on_deep_water(void) {
     game_Game_free(g);
 }
 
+// besideBridge finds a bank beside a plank bridge, off its end, with the river straight ahead the way it crosses.
+static bool besideBridge(Game *g, double *x, double *y, double *ux, double *uy, double *len) {
+    WorldBridge bs[world_BridgesMax];
+    for (int r = 0; r < 4000; r += 400) {
+        int n = world_World_Bridges(g->World, -r, -r, r, r, bs, world_BridgesMax);
+        for (int i = 0; i < n; i++) {
+            const WorldBridge *b = &bs[i];
+            double l = hypot(b->BX - b->AX, b->BY - b->AY), u = (b->BX - b->AX) / l, v = (b->BY - b->AY) / l;
+            for (int side = -1; side <= 1; side += 2) {
+                for (int off = 30; off <= 70; off += 10) {
+                    double sx = b->AX - v * side * off - u * 6, sy = b->AY + u * side * off - v * 6;
+                    if (world_World_Depth(g->World, sx, sy) < -1 &&
+                        world_World_Depth(g->World, sx + u * 30, sy + v * 30) > 0.5 &&
+                        world_World_Depth(g->World, sx + u * (l + 12), sy + v * (l + 12)) < -0.5) {
+                        *x = sx, *y = sy, *ux = u, *uy = v, *len = l;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// test_walks_take_bridges: walking at a river beside a bridge crosses on the bridge, not through the water, whether
+// steered by a key, a mouse the walker follows, or a click.
+static void test_walks_take_bridges(void) {
+    for (int mode = 0; mode < 3; mode++) {
+        Game *g = game_New(7);
+        g->Wandering = false;
+        double x, y, ux, uy, l;
+        if (!besideBridge(g, &x, &y, &ux, &uy, &l)) {
+            CHECK(false, "no bank beside a bridge");
+            game_Game_free(g);
+            return;
+        }
+        g->Player.X = x;
+        g->Player.Y = y;
+        double gx = x + ux * (l + 20), gy = y + uy * (l + 20);
+        if (mode > 0) {
+            g->ptr.goal = (gameGoal){.x = gx, .y = gy, .ring = mode == 2, .best = HUGE_VAL, .plan = mode == 2};
+            g->ptr.hasGoal = true;
+        }
+        bool deck = false, waded = false;
+        for (int t = 0; t < 15 * 60; t++) {
+            game_Game_Update(g, mode == 0 ? dir(ux, uy) : (GameInput){.HurryFar = true});
+            deck = deck || world_World_BridgeAt(g->World, g->Player.X, g->Player.Y) >= 0;
+            waded = waded || g->Player.Wading;
+            if (mode > 0 && !g->ptr.hasGoal) {
+                break;
+            }
+        }
+        double across = (g->Player.X - x) * ux + (g->Player.Y - y) * uy;
+        CHECK(deck && !waded && across > l, "mode %d: on the deck %d, waded %d, %.0f px across of %.0f", mode, deck,
+              waded, across, l);
+        game_Game_free(g);
+    }
+}
+
 static void test_keys_cancel_click(void) {
     GameRenderer *r;
     Game *g = pointerGame(&r);
@@ -2995,6 +3054,7 @@ int main(void) {
     RUN(test_long_hold_lets_go);
     RUN(test_tap_across_a_bridge);
     RUN(test_tap_on_deep_water);
+    RUN(test_walks_take_bridges);
     RUN(test_keys_cancel_click);
     RUN(test_click_walker_sits);
     RUN(test_click_bench);

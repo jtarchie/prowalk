@@ -168,8 +168,10 @@ void game_Game_Update(Game *g, GameInput in) {
             }
             run = false;
         }
-        if (manual && !g->Player.Sitting && !g->ptr.routed) {
+        if (manual && !g->Player.Sitting && !game_Game_bridgePull(g, &dx, &dy) && !g->ptr.routed) {
             game_Game_detour(g, &dx, &dy);
+        } else if (!manual) {
+            g->pull = 0; // let go of the keys or the goal, and the bridge is forgotten
         }
         if (g->Player.Sitting) {
             dx = 0;

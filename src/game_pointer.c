@@ -132,6 +132,10 @@ static void planGoal(Game *g, gameGoal *gl) {
     if (p->Rowing || !blocked(g->World, p->X, p->Y, gl->x, gl->y)) {
         return; // rowing, a tap on the water is where to row
     }
+    double gd = hypot(gl->x - p->X, gl->y - p->Y);
+    if (game_Game_bridgeAhead(g, (gl->x - p->X) / gd, (gl->y - p->Y) / gd)) {
+        return; // a bridge in reach goes that way: the walk takes it, and plans on from the far bank
+    }
     if (!gl->hasThing) {
         // a tap out on deep water aims for where the wadeable ground nearest it, back toward the walker, begins
         double dx = p->X - gl->x, dy = p->Y - gl->y, l = hypot(dx, dy);

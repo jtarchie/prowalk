@@ -427,8 +427,10 @@ typedef struct {
     int still; // ticks the walker has stood still
     int rest;  // ticks left in an idle-walker rest
     int restCool;
-    VEC(gameXY) route; // detour waypoints around water the player is pushing against
-    int routeAt;       // route[routeAt:] is Go's route after it drops reached waypoints
+    VEC(gameXY) route;   // detour waypoints around water the player is pushing against
+    int pull;            // heading for a bridge instead of the water: 1 to its near end, 2 along the deck, 0 not
+    gameXY pullA, pullB; // that bridge's near and far ends
+    int routeAt;         // route[routeAt:] is Go's route after it drops reached waypoints
     double routeAng;
     double blockAng;
     double blockX;

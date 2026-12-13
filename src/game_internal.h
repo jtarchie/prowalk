@@ -77,6 +77,8 @@ bool game_Game_wanderToDock(Game *g, double *dx, double *dy);
 #define game_shoreDepth 0.4          // shallower than this and the boat grounds
 
 void game_Game_detour(Game *g, double *dx, double *dy);
+bool game_Game_bridgePull(Game *g, double *dx, double *dy);
+bool game_Game_bridgeAhead(Game *g, double ux, double uy);
 void game_Game_startHug(Game *g, double ang);
 // planDetour returns the path's length, or -1 when the water is too wide; *path is the caller's to free.
 int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path,
