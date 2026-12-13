@@ -142,7 +142,7 @@ bool game_Game_updateBoat(Game *g, GameInput in) {
         g->Wandering = false;
         return true;
     }
-    if (g->Wandering && !p->Rowing && g->boatCool == 0) {
+    if (g->Wandering && !p->Rowing && g->boatCool == 0 && !(p->Sitting && g->chose)) { // a chosen rest is theirs
         WorldThing t;
         if (game_Game_reachableBoat(g, &t)) {
             double fx = p->X, fy = p->Y;

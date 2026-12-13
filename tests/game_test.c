@@ -1684,6 +1684,29 @@ static void test_click_walker_by_dock_sits(void) {
     freeBoth(g, r);
 }
 
+// test_chosen_rest_keeps_shore: a rest the player chose beside a moored boat is theirs for as long as they like; the
+// idle walker used to take over after 45 s and row off still seated.
+static void test_chosen_rest_keeps_shore(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    GameRenderer *r = game_NewRenderer(480, 270);
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
+    game_Game_Draw(g, r);
+    int wx = 0, wy = 0;
+    walkerAt(g, &wx, &wy);
+    press(g, r, wx, wy, 1, (GameInput){0});
+    CHECK(g->Player.Sitting && g->chose, "the click should sit by choice");
+    bool rowed = false;
+    for (int t = 0; t < 90 * 60; t++) {
+        game_Game_Update(g, (GameInput){0});
+        rowed = rowed || g->Player.Rowing;
+    }
+    CHECK(g->Player.Sitting && !rowed, "within 90 s: sitting %d, was put in the boat %d", g->Player.Sitting, rowed);
+    freeBoth(g, r);
+}
+
 // find spirals out from the origin for a spot whose sample satisfies ok.
 typedef bool (*findFn)(Game *g, ArtSample s, double x, double y, void *ctx);
 
@@ -2489,6 +2512,7 @@ int main(void) {
     RUN(test_slow_click);
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);
+    RUN(test_chosen_rest_keeps_shore);
     RUN(test_flock_keeps_one_height);
     RUN(test_walker_rounds_trunks);
     RUN(test_puddles);
