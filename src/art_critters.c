@@ -349,6 +349,42 @@ static void defineCreatures(void) {
     c->flat['e'] = "3a2a30";
 }
 
+// framePast steps over one packed frame (layout in tools/sprites3d.py's pack), so copies can find what they copy.
+static const unsigned char *framePast(const unsigned char *b) {
+    if (b[0] != 0) {
+        return b + 5;
+    }
+    int px = b[3] * b[4];
+    for (b += 5; px > 0; b++) {
+        px -= (b[0] & 15) + 1;
+    }
+    return b;
+}
+
+// unpackFrame lays frame i's letters onto an emptied canvas; a copy or mirror reads the frame it names, at its own
+// spot.
+static void unpackFrame(const artTurns *t, const unsigned char *const *at, int i, char *grid, size_t pitch) {
+    const unsigned char *b = at[i];
+    int x0 = b[1], y0 = b[2];
+    bool flip = b[0] == 2;
+    if (b[0] != 0) {
+        x0 = b[3];
+        y0 = b[4];
+        b = at[b[1] | b[2] << 8];
+    }
+    int w = b[3], h = b[4];
+    b += 5;
+    for (int j = 0; j < w * h; b++) {
+        int v = b[0] >> 4;
+        for (int m = (b[0] & 15) + 1; m > 0; m--, j++) {
+            if (v != 0) {
+                int x = flip ? w - 1 - j % w : j % w;
+                grid[(size_t)(y0 + j / w) * pitch + (size_t)(x0 + x)] = t->letters[v - 1];
+            }
+        }
+    }
+}
+
 // shadeTurned shades every pose and turn of the modelled creatures; rows under the ground line lift the anchor.
 static void shadeTurned(void) {
     for (int k = 0; k < NTURNED; k++) {
@@ -364,23 +400,22 @@ static void shadeTurned(void) {
         for (int y = 0; y < t->rows; y++) {
             rows.r[y] = grid + (size_t)y * pitch;
         }
+        int n = t->nposes * art_Turns;
+        const unsigned char **at = xcalloc((size_t)n, sizeof *at);
         const unsigned char *b = t->packed;
-        for (int i = 0; i < t->nposes * art_Turns; i++) {
+        for (int i = 0; i < n; i++) {
+            at[i] = b;
+            b = framePast(b);
+        }
+        for (int i = 0; i < n; i++) {
             for (int y = 0; y < t->rows; y++) {
                 memset(grid + (size_t)y * pitch, '.', (size_t)t->cols);
             }
-            int x0 = b[0], y0 = b[1], w = b[2], h = b[3];
-            b += 4;
-            for (int j = 0; j < w * h; j++) {
-                int v = (b[j / 2] >> (j % 2 * 4)) & 15;
-                if (v != 0) {
-                    grid[(size_t)(y0 + j / w) * pitch + (size_t)(x0 + j % w)] = t->letters[v - 1];
-                }
-            }
-            b += (w * h + 1) / 2;
+            unpackFrame(t, at, i, grid, pitch);
             turnedSprites[k][i] = shadeRegions(&rows, c);
             turnedSprites[k][i]->AY -= t->below;
         }
+        free((void *)at);
         free(grid);
     }
 }

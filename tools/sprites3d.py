@@ -2,8 +2,8 @@
 """Regenerates a creature's letter grids, one per pose and facing, from its 3D model in tools/models.
 
 The models are Sculta-Pipe scripts, built by the pinned sculta-3d npm package (needs node). This script turns
-each one through every facing and records which part covers each pixel, packed into a cropped four-bit table that
-the game unpacks and shades as it does every creature. Needs numpy. Run from the repo root:
+each one through every facing and records which part covers each pixel, packed small (see pack) for the game to
+unpack and shade as it does every creature. Needs numpy. Run from the repo root:
 python3 tools/sprites3d.py all (or names: walker fox)
 """
 import json
@@ -122,20 +122,36 @@ def grids(c):
 
 
 def pack(turns):
-    """Every frame cropped to what it covers, four bits a pixel: x, y, width, height, then pixels two to a byte."""
+    """Every frame cropped to its box on the canvas, so the game file stays small (shadeTurned in art_critters.c unpacks).
+
+    A frame is 0, x, y, width, height, then runs across its box row by row, a byte each: pixel << 4 | (length - 1),
+    pixel 0 empty, else letters[pixel - 1]. Or it is 1 (a copy) or 2 (a mirror image) of an earlier frame: its index
+    low byte, high byte, then x, y. Many turns are the mirror image of another, and a few repeat exactly."""
     letters = "".join(sorted({ch for pose in turns for g in pose for r in g for ch in r} - {"."}))
     if len(letters) > 15:
         sys.exit(f"{len(letters)} letters: a frame packs at most 15 and empty")
-    out = bytearray()
-    for pose in turns:
-        for g in pose:
-            ys = [y for y, r in enumerate(g) if r.strip(".")]
-            xs = [x for r in g for x, ch in enumerate(r) if ch != "."]
-            x0, y0 = (min(xs), ys[0]) if ys else (0, 0)
-            w, h = (max(xs) - x0 + 1, ys[-1] - y0 + 1) if ys else (0, 0)
-            px = [letters.index(ch) + 1 if ch != "." else 0 for r in g[y0:y0 + h] for ch in r[x0:x0 + w]]
-            out += bytes([x0, y0, w, h]) + bytes(px[i] | (px[i + 1] << 4 if i + 1 < len(px) else 0)
-                                                  for i in range(0, len(px), 2))
+    out, seen = bytearray(), {}
+    for i, g in enumerate(g for pose in turns for g in pose):
+        ys = [y for y, r in enumerate(g) if r.strip(".")]
+        xs = [x for r in g for x, ch in enumerate(r) if ch != "."]
+        x0, y0 = (min(xs), ys[0]) if ys else (0, 0)
+        w, h = (max(xs) - x0 + 1, ys[-1] - y0 + 1) if ys else (0, 0)
+        block = tuple(r[x0:x0 + w] for r in g[y0:y0 + h])
+        flip = tuple(r[::-1] for r in block)
+        if block in seen or flip in seen:
+            kind, ref = (1, seen[block]) if block in seen else (2, seen[flip])
+            out += bytes([kind, ref & 255, ref >> 8, x0, y0])
+            continue
+        seen[block] = i
+        out += bytes([0, x0, y0, w, h])
+        px = [letters.index(ch) + 1 if ch != "." else 0 for ch in "".join(block)]
+        j = 0
+        while j < len(px):
+            k = j
+            while k < len(px) and px[k] == px[j] and k - j < 16:
+                k += 1
+            out.append(px[j] << 4 | (k - j - 1))
+            j = k
     return letters, out
 
 

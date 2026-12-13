@@ -32,8 +32,7 @@ ArtRows art_rows(const char *const *r, int n);
 #define ART_ROWS(a) art_rows((a), ART_N(a))
 #define ART_LIST(...) (const char *const[]){__VA_ARGS__}, ART_N(((const char *const[]){__VA_ARGS__}))
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
-// artTurns is one generated table of nposes * art_Turns frames. Each frame in packed is its box on the canvas (x, y,
-// width, height bytes), then its pixels row by row, two to a byte, low nibble first: 0 empty, else letters[v - 1].
+// artTurns is one generated table of nposes * art_Turns frames, packed small as tools/sprites3d.py's pack() lays out.
 typedef struct {
     const char *const *poses;
     int nposes, rows, cols, below; // below: rows under the ground line

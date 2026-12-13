@@ -48,8 +48,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 
 - `tools/models/<name>.sculta` is the shape (a Sculta-Pipe script; the tool runs the pinned `sculta-3d` npm
   package); `<name>.json` is its canvas, camera and poses. `python3 tools/sprites3d.py all` (or names; needs node and numpy, not part of the build)
-  rasterises each pose at 32 turns into letter grids, packed (cropped, four bits a pixel) into `src/art_<name>.c`;
-  `shadeTurned` unpacks them at start. Change the model and rerun it; never edit the tables. A full rerun must leave
+  rasterises each pose at 32 turns into letter grids, packed (cropped, runs of one letter, mirrored turns stored once;
+  layout in its `pack`) into `src/art_<name>.c`; `shadeTurned` unpacks them at start. Change the model and rerun it; never edit the tables. A full rerun must leave
   `git diff src/art_*.c` empty.
 - Model rules: units are sprite pixels, Z is up, the creature faces +X, z = 0 is the ground. Primitives are centred on
   the origin; `rot` is in degrees about the origin, so rotate before moving. Comments are `#`. Write `0 - x`, not `-x`.
@@ -74,7 +74,9 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - A signpost's boards point at real places: bake packs their turns into the post's `Var` (`world_World_SignVar`) and
   the renderer draws one `signarm` sprite per board. A model's canvas may be at most `ART_MAXROWS` (64) rows tall.
 - Check a model by eye in the real renderer at turns 0, 8, 16 and 24 before wiring it in: head-on and tail-on views
-  are where animals go thin. Each pose costs about 5 KB of wasm before compression.
+  are where animals go thin. Each pose costs about 2.3 KB of wasm before compression.
+- The browser game's `.wasm` must stay under 1 MB uncompressed (`WASM_BUDGET` in the Makefile): `make web` prints the
+  room left and fails over it. New things are paid for by finding room, not by raising the line.
 
 ## Conventions
 

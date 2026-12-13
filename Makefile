@@ -118,6 +118,8 @@ WEB      := build-web
 WEB_MT   := $(WEB)-mt
 RL_OBJS  := $(patsubst %,$(WEB)/raylib/%.o,rcore rshapes rtextures rtext raudio)
 WEB_OPT  ?= -O3
+# The game file a phone loads stays under 1 MB uncompressed, so new animals and things fit by finding room, not growing.
+WASM_BUDGET := 1000000
 # WEB_THREADS=1 (with its own WEB dir) builds for browsers that allow shared memory: every object needs -pthread, and
 # the workers must exist before the first frame, since the page's own thread can't wait for one to start.
 WEB_PT   := $(if $(WEB_THREADS),-pthread,)
@@ -151,6 +153,8 @@ $(WEB)/index.html: $(WEB_OBJS) $(RL_OBJS) web/shell.html
 # Two steps: on a fresh checkout raylib's sources don't exist when make reads the rules, so it must fetch, then start over.
 web: $(RL)/raylib.h
 	$(MAKE) $(WEB)/index.html
+	@s=$$(wc -c < $(WEB)/index.wasm | tr -d ' '); echo "$(WEB)/index.wasm: $$s bytes, $$(( $(WASM_BUDGET) - s )) left of $(WASM_BUDGET)"; \
+	  test $$s -le $(WASM_BUDGET) || { echo "over the wasm budget: shrink something before adding more"; exit 1; }
 
 # The game in a browser at http://localhost:8642; serve-mt is the build with threads, which is what phones get.
 serve: web
