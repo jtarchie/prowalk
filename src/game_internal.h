@@ -86,6 +86,7 @@ int game_planDetour(World *w, double x0, double y0, double ux, double uy, double
 
 bool game_Game_homeDog(Game *g, WorldThing *t);
 bool game_Game_invite(Game *g);
+bool game_Game_greeting(const Game *g);
 void game_Game_adopt(Game *g, WorldThing t);
 void game_Dog_free(GameDog *d);
 const char *game_Dog_Frame(const GameDog *d, int tick, const GamePlayer *p, bool *left);

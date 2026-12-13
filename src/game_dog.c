@@ -2,7 +2,10 @@
 
 #include <stdlib.h>
 
-#define dogHold 12 // ticks a dog keeps a view before it may turn again
+#define dogHold 12              // ticks a dog keeps a view before it may turn again
+#define greetSee 90.0           // a dog that knows you comes out when you pass this close to its home
+#define greetWait (10 * 60)     // and waits this long for you to say yes
+#define greetRest (2 * 60 * 60) // after any dog goes home, this long before one comes out again
 
 // dryNear is the dry spot nearest (x,y) within r, or (x,y) itself if there is none.
 bool game_Game_dryNear(Game *g, double x, double y, double r, double *ox, double *oy) {
@@ -39,7 +42,18 @@ bool game_Game_homeDog(Game *g, WorldThing *t) {
     return game_Game_nearest(g, 28, isDog, t);
 }
 
+// greeting is a dog that knows us, close enough that E takes it along.
+bool game_Game_greeting(const Game *g) {
+    const GameDog *d = g->dog;
+    return d != NULL && d->greet && !d->homeward && hypot(d->X - g->Player.X, d->Y - g->Player.Y) < 40;
+}
+
 bool game_Game_invite(Game *g) {
+    if (game_Game_greeting(g)) {
+        g->dog->greet = false;
+        g->dog->t = 0; // a full walk from here
+        return true;
+    }
     WorldThing t;
     if (!game_Game_homeDog(g, &t)) {
         return false;
@@ -55,7 +69,32 @@ void game_Dog_free(GameDog *d) {
     }
 }
 
+// remember puts a dog's home first among the ones that know us, dropping the oldest when full.
+static void remember(Game *g, WorldThing t) {
+    int i = 0;
+    while (i < g->nknown && !game_same(g->known[i], t)) {
+        i++;
+    }
+    if (i == g->nknown && g->nknown < game_knownDogs) {
+        g->nknown++;
+    }
+    for (i = imin(i, game_knownDogs - 1); i > 0; i--) {
+        g->known[i] = g->known[i - 1];
+    }
+    g->known[0] = t;
+}
+
+static bool knows(const Game *g, WorldThing t) {
+    for (int i = 0; i < g->nknown; i++) {
+        if (game_same(g->known[i], t)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void game_Game_adopt(Game *g, WorldThing t) {
+    remember(g, t);
     game_Dog_free(g->dog);
     GameDog *d = xcalloc(1, sizeof *d);
     d->home = t;
@@ -94,6 +133,7 @@ void game_Dog_face(GameDog *d, double x, double y) {
 void game_Game_dropDog(Game *g) {
     game_Dog_free(g->dog);
     g->dog = NULL;
+    g->greetCool = greetRest;
 }
 
 // dogBefore keeps the walker's trail for the dog and eases its turn; false when there is no dog to step.
@@ -101,10 +141,17 @@ bool game_Game_dogBefore(Game *g) {
     GameDog *d = g->dog;
     if (d == NULL) {
         // the idle walker befriends about half the dogs it passes
+        g->greetCool -= g->greetCool > 0;
         if (g->Wandering && g->Tick % 30 == 0 && !g->Player.Rowing) {
             WorldThing t;
             if (game_Game_nearest(g, 60, isDog, &t) && (t.Var >> 20) % 2 == 0) {
                 game_Game_adopt(g, t);
+            }
+        } else if (!g->Wandering && g->greetCool == 0 && g->Tick % 30 == 0 && !g->Player.Rowing) {
+            WorldThing t;
+            if (game_Game_nearest(g, greetSee, isDog, &t) && knows(g, t)) {
+                game_Game_adopt(g, t);
+                g->dog->greet = true;
             }
         }
         return false;
@@ -282,6 +329,16 @@ static double decide(Game *g, GameDog *d, double toP, bool *following, bool *sni
     if (toP > lostAt) {
         lost(d, p);
         return -1;
+    }
+    if (d->greet) { // come up to say hello, and go home again if you don't stop for it
+        if (d->t > greetWait || toP > greetSee * 2) {
+            d->homeward = true;
+            return 0;
+        }
+        if (d->t % 30 == 1) {
+            game_Game_dryNear(g, -p->Facing * 13 + p->X, p->Y + 3, 40, &d->tx, &d->ty);
+        }
+        return trot;
     }
     if (p->Sitting) { // lie down beside the walker, on whichever side is dry
         if (d->t % 30 == 0) {

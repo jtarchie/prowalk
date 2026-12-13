@@ -199,6 +199,8 @@ typedef struct {
 
 // ---------- dog.go, animals.go, boat.go ----------
 
+#define game_knownDogs 16 // how many dogs remember you
+
 // gameDog walks with the player for a while after being invited, then trots home to its landmark.
 typedef struct {
     WorldThing home;
@@ -222,7 +224,8 @@ typedef struct {
     int next;          // the trail point the dog is heading for
     bool hasShore;     // shore is where it waits ashore while the boat sits still
     gameXY shore;
-    int bye; // ticks left of its goodbye
+    int bye;    // ticks left of its goodbye
+    bool greet; // a dog that knows you, come to say hello: E and it walks with you, else it goes home
 } GameDog;
 
 // GameActor is a scattered animal brought to life while the walker is near; its home keeps the world deterministic.
@@ -445,8 +448,11 @@ typedef struct {
     int routeStall;
     double hugDir;
     double hugFrom;
-    double hug;   // -1/+1 while following a shore round a lake too wide to plan around
-    GameDog *dog; // the dog walking with us, if any
+    double hug;                       // -1/+1 while following a shore round a lake too wide to plan around
+    GameDog *dog;                     // the dog walking with us, if any
+    WorldThing known[game_knownDogs]; // homes of the dogs we walked with, the latest first
+    int nknown;
+    int greetCool; // ticks before a dog that knows us comes out again
     GameBoat *boat;
     double rowDir;
     int boatCool;
@@ -531,6 +537,8 @@ typedef struct {
     GameKept Dog;
     int View;   // the camera's quarter turn, 0..3
     int64_t At; // wall-clock seconds when it was saved; 0 in older saves
+    int NDogs;  // the dogs that know us, the latest first (only their homes)
+    GameKept Dogs[game_knownDogs];
 } GameSave;
 
 GameSave game_Game_Snapshot(Game *g);

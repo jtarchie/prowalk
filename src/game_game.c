@@ -280,6 +280,9 @@ const char *game_Game_Prompt(Game *g) {
     if (game_Game_reachableBoat(g, NULL)) {
         return "E  take the rowboat";
     }
+    if (game_Game_greeting(g)) {
+        return "E  walk with the dog";
+    }
     if (game_Game_homeDog(g, NULL)) {
         return "E  invite the dog along";
     }

@@ -1095,6 +1095,54 @@ static Game *dogGame(void) {
     exit(1);
 }
 
+// greeted runs until a dog that knows us has come up close enough for E, or gives up.
+static bool greeted(Game *g, int ticks) {
+    for (int i = 0; i < ticks; i++) {
+        game_Game_Update(g, (GameInput){0});
+        if (game_Game_greeting(g)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// test_dog_remembers: a dog we walked with comes out to greet us later; E takes it along, ignored it goes home; the
+// save keeps who knows us.
+static void test_dog_remembers(void) {
+    Game *g = dogGame();
+    WorldThing home;
+    CHECK(game_Game_homeDog(g, &home), "no dog to invite");
+    CHECK(!greeted(g, 300) && g->dog == NULL, "a stranger came out to greet");
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->dog != NULL && g->nknown == 1 && game_same(g->known[0], home), "the dog should now know us");
+    game_Game_dropDog(g);
+    CHECK(!greeted(g, 300), "a dog that just went home came straight back out");
+    g->greetCool = 0;
+    CHECK(greeted(g, 300) && strcmp(game_Game_Prompt(g), "E  walk with the dog") == 0, "no greeting: prompt %s",
+          game_Game_Prompt(g));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->dog != NULL && !g->dog->greet && !g->Player.Sitting, "E should take it along");
+    game_Game_dropDog(g);
+    g->greetCool = 0;
+    CHECK(greeted(g, 300), "no second greeting");
+    run(g, 15 * 60, (GameInput){0});
+    CHECK(g->dog == NULL || g->dog->homeward, "an ignored dog should go home");
+    char buf[4096];
+    GameSave o = {0};
+    CHECK(game_MarshalSave(game_Game_Snapshot(g), buf, sizeof buf) && game_UnmarshalSave(buf, strlen(buf), &o),
+          "save failed: %s", buf);
+    Game *h = game_Resume(o);
+    CHECK(h->nknown == 1 && game_same(h->known[0], home) && h->known[0].Var == home.Var && h->dog == NULL,
+          "resumed knowing %d dogs, dog out %d", h->nknown, h->dog != NULL);
+    game_Game_free(h);
+    for (int i = 0; i < 20; i++) {
+        game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = i, .WY = 7});
+    }
+    CHECK(g->nknown == game_knownDogs && g->known[0].WX == 19 && g->known[game_knownDogs - 1].WX == 4,
+          "kept %d, latest %d, oldest %d", g->nknown, g->known[0].WX, g->known[game_knownDogs - 1].WX);
+    game_Game_free(g);
+}
+
 static double gap(const Game *g) { return hypot(g->dog->X - g->Player.X, g->dog->Y - g->Player.Y); }
 
 static void test_dog_keeps_up_hurrying(void) {
@@ -2666,7 +2714,7 @@ static void test_save_json(void) {
         snprintf(x, sizeof x, "\"x\":%s,", fw[i]);
         CHECK(strstr(buf, x) != NULL, "%g wrote %s", fs[i], buf);
     }
-    GameSave o;
+    GameSave o = {0};
     CHECK(game_UnmarshalSave(want, strlen(want), &o) && o.Seed == 18446744073709551615ULL && o.HasDog &&
               o.Dog.T == 600 && !o.HasBoat,
           "round trip");
@@ -3192,6 +3240,7 @@ int main(void) {
     RUN(test_row_across);
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);
+    RUN(test_dog_remembers);
     RUN(test_boat_is_yours);
     RUN(test_step_ashore);
     RUN(test_water_pans_with_the_view);

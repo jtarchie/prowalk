@@ -40,7 +40,11 @@ GameSave game_Game_Snapshot(Game *g) {
         s.HasBoat = true;
         s.Boat = (GameKept){.HomeX = b->home.WX, .HomeY = b->home.WY, .HomeVar = b->home.Var, .X = b->X, .Y = b->Y};
     }
-    if (g->dog != NULL && !g->dog->homeward) {
+    s.NDogs = g->nknown;
+    for (int i = 0; i < g->nknown; i++) {
+        s.Dogs[i] = (GameKept){.HomeX = g->known[i].WX, .HomeY = g->known[i].WY, .HomeVar = g->known[i].Var};
+    }
+    if (g->dog != NULL && !g->dog->homeward && !g->dog->greet) {
         const GameDog *d = g->dog;
         s.HasDog = true;
         s.Dog = (GameKept){.HomeX = d->home.WX, .HomeY = d->home.WY, .HomeVar = d->home.Var, .T = d->t};
@@ -116,6 +120,11 @@ Game *game_Resume(GameSave s) {
     GameBoat *b = g->boat;
     if (b != NULL && hypot(b->X - s.X, b->Y - s.Y) > game_boatReach - 8) {
         nearestWater(g, s.X, s.Y, &b->X, &b->Y); // we stepped ashore from it, so it is beached beside us
+    }
+    g->nknown = imax(0, imin(s.NDogs, game_knownDogs));
+    for (int i = 0; i < g->nknown; i++) {
+        g->known[i] =
+            (WorldThing){.Kind = world_Dog, .WX = s.Dogs[i].HomeX, .WY = s.Dogs[i].HomeY, .Var = s.Dogs[i].HomeVar};
     }
     if (s.HasDog) {
         game_Game_adopt(g, (WorldThing){.Kind = world_Dog, .WX = s.Dog.HomeX, .WY = s.Dog.HomeY, .Var = s.Dog.HomeVar});
@@ -224,12 +233,20 @@ bool game_MarshalSave(GameSave s, char *buf, size_t n) {
     if (s.View != 0) { // left out in the original view, so older saves and builds read the same bytes
         snprintf(view, sizeof view, ",\"view\":%d", s.View);
     }
+    char dogs[game_knownDogs * 80 + 16] = "";
+    for (int i = 0, o = 0; i < s.NDogs && i < game_knownDogs; i++) {
+        o += snprintf(dogs + o, sizeof dogs - (size_t)o, "%s{\"HomeX\":%d,\"HomeY\":%d,\"HomeVar\":%" PRIu64 "}",
+                      i ? "," : ",\"dogs\":[", s.Dogs[i].HomeX, s.Dogs[i].HomeY, s.Dogs[i].HomeVar);
+        if (i == s.NDogs - 1 || i == game_knownDogs - 1) {
+            snprintf(dogs + o, sizeof dogs - (size_t)o, "]");
+        }
+    }
     char at[32] = "";
     if (s.At > 0) {
         snprintf(at, sizeof at, ",\"at\":%" PRId64, s.At);
     }
-    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s%s}", s.Seed, x, y,
-                     day, s.Weather, boat, dog, view, at);
+    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s%s%s}", s.Seed, x,
+                     y, day, s.Weather, boat, dog, view, at, dogs);
     return w > 0 && (size_t)w < n;
 }
 
@@ -253,7 +270,7 @@ bool game_WriteSave(const char *path, GameSave s) {
             return false;
         }
     }
-    char b[1024];
+    char b[4096];
     if (!game_MarshalSave(s, b, sizeof b)) {
         return false;
     }
@@ -526,6 +543,33 @@ static bool readKept(parser *ps, bool *has, GameKept *k) {
     return object(ps, keptField, k);
 }
 
+// readDogs takes the list of dogs that know us; past the most we keep, the rest are read and dropped.
+static bool readDogs(parser *ps, GameSave *s) {
+    s->NDogs = 0;
+    if (!lit(ps, "[")) {
+        return false;
+    }
+    ws(ps);
+    if (lit(ps, "]")) {
+        return true;
+    }
+    for (;;) {
+        ws(ps);
+        GameKept k = {0};
+        if (!object(ps, keptField, &k)) {
+            return false;
+        }
+        if (s->NDogs < game_knownDogs) {
+            s->Dogs[s->NDogs++] = k;
+        }
+        ws(ps);
+        if (lit(ps, ",")) {
+            continue;
+        }
+        return lit(ps, "]");
+    }
+}
+
 static bool saveField(parser *ps, const char *key, void *ctx, bool *bad) {
     GameSave *s = ctx;
     bool ok;
@@ -545,6 +589,8 @@ static bool saveField(parser *ps, const char *key, void *ctx, bool *bad) {
         ok = readKept(ps, &s->HasDog, &s->Dog);
     } else if (strcasecmp(key, "view") == 0) {
         ok = readInt(ps, &s->View);
+    } else if (strcasecmp(key, "dogs") == 0) {
+        ok = readDogs(ps, s);
     } else if (strcasecmp(key, "at") == 0) {
         uint64_t at = 0;
         ok = readU64(ps, &at) && at <= INT64_MAX;
