@@ -25,11 +25,12 @@ GameSky *game_NewSky(uint64_t seed) {
 }
 
 static void ease(const GameSky *s, double *a, double b) {
-    a[0] = (b - a[0]) * fadeRate * fmax(1, s->Speed * s->Boost / 4) + a[0];
+    a[0] = (b - a[0]) * fadeRate * fmax(s->rush > 0 ? 20 : 1, s->Speed * s->Boost / 4) + a[0];
 }
 
 void game_Sky_Update(GameSky *s) {
     s->tick++;
+    s->rush -= s->rush > 0;
     s->Day += s->Speed * s->Boost / game_dayTicks;
     if (--s->hold <= 0) {
         game_Sky_Next(s);
@@ -45,7 +46,22 @@ void game_Sky_Update(GameSky *s) {
     s->WindY = sin(s->WindDir) * w * 0.25 + s->WindY;
 }
 
-// Next never repeats the current weather, so pressing N always visibly changes the sky.
+// pickOrder is what N steps through: each looks unlike the last; breezy only differs in wind, so only the schedule
+// picks it.
+static const int pickOrder[] = {0, 2, 3, 4, 5};
+
+// Pick is the player's choice of weather: the next in a fixed order, shown within a couple of seconds.
+void game_Sky_Pick(GameSky *s) {
+    int n = (int)(sizeof pickOrder / sizeof pickOrder[0]), i = 0;
+    while (i < n && pickOrder[i] != s->Target) {
+        i++;
+    }
+    s->Target = pickOrder[(i + 1) % n]; // breezy, not in the list, steps on to clear
+    s->hold = minHold + extraHold / 2;
+    s->rush = 240;
+}
+
+// Next is the schedule's weather: weighted, never the current one.
 void game_Sky_Next(GameSky *s) {
     int total = 0;
     for (int i = 0; i < game_nweathers; i++) {

@@ -1117,6 +1117,28 @@ static void test_choices_are_play(void) {
     game_Game_free(g);
 }
 
+// test_weather_key: N steps to weather that looks different and shows it within two seconds, even mid-turn.
+static void test_weather_key(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    for (int k = 0; k < 6; k++) {
+        int from = g->Sky->Target;
+        double cloud = g->Sky->Now.Cloud, rain = g->Sky->Now.Rain, fog = g->Sky->Now.Fog;
+        game_Game_Update(g, (GameInput){.NextWeather = true, .Turn = k % 2 ? 1 : 0});
+        const gameWeather *t = &game_weathers[g->Sky->Target];
+        CHECK(g->Sky->Target != from && g->Sky->Target != 1, "N went from %d to %d", from, g->Sky->Target);
+        double want = fabs(t->Cloud - cloud) + fabs(t->Rain - rain) + fabs(t->Fog - fog);
+        CHECK(want > 0.1, "weather %s barely differs from the last", t->Name);
+        for (int i = 0; i < 120; i++) {
+            game_Game_Update(g, (GameInput){0});
+        }
+        const gameWeather *n = &g->Sky->Now;
+        double left = fabs(t->Cloud - n->Cloud) + fabs(t->Rain - n->Rain) + fabs(t->Fog - n->Fog);
+        CHECK(left < want / 2, "after 2 s %s is only %.0f%% of the way", t->Name, 100 * (1 - left / want));
+    }
+    game_Game_free(g);
+}
+
 static void test_dog_visit(void) {
     Game *g = dogGame();
     CHECK(strcmp(game_Game_Prompt(g), "E  invite the dog along") == 0, "prompt %s", game_Game_Prompt(g));
@@ -3138,6 +3160,7 @@ int main(void) {
     RUN(test_turn_keeps_presses);
     RUN(test_dog_keeps_up_hurrying);
     RUN(test_choices_are_play);
+    RUN(test_weather_key);
     RUN(test_wading_silent);
     RUN(test_dog_no_flicker);
     RUN(test_lost_dog_runs_in);

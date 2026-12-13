@@ -92,6 +92,13 @@ void game_Game_Update(Game *g, GameInput in) {
         g->idle = 0; // any choice the player makes is play, not just walking
     }
     game_Game_look(g, &in);
+    if (in.CycleTime) { // before the turn's early return, so a press during a turn still lands
+        double s = g->Sky->Speed;
+        g->Sky->Speed = s == 1 ? 20 : s == 20 ? 100 : s == 100 ? 1 : 0; // Go's map lookup: a missing key is 0
+    }
+    if (in.NextWeather) {
+        game_Sky_Pick(g->Sky);
+    }
     if (spin(g, in.Turn)) {
         game_Game_settleCamera(g); // the walker's row on screen changes as the world turns under it
         return;
@@ -107,13 +114,6 @@ void game_Game_Update(Game *g, GameInput in) {
     game_Player_easeTurn(&g->Player);
     if (g->Player.Rowing) {
         g->boat->turn = g->Player.turn; // the boat points where its rower does
-    }
-    if (in.CycleTime) {
-        double s = g->Sky->Speed;
-        g->Sky->Speed = s == 1 ? 20 : s == 20 ? 100 : s == 100 ? 1 : 0; // Go's map lookup: a missing key is 0
-    }
-    if (in.NextWeather) {
-        game_Sky_Next(g->Sky);
     }
     game_Sky_Update(g->Sky);
     bool manual = hypot(in.DX, in.DY) > 0.01;

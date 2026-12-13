@@ -117,6 +117,7 @@ typedef struct {
     gameWeather Now; // current blended values
     int Target;
     int hold;
+    int rush; // ticks left of a fast cross-fade after the player picked the weather
     Rand rng;
     double WindX, WindY; // accumulated drift for clouds
     double WindDir;
@@ -126,6 +127,7 @@ typedef struct {
 GameSky *game_NewSky(uint64_t seed);
 void game_Sky_Update(GameSky *s);
 void game_Sky_Next(GameSky *s);
+void game_Sky_Pick(GameSky *s);
 double game_Sky_Wind(const GameSky *s);
 double game_Sky_TimeOfDay(const GameSky *s);
 void game_Sky_Light(const GameSky *s, double *r, double *g, double *b, double *night); // any may be NULL
