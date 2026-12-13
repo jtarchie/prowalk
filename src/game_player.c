@@ -86,57 +86,70 @@ int game_Player_Turn(const GamePlayer *p) {
     return p->turn;
 }
 
-#define trunkR 2.5 // a trunk's foot: inside game_arrive, so a tap on a tree still ends beside it
+#define trunkFeet 3.0 // beside a trunk the walker's feet, not its whole body, are what must not overlap the bark
+#define trunkDeep 3.0 // nearer or farther, the walker sorts in front of the tree or behind it, so only its feet count
 
-// roundTrunk bends a step into a tree round the trunk at the same pace; one it cannot bend goes through, as all did.
-// ponytail: scattered trees only. A landmark's own trees (giant oak, maples, orchard) need world_Landmark_Things.
+// keepOut says how far inside a trunk's keep-out (x,y) lies, under 1 being inside: an ellipse as wide across the screen
+// as the trunk plus the walker's feet, and shallow in depth.
+static double keepOut(const WorldTrunk *t, double c, double s, double x, double y) {
+    double dx = x - t->X, dy = y - t->Y;
+    double a = (c * dx + s * dy) / (t->R + trunkFeet), b = (-s * dx + c * dy) / trunkDeep;
+    return a * a + b * b;
+}
+
+// clearOf reports (x,y) outside every listed keep-out but skip, and above water too deep to step into.
+static bool clearOf(World *w, const WorldTrunk *ts, int n, int skip, double c, double s, double deep, double x,
+                    double y) {
+    for (int j = 0; j < n; j++) {
+        if (j != skip && keepOut(&ts[j], c, s, x, y) < 1) {
+            return false;
+        }
+    }
+    return world_World_Depth(w, x, y) < deep;
+}
+
+// roundTrunk bends a step into a tree round its keep-out at the same pace; if another trunk or deep water shuts that
+// way, the step goes on through.
 static void roundTrunk(World *w, const GamePlayer *p, double deep, double *nx, double *ny) {
     double v = hypot(nx[0] - p->X, ny[0] - p->Y);
-    int cx0 = floor_div((int)floor(nx[0] - trunkR), world_CellW),
-        cx1 = floor_div((int)floor(nx[0] + trunkR), world_CellW);
-    int cy0 = floor_div((int)floor(ny[0] - trunkR), world_CellH),
-        cy1 = floor_div((int)floor(ny[0] + trunkR), world_CellH);
-    double tx = 0, ty = 0, sx = 0, sy = 0;
-    int hits = 0;
-    uint64_t var = 0;
-    for (int cy = cy0; cy <= cy1; cy++) {
-        for (int cx = cx0; cx <= cx1; cx++) {
-            WorldThing t = world_World_Cell(w, cx, cy);
-            if ((t.Kind != world_Broadleaf && t.Kind != world_Conifer) ||
-                hypot(nx[0] - (double)t.WX, ny[0] - (double)t.WY) >= trunkR) {
-                continue;
-            }
-            hits++;
-            tx = (double)t.WX;
-            ty = (double)t.WY;
-            var = t.Var;
-        }
-    }
-    double ox = p->X - tx, oy = p->Y - ty, d0 = hypot(ox, oy);
-    if (hits != 1 || d0 < trunkR - 0.25 || v <= 0) {
-        return; // no trunk, two at once, or already inside one (a walk that starts there walks out)
-    }
-    double cross = ox * (ny[0] - p->Y) - oy * (nx[0] - p->X);
-    double side = fabs(cross) < 0.05 * d0 * v ? (var & 1 ? 1.0 : -1.0) : copysign(1, cross); // head-on: the tree picks
-    double a = atan2(oy, ox) + side * v / trunkR;
-    sx = cos(a) * trunkR + tx;
-    sy = sin(a) * trunkR + ty;
-    if (world_World_Depth(w, sx, sy) >= deep) {
+    if (v <= 0) {
         return;
     }
-    for (int cy = floor_div((int)floor(sy - trunkR), world_CellH);
-         cy <= floor_div((int)floor(sy + trunkR), world_CellH); cy++) {
-        for (int cx = floor_div((int)floor(sx - trunkR), world_CellW);
-             cx <= floor_div((int)floor(sx + trunkR), world_CellW); cx++) {
-            WorldThing t = world_World_Cell(w, cx, cy);
-            if ((t.Kind == world_Broadleaf || t.Kind == world_Conifer) && ((double)t.WX != tx || (double)t.WY != ty) &&
-                hypot(sx - (double)t.WX, sy - (double)t.WY) < trunkR) {
-                return;
-            }
+    double reach = 8 + trunkFeet + 2; // the widest keep-out (the giant oak's) round the step
+    WorldTrunk ts[world_TrunkMax];
+    int n = world_World_Trunks(w, nx[0] - reach, ny[0] - reach, nx[0] + reach, ny[0] + reach, ts);
+    double c = cos(p->yaw), s = sin(p->yaw), least = HUGE_VAL;
+    int hit = -1;
+    for (int i = 0; i < n; i++) {
+        if (keepOut(&ts[i], c, s, nx[0], ny[0]) >= 1) {
+            continue;
+        }
+        double here = keepOut(&ts[i], c, s, p->X, p->Y);
+        if (here < 0.95) {
+            return; // already inside one: a walk that starts there walks out
+        }
+        if (here < least) {
+            least = here;
+            hit = i;
         }
     }
-    nx[0] = sx;
-    ny[0] = sy;
+    if (hit < 0) {
+        return;
+    }
+    const WorldTrunk *t = &ts[hit];
+    double rx = t->R + trunkFeet, ry = trunkDeep;
+    double ox = p->X - t->X, oy = p->Y - t->Y, a = c * ox + s * oy, b = -s * ox + c * oy;
+    double sx0 = nx[0] - p->X, sy0 = ny[0] - p->Y, ua = c * sx0 + s * sy0, ub = -s * sx0 + c * sy0;
+    double cross = a * ub - b * ua, th = atan2(b / ry, a / rx);
+    double side = fabs(cross) < 0.05 * hypot(a, b) * v ? (t->Var & 1 ? 1.0 : -1.0) : copysign(1, cross); // head-on
+    double th2 = th + side * v / fmax(0.5, hypot(rx * sin(th), ry * cos(th))); // an arc of v round the ellipse
+    double ea = rx * cos(th2) * 1.001, eb = ry * sin(th2) * 1.001; // a hair outside, so the next step starts clear
+    double ex = t->X + c * ea - s * eb, ey = t->Y + s * ea + c * eb;
+    // turning back when that way is shut would pace to and fro along a thicket; through it, as every step once went
+    if (clearOf(w, ts, n, hit, c, s, deep, ex, ey)) {
+        nx[0] = ex;
+        ny[0] = ey;
+    }
 }
 
 // Step moves the walker one tick; dx, dy is the wanted direction (any length).
@@ -218,9 +231,10 @@ void game_Player_Step(GamePlayer *p, World *w, double dx, double dy, bool run) {
     if (!gliding) { // gliding: feet still, no steps
         p->dist += hypot(nx - p->X, ny - p->Y);
     }
+    p->Moving =
+        !gliding && (nx != p->X || ny != p->Y); // wading with no shallower step, it stands: the wander must see that
     p->X = nx;
     p->Y = ny;
-    p->Moving = !gliding;
 }
 
 // settle moves the walker to (x,y) at once but draws them stepping across from where they were.

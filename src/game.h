@@ -48,6 +48,7 @@ typedef struct {
     int sector;    // which of 8 directions they face, 0 = toward the camera, clockwise on screen; steadies Facing
     int turn;      // which of art_Turns the sprite shows, counted the same way
     double tx, ty; // the heading eased over a few ticks, which turn follows
+    double yaw;    // the camera's turn: a trunk is kept clear widest across the screen
 } GamePlayer;
 
 #define game_baseSpeed 0.8 // world px per tick: about 48 px/s at 60 tps
@@ -92,6 +93,7 @@ typedef struct {
     int blocked[4][4];                   // trails given up on (water too deep to wade), as from and to cells
     int blockedT[4];                     // ticks until each may be tried again
     int bi;
+    double swing; // which way the heading last turned, kept while a step is blocked so it never dithers
 } GameWander;
 
 // ---------- sky.go ----------
@@ -264,7 +266,8 @@ typedef struct {
     WorldThing home;
     double X, Y;
     double strokes;
-    int turn; // which of art_Turns the bow points; the rower's while rowing, kept once beached
+    double boarded; // strokes when last stepped into: a boat that runs aground at once has taken us nowhere
+    int turn;       // which of art_Turns the bow points; the rower's while rowing, kept once beached
 } GameBoat;
 
 // ---------- snow.go, puddles.go ----------

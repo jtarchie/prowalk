@@ -1022,7 +1022,7 @@ static void test_dog_visit(void) {
     game_Game_free(g);
 }
 
-// dryRun finds a start where a straight 20 s walk along (dx,dy) stays on dry, gentle ground.
+// dryRun finds a start where a straight 20 s walk along (dx,dy) stays on dry, gentle ground, clear of trees.
 static bool dryRun(Game *g, double dx, double dy, double *ox, double *oy) {
     for (int yi = -6000; yi < 6000; yi += 97) {
         double y = (double)yi;
@@ -1032,9 +1032,11 @@ static bool dryRun(Game *g, double dx, double dy, double *ox, double *oy) {
             for (int di = -40; di < 20 * 60 * game_baseSpeed * 1.2 && ok; di += 6) {
                 double d = (double)di;
                 double px = x + dx * d, py = y + dy * d;
+                WorldTrunk ts[world_TrunkMax];
                 ok = world_World_Depth(g->World, px, py) < -0.5 &&
                      fabs(world_World_Surface(g->World, px + dx * 6, py + dy * 6) -
-                          world_World_Surface(g->World, px, py)) < 3.5;
+                          world_World_Surface(g->World, px, py)) < 3.5 &&
+                     world_World_Trunks(g->World, px - 12, py - 12, px + 12, py + 12, ts) == 0;
             }
             if (ok) {
                 ox[0] = x;
@@ -1276,6 +1278,39 @@ static void test_wander_off_bridge_side(void) {
     }
     double moved = hypot(g->Player.X - 11790.0807, g->Player.Y - 12691.1789);
     CHECK(moved > 40, "pinned against the bridge's side: moved %.1f px in 20 s", moved);
+    game_Game_free(g);
+}
+
+// test_wander_no_boat_loop: a rowboat moored by a bridge runs aground the moment it is taken; stepping out onto the
+// deck must not count as landing on an islet, or the idle walker boards it again every tick (seed 665209).
+static void test_wander_no_boat_loop(void) {
+    Game *g = game_New(665209);
+    g->Player = (GamePlayer){.X = 20852, .Y = 22224};
+    g->Wandering = true;
+    double x = g->Player.X, y = g->Player.Y;
+    for (int t = 0; t < 20 * 60; t++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    double moved = hypot(g->Player.X - x, g->Player.Y - y);
+    CHECK(moved > 40, "boarded and stepped out over and over: moved %.1f px in 20 s", moved);
+    game_Game_free(g);
+}
+
+// test_wander_no_dither_on_deck: pinned at a deck's edge with the rail ahead, the walker turns one way until it finds
+// the deck; it used to swing its heading to and fro a hair each tick, never far enough to leave (seed 80190, turned).
+static void test_wander_no_dither_on_deck(void) {
+    Game *g = game_New(80190);
+    g->View = 1;
+    g->yaw = M_PI / 2;
+    g->Player = (GamePlayer){.X = 15374.61, .Y = 12937.80};
+    g->Wander = (GameWander){.Heading = -22.15, .Desire = 1.3135, .Journey = -5.1573, .t = 38804};
+    g->Wandering = true;
+    CHECK(near(world_World_Depth(g->World, g->Player.X, g->Player.Y), -0.5, 0.01), "the spot is no longer on the deck");
+    for (int t = 0; t < 20 * 60; t++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    double moved = hypot(g->Player.X - 15374.61, g->Player.Y - 12937.80);
+    CHECK(moved > 40, "dithered at the deck's edge: moved %.1f px in 20 s", moved);
     game_Game_free(g);
 }
 
@@ -1711,49 +1746,82 @@ static void test_flock_keeps_one_height(void) {
     game_Game_free(g);
 }
 
-// test_walker_rounds_trunks: a walk straight at a tree goes round its trunk without slowing, and one begun inside a
-// trunk walks out.
+// walkAt walks the walker at a trunk from 14 px off and says whether it got past and how deep its feet went into the
+// trunk's foot: the trunk's half-width plus 2 px across the view, 2 px in depth (1 is the edge, under it is inside).
+static bool walkAt(World *w, WorldTrunk t, double a, double yaw, double *deepest) {
+    double ux = cos(a), uy = sin(a), c = cos(yaw), s = sin(yaw);
+    GamePlayer p = {.X = t.X - ux * 14, .Y = t.Y - uy * 14, .yaw = yaw};
+    *deepest = 1e9;
+    int still = 0;
+    for (int i = 0; i < 200 && (p.X - t.X) * ux + (p.Y - t.Y) * uy <= 6; i++) { // to just past it: uphill is slow
+        double x = p.X, y = p.Y;
+        game_Player_Step(&p, w, ux, uy, false);
+        still += i > 10 && hypot(p.X - x, p.Y - y) < 0.05; // the first steps ease up from a stand
+        double dx = p.X - t.X, dy = p.Y - t.Y, ac = (c * dx + s * dy) / (t.R + 2), dp = (-s * dx + c * dy) / 2;
+        *deepest = fmin(*deepest, ac * ac + dp * dp);
+    }
+    return still == 0 && (p.X - t.X) * ux + (p.Y - t.Y) * uy > 5;
+}
+
+// test_walker_rounds_trunks: walking at any tree, wild or a landmark's, the walker goes round its trunk at the trunk's
+// real width, in any view, and one begun inside a trunk walks out; only in a thicket does a step still go through.
 static void test_walker_rounds_trunks(void) {
     World *w = world_New(7);
+    WorldTrunk ts[world_TrunkMax];
     int tried = 0, through = 0;
-    for (int cy = 0; cy < 400 && tried < 40; cy++) {
-        for (int cx = 0; cx < 400 && tried < 40; cx += 7) {
-            WorldThing t = world_World_Cell(w, cx, cy);
-            if (t.Kind != world_Broadleaf && t.Kind != world_Conifer) {
-                continue;
-            }
-            double a = (double)tried * 0.61, ux = cos(a), uy = sin(a);
-            GamePlayer p = {.X = (double)t.WX - ux * 12, .Y = (double)t.WY - uy * 12};
+    for (int r = 0; r < 60 && tried < 60; r++) {
+        int n = world_World_Trunks(w, r * 700, 0, r * 700 + 600, 500, ts);
+        for (int i = 0; i < n && tried < 60; i++) {
+            WorldTrunk t = ts[i];
+            WorldTrunk near[world_TrunkMax];
             bool wet = false;
-            for (int i = -12; i <= 30; i++) {
-                wet = wet || world_World_Depth(w, (double)t.WX + ux * i, (double)t.WY + uy * i) > 0;
+            for (int d = -16; d <= 30; d++) {
+                double a = (double)tried * 0.61;
+                wet = wet || world_World_Depth(w, t.X + cos(a) * d, t.Y + sin(a) * d) > 0;
             }
-            if (wet) {
-                continue; // a shore here would be what stops the walker
+            if (wet || world_World_Trunks(w, t.X - 24, t.Y - 24, t.X + 24, t.Y + 24, near) > 1) {
+                continue; // a shore or a thicket here would be what stops or lets the walker through
             }
+            double deepest, yaw = tried % 3 == 2 ? M_PI / 2 : 0;
+            bool passed = walkAt(w, t, (double)tried * 0.61, yaw, &deepest);
+            CHECK(passed, "walker never got past the tree at %.0f,%.0f (view turned %.2f)", t.X, t.Y, yaw);
+            through += deepest < 1;
+            GamePlayer in = {.X = t.X + 0.4, .Y = t.Y + 0.3, .yaw = yaw};
+            for (int k = 0; k < 40; k++) {
+                game_Player_Step(&in, w, cos((double)tried * 0.61), sin((double)tried * 0.61), false);
+            }
+            CHECK(hypot(in.X - t.X, in.Y - t.Y) > 6, "walker stayed inside the trunk at %.0f,%.0f", t.X, t.Y);
             tried++;
-            double least = 1e9;
-            int still = 0;
-            for (int i = 0; i < 90; i++) {
-                double x = p.X, y = p.Y;
-                game_Player_Step(&p, w, ux, uy, false);
-                still += i > 10 && hypot(p.X - x, p.Y - y) < 0.05; // the first steps ease up from a stand
-                least = fmin(least, hypot(p.X - (double)t.WX, p.Y - (double)t.WY));
-            }
-            CHECK(still == 0, "walker stood still %d ticks at the tree at %d,%d", still, t.WX, t.WY);
-            through += least < 2.4; // a second trunk in the way: the step goes through, as it always did
-            CHECK((p.X - (double)t.WX) * ux + (p.Y - (double)t.WY) * uy > 5, "walker never passed the tree at %d,%d",
-                  t.WX, t.WY);
-            GamePlayer in = {.X = (double)t.WX + 0.4, .Y = (double)t.WY + 0.3};
-            for (int i = 0; i < 40; i++) {
-                game_Player_Step(&in, w, ux, uy, false);
-            }
-            CHECK(hypot(in.X - (double)t.WX, in.Y - (double)t.WY) > 6, "walker stayed inside the trunk at %d,%d", t.WX,
-                  t.WY);
         }
     }
-    CHECK(tried == 40, "only %d trees to walk at", tried);
-    CHECK(through <= 4, "walker went through %d of %d trunks", through, tried);
+    CHECK(tried == 60, "only %d lone trees to walk at", tried);
+    CHECK(through == 0, "walker's feet went into %d of %d lone trunks", through, tried);
+    // a landmark's own trees: the giant oak, a ring of maples, an orchard
+    int kinds[3] = {0};
+    for (int ly = -15; ly <= 15; ly++) {
+        for (int lx = -15; lx <= 15; lx++) {
+            WorldLandmark l = world_World_Landmark(w, lx, ly);
+            int k = l.Kind == world_LOak ? 0 : l.Kind == world_LMaples ? 1 : l.Kind == world_LOrchard ? 2 : -1;
+            if (k < 0 || kinds[k] >= 2) {
+                continue;
+            }
+            int n = world_World_Trunks(w, l.X - 60, l.Y - 60, l.X + 60, l.Y + 60, ts);
+            for (int i = 0; i < n; i++) {
+                double deepest;
+                bool dry =
+                    world_World_Depth(w, ts[i].X, ts[i].Y + 14) < 0 && world_World_Depth(w, ts[i].X, ts[i].Y) < 0;
+                if (ts[i].R < 6 || !dry) {
+                    continue;
+                }
+                walkAt(w, ts[i], -M_PI / 2, 0, &deepest); // straight up the screen at it, from in front
+                CHECK(deepest >= 1, "walked into a landmark's tree (kind %d) at %.0f,%.0f", k, ts[i].X, ts[i].Y);
+                kinds[k]++;
+                break;
+            }
+        }
+    }
+    CHECK(kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0, "landmark trees walked at: oak %d, maples %d, orchard %d",
+          kinds[0], kinds[1], kinds[2]);
     world_World_free(w);
 }
 
@@ -2447,5 +2515,7 @@ int main(void) {
     RUN(test_wander_through_places);
     RUN(test_bridge_crossing);
     RUN(test_wander_off_bridge_side);
+    RUN(test_wander_no_dither_on_deck);
+    RUN(test_wander_no_boat_loop);
     return TEST_END();
 }

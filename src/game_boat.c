@@ -58,6 +58,7 @@ bool game_Game_board(Game *g) {
     p->HY = p->ty = cos((double)g->boat->turn * 2 * M_PI / art_Turns);
     p->turn = g->boat->turn;
     game_Player_settle(p, g->boat->X, g->boat->Y);
+    g->boat->boarded = g->boat->strokes;
     p->Rowing = true;
     p->Wading = false;
     p->Moving = false;
@@ -81,8 +82,8 @@ static void disembark(Game *g, double ux, double uy) {
     p->pace = 0.3;
     p->Wading = world_World_Depth(g->World, p->X, p->Y) > 0;
     g->boatCool = game_boatAgain;
-    if (game_Game_stranded(g)) {
-        g->boatCool = 0; // landed on an islet: the idle walker may push off again straight away
+    if (g->boat->strokes - g->boat->boarded >= 1 && game_Game_stranded(g)) {
+        g->boatCool = 0; // rowed to an islet: the idle walker may push off again; not if it never left, or it loops
     }
 }
 

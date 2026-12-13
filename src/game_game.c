@@ -163,6 +163,7 @@ void game_Game_Update(Game *g, GameInput in) {
             dy = 0;
         }
         double before = g->Player.dist;
+        g->Player.yaw = g->yaw;
         game_Player_Step(&g->Player, g->World, dx, dy, run);
         game_Game_footstep(g, before);
         game_Game_walkerPrints(g, before);

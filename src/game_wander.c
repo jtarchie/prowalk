@@ -270,9 +270,11 @@ void game_Wander_tick(GameWander *wd, World *w, const GamePlayer *p) {
         }
         double ux = cos(c->a), uy = sin(c->a), cost = c->base;
         int k0 = 0;
-        if (world_World_Depth(w, ux + p->X, uy + p->Y) >= deep) {
-            cost = cost + 600; // a bridge's rail wall is thinner than the first probe's step: wading, it pinned us
-            k0 = 4;
+        for (int h = 1; h <= 4 && k0 == 0; h++) { // half-pixel steps: a rail's corner can be under 1 px thick
+            if (world_World_Depth(w, ux * h * 0.5 + p->X, uy * h * 0.5 + p->Y) >= deep) {
+                cost = cost + 600; // a bridge's rail wall is thinner than the first probe's step: wading, it pinned us
+                k0 = 4;
+            }
         }
         for (int k = k0; k < 4; k++) {
             int d = probes[k];
@@ -291,5 +293,11 @@ void game_Wander_tick(GameWander *wd, World *w, const GamePlayer *p) {
         }
     }
     double diff = remainder(best - wd->Heading, 2 * M_PI);
+    if (!p->Moving && wd->swing * diff < 0) {
+        diff = copysign(fabs(diff), wd->swing); // blocked: the bearings shift as it turns, so keep turning one way
+    }
+    if (diff != 0) {
+        wd->swing = copysign(1, diff);
+    }
     wd->Heading = wd->Heading + fmax(-0.05, fmin(0.05, diff));
 }

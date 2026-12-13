@@ -165,6 +165,15 @@ typedef struct {
     uint64_t Var;
 } WorldLandmark;
 
+// WorldTrunk is a tree's foot, which the walker keeps clear of: R is half the trunk's width where it meets the ground.
+typedef struct {
+    double X, Y, R;
+    uint64_t Var;
+} WorldTrunk;
+
+#define world_TrunkMax 32
+int world_World_Trunks(World *w, double x0, double y0, double x1, double y1, WorldTrunk *out); // at most TrunkMax
+
 typedef struct {
     double AX, AY, BX, BY;
 } WorldSeg;

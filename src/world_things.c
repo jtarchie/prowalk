@@ -1,5 +1,6 @@
 #include "world_internal.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 bool world_Thing_Eq(const WorldThing *a, const WorldThing *b) {
@@ -313,4 +314,54 @@ const char *world_Thing_Model(const WorldThing *self, int *turn) {
 bool world_Thing_Seat(const WorldThing *self) {
     return self->Kind == world_Bench || self->Kind == world_Boulder || self->Kind == world_StandingStone ||
            self->Kind == world_HollowLog;
+}
+
+// trunkR is half a trunk's width at the ground, measured from the art: the root flare of a broadleaf is 12 px across.
+static double trunkR(WorldKind k) {
+    switch (k) {
+    case world_Broadleaf:
+    case world_Maple:
+    case world_FruitTree:
+        return 6;
+    case world_GiantOak:
+        return 8;
+    case world_Conifer:
+        return 1.5;
+    default:
+        return 0;
+    }
+}
+
+static int addTrunk(WorldThing t, double x0, double y0, double x1, double y1, WorldTrunk *out, int n) {
+    if (n < world_TrunkMax && trunkR(t.Kind) > 0 && t.WX >= x0 && t.WX <= x1 && t.WY >= y0 && t.WY <= y1) {
+        out[n++] = (WorldTrunk){t.WX, t.WY, trunkR(t.Kind), t.Var};
+    }
+    return n;
+}
+
+// Trunks lists the trees standing in the box, wild ones and the ones landmarks plant (giant oak, maples, orchard).
+int world_World_Trunks(World *w, double x0, double y0, double x1, double y1, WorldTrunk *out) {
+    int n = 0;
+    for (int cy = floor_div((int)floor(y0), world_CellH); cy <= floor_div((int)floor(y1), world_CellH); cy++) {
+        for (int cx = floor_div((int)floor(x0), world_CellW); cx <= floor_div((int)floor(x1), world_CellW); cx++) {
+            n = addTrunk(world_World_Cell(w, cx, cy), x0, y0, x1, y1, out, n);
+        }
+    }
+    // a landmark's trees stand within 60 px of it, so only landmarks that near the box are expanded
+    for (int ly = floor_div((int)floor(y0) - 60, world_LmH); ly <= floor_div((int)floor(y1) + 60, world_LmH); ly++) {
+        for (int lx = floor_div((int)floor(x0) - 60, world_LmW); lx <= floor_div((int)floor(x1) + 60, world_LmW);
+             lx++) {
+            WorldLandmark l = world_World_Landmark(w, lx, ly);
+            if ((l.Kind != world_LOak && l.Kind != world_LMaples && l.Kind != world_LOrchard) || l.X < x0 - 60 ||
+                l.X > x1 + 60 || l.Y < y0 - 60 || l.Y > y1 + 60) {
+                continue;
+            }
+            WorldThings ts = world_Landmark_Things(&l);
+            for (int i = 0; i < ts.len; i++) {
+                n = addTrunk(ts.data[i], x0, y0, x1, y1, out, n);
+            }
+            vec_free(&ts);
+        }
+    }
+    return n;
 }
