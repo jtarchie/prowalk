@@ -32,11 +32,13 @@ ArtRows art_rows(const char *const *r, int n);
 #define ART_ROWS(a) art_rows((a), ART_N(a))
 #define ART_LIST(...) (const char *const[]){__VA_ARGS__}, ART_N(((const char *const[]){__VA_ARGS__}))
 void art_setFrame(const char *creature, const char *frame, ArtRows rows);
-// artTurns is one generated table: grids holds nposes * art_Turns sprites of rows strings, each cols + 1 chars.
+// artTurns is one generated table of nposes * art_Turns frames. Each frame in packed is its box on the canvas (x, y,
+// width, height bytes), then its pixels row by row, two to a byte, low nibble first: 0 empty, else letters[v - 1].
 typedef struct {
     const char *const *poses;
     int nposes, rows, cols, below; // below: rows under the ground line
-    const char *grids;
+    const char *letters;
+    const unsigned char *packed;
 } artTurns;
 extern const artTurns art_walkerTurns, art_foxTurns, art_deerTurns, art_rabbitTurns, art_goatTurns, art_marmotTurns,
     art_heronTurns, art_squirrelTurns, art_duckTurns, art_dogTurns, art_rowboatTurns, art_benchTurns, art_logTurns,

@@ -358,14 +358,30 @@ static void shadeTurned(void) {
             abort(); // a model's canvas outgrew ArtRows: raise ART_MAXROWS
         }
         turnedSprites[k] = xcalloc((size_t)t->nposes * art_Turns, sizeof(ArtSprite *));
+        size_t pitch = (size_t)t->cols + 1;
+        char *grid = xcalloc((size_t)t->rows * pitch, 1);
+        ArtRows rows = {{0}, t->rows};
+        for (int y = 0; y < t->rows; y++) {
+            rows.r[y] = grid + (size_t)y * pitch;
+        }
+        const unsigned char *b = t->packed;
         for (int i = 0; i < t->nposes * art_Turns; i++) {
-            ArtRows rows = {{0}, t->rows};
             for (int y = 0; y < t->rows; y++) {
-                rows.r[y] = t->grids + ((size_t)i * (size_t)t->rows + (size_t)y) * (size_t)(t->cols + 1);
+                memset(grid + (size_t)y * pitch, '.', (size_t)t->cols);
             }
+            int x0 = b[0], y0 = b[1], w = b[2], h = b[3];
+            b += 4;
+            for (int j = 0; j < w * h; j++) {
+                int v = (b[j / 2] >> (j % 2 * 4)) & 15;
+                if (v != 0) {
+                    grid[(size_t)(y0 + j / w) * pitch + (size_t)(x0 + j % w)] = t->letters[v - 1];
+                }
+            }
+            b += (w * h + 1) / 2;
             turnedSprites[k][i] = shadeRegions(&rows, c);
             turnedSprites[k][i]->AY -= t->below;
         }
+        free(grid);
     }
 }
 
