@@ -31,7 +31,8 @@ const int game_sectorSide[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 
 // well under half a turn, so an eased heading settles on its own turn promptly and never one short
 #define turnHold 0.3
-#define turnEase 0.1 // per tick: a quarter turn sweeps through in about a third of a second, and path wiggles settle
+#define turnEase 0.15 // of the angle left, per tick: path wiggles settle and a quarter turn takes a third of a second
+#define turnRate 0.25 // radians per tick at most: an about-turn sweeps round in a fifth of a second
 
 // nearest is the heading's step out of n round the compass; prev holds until the heading is hold past its edge.
 static int nearest(double ux, double uy, int prev, int n, double hold) {
@@ -68,8 +69,17 @@ void game_Player_face(GamePlayer *p, double ux, double uy) {
 
 // easeTurn swings the sprite toward the heading over a few ticks: key turns sweep, a jittery heading settles.
 int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn) {
-    *ex += (hx - *ex) * turnEase;
-    *ey += (hy - *ey) * turnEase;
+    if (hx == 0 && hy == 0) {
+        return game_Turn(*ex, *ey, turn);
+    }
+    double b = atan2(hx, hy), a = *ex == 0 && *ey == 0 ? b : atan2(*ex, *ey);
+    double d = remainder(b - a, 2 * M_PI);
+    if (fabs(d) > M_PI - 0.05) { // an about-turn swings round through the side facing the camera
+        d = (cos(a + M_PI / 2) >= cos(a - M_PI / 2) ? 1 : -1) * fabs(d);
+    }
+    a += fmax(-turnRate, fmin(turnRate, d * turnEase)); // eased by angle: never through a vanishing in-between
+    *ex = sin(a);
+    *ey = cos(a);
     return game_Turn(*ex, *ey, turn);
 }
 

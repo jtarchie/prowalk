@@ -24,11 +24,14 @@ SoundSynth *sound_New(uint64_t seed) {
     SoundSynth *s = xcalloc(1, sizeof *s);
     s->mu = mutex_new();
     s->rng = seed | 1;
-    s->lead = 4; // the melody starts mid-scale with room to wander either way
+    s->lead = 4;                                  // the melody starts mid-scale with room to wander either way
+    s->playBars = 60 + (int)(synth_rand(s) * 30); // a walk opens with music
     for (int i = 0; i < 3; i++) {
         s->crickets[i].f = 3200 + synth_rand(s) * 600;
-        s->crickets[i].period = 0.7 + synth_rand(s) * 0.6;
+        s->crickets[i].base = 0.7 + synth_rand(s) * 0.6;
+        s->crickets[i].period = s->crickets[i].base;
         s->crickets[i].off = synth_rand(s) * 2;
+        s->crickets[i].ph = fmod(s->crickets[i].off, s->crickets[i].base);
     }
     return s;
 }
@@ -149,13 +152,34 @@ static void note_play(SoundSynth *s, uint8_t kind, int midi, double amp, double 
     }
 }
 
+static void release_all(SoundSynth *s) {
+    for (int i = 0; i < sound_Notes; i++) {
+        s->notes[i].released = true;
+    }
+}
+
 // music_eighth picks what sounds on this eighth; every choice is a dice roll, so the tune never comes round again.
+// It plays in pieces of a few minutes with rests of a few between, and the night, the rain and the land voice it.
 static void music_eighth(SoundSynth *s, int n) {
     int inBar = n % 8;
     if (inBar == 0) {
-        for (int i = 0; i < sound_Notes; i++) {
-            s->notes[i].released = true;
+        if (s->restBars > 0 && --s->restBars == 0) {
+            s->playBars = 50 + (int)(synth_rand(s) * 40); // about three minutes of music
+        } else if (s->playBars > 0 && --s->playBars == 0) {
+            s->restBars = 40 + (int)(synth_rand(s) * 40); // then two to four of the world alone
+            release_all(s);
         }
+    }
+    if (s->restBars > 0) {
+        return;
+    }
+    const SoundParams *c = &s->cur;
+    double busy = (1 - 0.5 * c->Night) * (1 - 0.4 * c->Rain) * (1 - 0.4 * c->Cold); // dark, wet and cold thin it
+    if (inBar == 0 && n % 16 != 0) {
+        note_play(s, nBass, chords[s->chord][0], 0.12, 0.5); // the chord holds two bars; its root comes round again
+    }
+    if (inBar == 0 && n % 16 == 0) {
+        release_all(s);
         int next = s->chord;
         while (next == s->chord) {
             next = synth_rand(s) < 0.35 ? (int)(synth_rand(s) * 2) : (int)(synth_rand(s) * 6); // lean home to Am and F
@@ -170,23 +194,26 @@ static void music_eighth(SoundSynth *s, int n) {
     if (inBar == 5 && synth_rand(s) < 0.4) {
         note_play(s, nBass, ch[0], 0.10, 0.5);
     }
-    if (inBar % 2 == 0 && synth_rand(s) < 0.55) {
+    if (inBar % 2 == 0 && synth_rand(s) < 0.55 * busy) {
         note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)], 0.07, 0.35);
         if (synth_rand(s) < 0.3) {
             note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)] + 12, 0.04, 0.6);
         }
     }
-    if (synth_rand(s) < 0.28) { // a wandering melody, mostly rests
+    if (synth_rand(s) < 0.28 * busy * (1 - c->Night)) { // a wandering melody, mostly rests; none at night
         int at = s->lead + (int)(synth_rand(s) * 5) - 2;
         s->lead = at < 0 ? 0 : at > 8 ? 8 : at;
-        note_play(s, nLead, penta[s->lead] + 12, 0.045, 0.65);
+        // high and thin over snow, low among trees
+        int octave = c->Cold > 0.5 ? 24 : c->Wood > 0.5 ? 0 : 12;
+        note_play(s, nLead, penta[s->lead] + octave, 0.045, 0.65);
     }
 }
 
 // music is quiet lofi under the ambience: pad chords, soft keys, a sparse melody and a bass, on worn tape.
 static void music(SoundSynth *s, double *lo, double *ro) {
-    if (s->t >= s->eighth * eighthS + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
+    if (s->t >= s->nextEighth + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
         music_eighth(s, s->eighth++);
+        s->nextEighth += eighthS * (1 + 0.15 * s->cur.Night); // 80 bpm by day, about 70 at night
     }
     double wob = 1 + 0.0025 * osc(0.37 * s->t) + 0.0008 * osc(2.9 * s->t); // tape wow and flutter
     double ml = 0, mr = 0;
@@ -217,8 +244,9 @@ static void music(SoundSynth *s, double *lo, double *ro) {
     }
     s->mlpL += (ml - s->mlpL) * 0.25; // rolls off the top like worn tape
     s->mlpR += (mr - s->mlpR) * 0.25;
-    // a light 16 Hz pulse, 12 to the beat: Woods et al. 2024 found it helps listeners with ADHD symptoms hold attention
-    double g = 1.425 * (1 - 0.125 * (1 - osc(16 * s->t + 0.25)));
+    // a light 16 Hz pulse, 12 to the beat: Woods et al. 2024 found it helps listeners with ADHD symptoms hold
+    // attention; the music sits under the ambience, and softer still at night
+    double g = 0.9 * (1 - 0.3 * s->cur.Night) * (1 - 0.125 * (1 - osc(16 * s->t + 0.25)));
     lo[0] += s->mlpL * g;
     ro[0] += s->mlpR * g;
 }
@@ -233,7 +261,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
     s->wl += (noise(s) - s->wl) * a;
     s->wr += (noise(s) - s->wr) * a;
     s->wl2 += (s->wl - s->wl2) * a;
-    double wamp = (0.3 + 1.6 * c.Wind * gust) * 3;
+    double wamp = (0.3 + 1.6 * c.Wind * gust) * 2; // the loudest layer: kept down so a gale doesn't swamp the rest
     l += s->wl2 * wamp;
     r += (s->wr * 0.6 + s->wl2 * 0.4) * wamp;
 
@@ -247,7 +275,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         if (synth_rand(s) < c.Rain * 0.0015) {
             soundVoice v = {.kind = vDrop};
             v.dur = 0.004 + synth_rand(s) * 0.01;
-            v.amp = 0.1 + 0.2 * synth_rand(s);
+            v.amp = 0.05 + 0.1 * synth_rand(s); // drops patter, never the sharpest thing in the mix
             v.pan = synth_rand(s);
             voice_push(s, v);
         }
@@ -309,14 +337,20 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         music(s, &l, &r);
     }
 
-    // crickets at night: short trains of pulses on a high carrier
-    if (c.Night > 0.05) {
+    // crickets at night, but not in the snow: short trains of pulses on a high carrier
+    if (c.Night > 0.05 && c.Cold < 0.9) {
         for (int i = 0; i < 3; i++) {
-            soundCricket k = s->crickets[i];
-            double ph = fmod(s->t + k.off, k.period);
+            soundCricket *kp = &s->crickets[i];
+            kp->ph += dt;
+            if (kp->ph >= kp->period) { // each chirp comes a little early or late, so three never fall into a loop
+                kp->ph -= kp->period;
+                kp->period = kp->base * (0.9 + 0.2 * synth_rand(s));
+            }
+            soundCricket k = *kp;
+            double ph = k.ph;
             if (ph < 0.12) {
                 double pulse = osc(fmod(ph * 30, 1) / 2);
-                double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain);
+                double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain) * (1 - c.Cold);
                 l = l + v * (0.3 + k.off / 2);
                 r = r + v * (1.3 - k.off / 2);
             }
@@ -422,7 +456,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         s->voices.data[live++] = v;
     }
     s->voices.len = live;
-    double hush = 0.8 * (1 - 0.3 * c.Snow);
+    double hush = 1.6 * (1 - 0.3 * c.Snow); // loud enough for a phone's speaker; tanh in frame keeps it from clipping
     lo[0] = l * hush;
     ro[0] = r * hush;
 }
@@ -457,6 +491,8 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Falls += (want->Falls - s->cur.Falls) * k;
     s->cur.FallsPan += (want->FallsPan - s->cur.FallsPan) * k;
     s->cur.Fire += (want->Fire - s->cur.Fire) * k;
+    s->cur.Cold += (want->Cold - s->cur.Cold) * k;
+    s->cur.Wood += (want->Wood - s->cur.Wood) * k;
     double l, r;
     sample(s, &l, &r);
     s->t += dt;

@@ -13,6 +13,7 @@ typedef struct {
     double WaterPan;        // -1 water to the left … +1 to the right
     double Falls, FallsPan; // a waterfall's nearness and side
     double Fire;            // a lit torch's nearness
+    double Cold, Wood;      // how snowy, how wooded the land underfoot is: the music's voicing follows
 } SoundParams;
 
 // SoundGround is what a footstep lands on.
@@ -44,6 +45,7 @@ typedef struct {
 
 typedef struct {
     double f, period, off;
+    double base, ph; // the cricket's own pace, and how far into this chirp's period it is
 } soundCricket;
 
 #define sound_Notes 32
@@ -77,6 +79,9 @@ typedef struct {
     double fallsLP;
     soundNote notes[sound_Notes];
     int eighth, chord, lead;
+    double nextEighth; // when the next eighth sounds: the tempo slows at night, so it can't be eighth * length
+    int playBars;      // bars of this piece left; at 0 the music rests for restBars, ambience alone
+    int restBars;
     double mlpL, mlpR; // the music's tape filter
 } SoundSynth;
 

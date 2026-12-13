@@ -87,6 +87,22 @@ static void disembark(Game *g, double ux, double uy) {
     }
 }
 
+// shoreBeside finds the way to land within a short step of the boat, for E to step out there.
+bool game_Game_shoreBeside(Game *g, double *ux, double *uy) {
+    const GamePlayer *p = &g->Player;
+    for (int di = 8; di <= 20; di += 4) {
+        for (int ai = 0; ai < 16; ai++) {
+            double a = (double)ai * M_PI / 8, d = (double)di;
+            if (world_World_Depth(g->World, cos(a) * d + p->X, sin(a) * d + p->Y) < 0.5) {
+                ux[0] = cos(a);
+                uy[0] = sin(a);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // row moves the boat one tick; running aground on a shore steps the walker out onto it.
 void game_Game_row(Game *g, double dx, double dy) {
     GamePlayer *p = &g->Player;
@@ -137,6 +153,11 @@ bool game_Game_updateBoat(Game *g, GameInput in) {
     if (g->boat != NULL && !p->Rowing && hypot(g->boat->X - p->X, g->boat->Y - p->Y) > boatHome) {
         free(g->boat);
         g->boat = NULL;
+    }
+    double sux, suy;
+    if (in.Sit && p->Rowing && game_Game_shoreBeside(g, &sux, &suy)) {
+        disembark(g, sux, suy); // E by a shore steps out, without running the boat aground
+        return true;
     }
     if (in.Sit && !p->Rowing && !p->Sitting && game_Game_board(g)) {
         g->Wandering = false;

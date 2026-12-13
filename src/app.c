@@ -83,12 +83,12 @@ struct App {
     char version[48];
     double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
     int frame_n;
-    char frame_text[48];                       // the last full window, for the info card
-    bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering is on hold
-    int begin_t;                               // frames left of the card fading out
-    bool mouse_was, mouse_ui;                  // the button was down last tick; this click landed on the look button
-    bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
-    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
+    char frame_text[48];         // the last full window, for the info card
+    bool begin_wait, begin_down; // the opening card is up; a pointer is down on it
+    int begin_t;                 // frames left of the card fading out
+    bool mouse_was, mouse_ui;    // the button was down last tick; this click landed on the look button
+    bool ui_press;               // this touch landed on the ? button or the card, so the walker doesn't go there
+    Point ui_at;                 // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
     const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
@@ -149,6 +149,21 @@ static int cmp_double(const void *x, const void *y) {
     return (a > b) - (a < b);
 }
 
+// sound_cycle steps the sound through on, the world without music, and off.
+// ponytail: unsynchronised bools read by the audio thread; a missed toggle frame is harmless
+static void sound_cycle(App *a) {
+    SoundSynth *s = a->synth;
+    if (s->Muted) {
+        s->Muted = s->MusicOff = false;
+    } else if (s->MusicOff) {
+        s->Muted = true;
+    } else {
+        s->MusicOff = true;
+    }
+}
+
+static const char *sound_word(const App *a) { return a->synth->Muted ? "off" : a->synth->MusicOff ? "no music" : "on"; }
+
 // touch_rows are the touch card's lines, each saying what it is now, and acts which of T_* a tap on each one does.
 static int touch_rows(App *a, const char *rows[T_ROWS], int acts[T_ROWS]) {
     const char *on_off[2] = {"off", "on"};
@@ -169,7 +184,7 @@ static int touch_rows(App *a, const char *rows[T_ROWS], int acts[T_ROWS]) {
             snprintf(b, cap, "%-13s%s", "weather", game_weathers[a->g->Sky->Target].Name);
             break;
         case T_SOUND:
-            snprintf(b, cap, "%-13s%s", "sound", on_off[!a->synth->Muted]);
+            snprintf(b, cap, "%-13s%s", "sound", sound_word(a));
             break;
         case T_INFO:
             snprintf(b, cap, "%-13s%s", "info", on_off[a->hud]);
@@ -342,7 +357,7 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         gi->NextWeather = true;
         break;
     case T_SOUND:
-        a->synth->Muted = !a->synth->Muted;
+        sound_cycle(a);
         break;
     case T_INFO:
         a->hud = !a->hud;
@@ -425,12 +440,10 @@ static void begin_gate(App *a, const AppInput *in) {
         a->touch = a->touch_seen = true; // the swallowed tap still says this is a finger: touch cards from the start
     }
     a->last_cursor = pt(in->cx, in->cy); // or the lift would read as a mouse moving, and draw its arrow
-    // a walk opens wandering; behind the card the walker waits where the save left it, and sets off on the tap
-    a->begin_wander = a->begin_wander || a->g->Wandering;
+    // behind the card the walker waits where the save left it; after the tap it is the player's, until left idle
     a->g->Wandering = false;
     a->g->idle = 0;
     if (key || (a->begin_down && !down)) {
-        a->g->Wandering = a->begin_wander;
         a->begin_wait = false;
         a->begin_t = BEGIN_FADE;
     }
@@ -450,7 +463,7 @@ static void key_note(App *a, const AppInput *in) {
     } else if (in->pressed[PK_N]) {
         snprintf(s, sizeof s, "weather  %s", game_weathers[sky->Target].Name);
     } else if (in->pressed[PK_M]) {
-        snprintf(s, sizeof s, "sound  %s", a->synth->Muted ? "off" : "on");
+        snprintf(s, sizeof s, "sound  %s", sound_word(a));
     } else if (in->pressed[PK_SPACE]) {
         snprintf(s, sizeof s, "%s", a->g->Wandering ? "wandering" : "walking");
     } else {
@@ -479,7 +492,7 @@ static void read_input(App *a, const AppInput *in, GameInput *gi) {
     gi->Sit = in->pressed[PK_E];
     gi->Look = in->pressed[PK_L];
     if (in->pressed[PK_M]) {
-        a->synth->Muted = !a->synth->Muted; // ponytail: unsynchronised bool; a missed toggle frame is harmless
+        sound_cycle(a);
     }
     if (in->pressed[PK_H]) {
         a->hud = !a->hud;

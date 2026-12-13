@@ -106,7 +106,7 @@ double game_Game_nearFalls(Game *g, double *dx, bool *ok) {
                 double d = hypot(l.FX - p->X, l.FY - p->Y);
                 if (d < dist) {
                     dist = d;
-                    dx[0] = l.FX - p->X;
+                    dx[0] = cos(g->yaw) * (l.FX - p->X) + sin(g->yaw) * (l.FY - p->Y); // across the screen
                     ok[0] = true;
                 }
             }

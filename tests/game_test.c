@@ -387,6 +387,28 @@ static void test_sector_holds(void) {
     CHECK(s == 1, "a clear diagonal should turn to sector 1, got %d", s);
 }
 
+// test_about_turn_sweeps: reversing shows the turns in between, through the side facing the camera, never a snap.
+static void test_about_turn_sweeps(void) {
+    GamePlayer p = {0};
+    for (int i = 0; i < 60; i++) {
+        game_Player_face(&p, 1, 0);
+        game_Player_easeTurn(&p);
+    }
+    int seen = 0, last = p.turn, jump = 0;
+    for (int i = 0; i < 40; i++) {
+        game_Player_face(&p, -1, 0);
+        game_Player_easeTurn(&p);
+        if (p.turn != last) {
+            seen++;
+            jump = imax(jump, abs((p.turn - last + art_Turns * 3 / 2) % art_Turns - art_Turns / 2));
+            CHECK(p.turn <= 8 || p.turn >= 24, "swung round through turn %d, away from the camera", p.turn);
+        }
+        last = p.turn;
+    }
+    CHECK(p.turn == 24 && seen >= 8 && jump <= 3, "right to left: ended %d, %d changes, biggest jump %d", p.turn, seen,
+          jump);
+}
+
 // test_turn_keeps_presses: E pressed while the view swings isn't lost, it waits for the swing to end.
 static void test_turn_keeps_presses(void) {
     Game *g = game_New(7);
@@ -961,6 +983,39 @@ static void test_boat_is_yours(void) {
           hypot(g->Player.X - x, g->Player.Y - y));
     game_Game_Update(g, (GameInput){.ToggleWander = true});
     CHECK(g->Wandering, "space should still hand the boat to the idle walker");
+    game_Game_free(g);
+}
+
+// test_step_ashore: by a shore, E steps out of the boat without running it aground.
+static void test_step_ashore(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    double ux = (double)(bt.WX - dk.WX), uy = dk.Var % 4 == 1 ? 1 : (double)(bt.WY - dk.WY);
+    run(g, 120, dir(ux, uy)); // well out from the dock
+    for (int i = 0; i < 3 * 3600 && g->Player.Rowing && strcmp(game_Game_Prompt(g), "E  step ashore") != 0; i++) {
+        game_Game_Update(g, dir(ux, uy)); // across, until a shore comes near
+    }
+    CHECK(g->Player.Rowing && strcmp(game_Game_Prompt(g), "E  step ashore") == 0, "rowing %d, prompt '%s'",
+          g->Player.Rowing, game_Game_Prompt(g));
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(!g->Player.Rowing && world_World_Depth(g->World, g->Player.X, g->Player.Y) < 0.5,
+          "E by the shore: rowing %d, depth %.1f", g->Player.Rowing,
+          world_World_Depth(g->World, g->Player.X, g->Player.Y));
+    game_Game_free(g);
+}
+
+// test_water_pans_with_the_view: turned half round, the water heard on the left is heard on the right.
+static void test_water_pans_with_the_view(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    g->Tick = 0;
+    SoundParams a = game_Game_Audio(g);
+    g->View = 2;
+    g->yaw = M_PI;
+    SoundParams b = game_Game_Audio(g);
+    CHECK(fabs(a.WaterPan) > 0.1 && near(b.WaterPan, -a.WaterPan, 1e-6), "pan %.2f, turned %.2f", a.WaterPan,
+          b.WaterPan);
     game_Game_free(g);
 }
 
@@ -2512,7 +2567,15 @@ static void test_snow_walk(void) {
     g->Sky->Target = 4;
     g->Sky->Now = game_weathers[4];
     g->cold = 1;
-    run(g, 150, dir(1, 0));
+    int steps = 0, crunch = 0;
+    for (int i = 0; i < 150; i++) {
+        game_Game_Update(g, dir(1, 0));
+        for (int k = 0; k < g->Steps.len; k++) {
+            steps++;
+            crunch += g->Steps.data[k] == sound_Crunch;
+        }
+    }
+    CHECK(steps > 0 && crunch == steps, "%d of %d steps in snow crunched", crunch, steps);
     CHECK(g->prints.len >= 5, "only %d prints after walking in snow", g->prints.len);
     CHECK(g->Player.pace <= 0.85, "pace %.2f in snow, want slower", g->Player.pace);
     for (int i = 0; i < game_printLife + 60; i++) {
@@ -2542,7 +2605,15 @@ static void test_ice_glide(void) {
     CHECK(find(g, iceStrip, NULL, &x, &y), "no ice");
     g->Player.X = x;
     g->Player.Y = y;
-    run(g, 90, dir(1, 0));
+    int steps = 0, hard = 0;
+    for (int i = 0; i < 90; i++) {
+        game_Game_Update(g, dir(1, 0));
+        for (int k = 0; k < g->Steps.len; k++) {
+            steps++;
+            hard += g->Steps.data[k] == sound_Stone;
+        }
+    }
+    CHECK(steps > 0 && hard == steps, "%d of %d steps on ice clacked", hard, steps);
     CHECK(!g->Player.Wading && g->Player.X - x >= 20, "ice should be walkable: moved %.0f px, wading %d",
           g->Player.X - x, g->Player.Wading);
     double stop = g->Player.X;
@@ -2883,6 +2954,7 @@ int main(void) {
     RUN(test_hidden_things_cannot_be_pointed_at);
     RUN(test_sector_holds);
     RUN(test_turn_holds);
+    RUN(test_about_turn_sweeps);
     RUN(test_walker_sprites);
     RUN(test_animal_sprites);
     RUN(test_fox_faces_its_flight);
@@ -2900,6 +2972,8 @@ int main(void) {
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);
     RUN(test_boat_is_yours);
+    RUN(test_step_ashore);
+    RUN(test_water_pans_with_the_view);
     RUN(test_step_out_slides);
     RUN(test_turn_keeps_presses);
     RUN(test_dog_keeps_up_hurrying);

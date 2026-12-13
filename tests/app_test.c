@@ -47,6 +47,7 @@ static void test_title(void) {
         app_update(a, &in);
     }
     CHECK(ink(a, 960, 540) == 0, "a key fades the title out within half a second");
+    CHECK(!g->Wandering, "after the title the walker waits for the player, not wandering off");
     app_free(a);
     game_Game_free(g);
     sound_Synth_free(s);
@@ -128,7 +129,19 @@ static void test_key_notes(void) {
     in.pressed[PK_T] = false;
     in.pressed[PK_M] = true;
     app_update(a, &in);
-    CHECK(strcmp(game_Game_Note(g), "sound  off") == 0, "M said %s", game_Game_Note(g));
+    CHECK(strcmp(game_Game_Note(g), "sound  no music") == 0 && s->MusicOff && !s->Muted, "M said %s",
+          game_Game_Note(g));
+    in.pressed[PK_M] = false;
+    app_update(a, &in);
+    in.pressed[PK_M] = true;
+    app_update(a, &in);
+    CHECK(strcmp(game_Game_Note(g), "sound  off") == 0 && s->Muted, "M again said %s", game_Game_Note(g));
+    in.pressed[PK_M] = false;
+    app_update(a, &in);
+    in.pressed[PK_M] = true;
+    app_update(a, &in);
+    CHECK(strcmp(game_Game_Note(g), "sound  on") == 0 && !s->Muted && !s->MusicOff, "M a third time said %s",
+          game_Game_Note(g));
     in.pressed[PK_M] = false;
     in.pressed[PK_N] = true;
     app_update(a, &in);

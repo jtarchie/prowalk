@@ -452,6 +452,7 @@ typedef struct {
     VEC(gameSplash) splashes;
     double water;
     double waterPan;
+    double wood; // how wooded it is there, for the music
     double falls;
     double fallsPan;
     double fire;            // nearness of a lit torch, for its crackle

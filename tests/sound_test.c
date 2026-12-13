@@ -81,6 +81,55 @@ static void test_music_plays(void) {
     sound_Synth_free(bare);
 }
 
+// test_music_rests: a piece ends and the world is heard alone for a while, before the next.
+static void test_music_rests(void) {
+    SoundSynth *s = sound_New(3), *bare = sound_New(3);
+    bare->MusicOff = true;
+    s->playBars = 1;
+    double r, pk, rb, pkb;
+    rms(s, 6, &r, &pk); // the last bar, then the rest begins and the tails fade
+    rms(s, 8, &r, &pk);
+    rms(bare, 6, &rb, &pkb);
+    rms(bare, 8, &rb, &pkb);
+    fprintf(stderr, "  resting rms %.3f, bare %.3f, rest %d bars\n", r, rb, s->restBars);
+    CHECK(s->restBars > 0 && r < rb * 1.1, "the music should rest: %d bars, rms %.3f against %.3f", s->restBars, r, rb);
+    sound_Synth_free(s);
+    sound_Synth_free(bare);
+}
+
+// test_music_follows_the_world: night music is quieter and sparer; snow silences the crickets.
+static void test_music_follows_the_world(void) {
+    double m[2];
+    for (int night = 0; night < 2; night++) {
+        SoundSynth *s = sound_New(5), *bare = sound_New(5);
+        bare->MusicOff = true;
+        SoundParams p = {.Night = night};
+        s->cur = bare->cur = p;
+        sound_Synth_Set(s, p);
+        sound_Synth_Set(bare, p);
+        double r, pk, rb, pkb;
+        rms(s, 30, &r, &pk);
+        rms(bare, 30, &rb, &pkb);
+        m[night] = sqrt(fmax(0, r * r - rb * rb)); // the music's own share of the loudness
+        sound_Synth_free(s);
+        sound_Synth_free(bare);
+    }
+    fprintf(stderr, "  music by day %.3f, at night %.3f\n", m[0], m[1]);
+    CHECK(m[1] < m[0] * 0.8, "night music should be softer: %.3f against %.3f", m[1], m[0]);
+    double c[2];
+    for (int cold = 0; cold < 2; cold++) {
+        SoundSynth *s = sound_New(5);
+        s->MusicOff = true;
+        SoundParams p = {.Night = 1, .Cold = cold};
+        s->cur = p;
+        sound_Synth_Set(s, p);
+        double pk;
+        rms(s, 6, &c[cold], &pk);
+        sound_Synth_free(s);
+    }
+    CHECK(c[1] < c[0] * 0.8, "no crickets in the snow: %.3f against %.3f", c[1], c[0]);
+}
+
 static void test_oar_audible(void) {
     SoundSynth *s = sound_New(3);
     s->MusicOff = true;
@@ -135,6 +184,8 @@ typedef struct {
 int main(void) {
     RUN(test_levels);
     RUN(test_music_plays);
+    RUN(test_music_rests);
+    RUN(test_music_follows_the_world);
     RUN(test_oar_audible);
     RUN(test_read_f32_matches_read);
     return TEST_END();

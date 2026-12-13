@@ -153,13 +153,14 @@ void game_Game_footstep(Game *g, double before) {
         if (puddle) {
             vec_push(&g->splashes, ((gameSplash){p->X, p->Y, g->Tick}));
         }
-    } else if (s.Kind == art_KIce ||
-               world_World_PathDist(g->World, p->X, p->Y) < world_World_PathWidth(g->World, p->X, p->Y) + 1) {
+    } else if (s.Kind == art_KSnow) {
+        gr = sound_Crunch; // a path under snow still crunches
+    } else if (s.Kind == art_KIce || s.Kind == art_KRock) {
+        gr = sound_Stone; // hard ground clacks
+    } else if (world_World_PathDist(g->World, p->X, p->Y) < world_World_PathWidth(g->World, p->X, p->Y) + 1) {
         gr = sound_Path;
     } else if (s.Kind == art_KSand) {
         gr = sound_Sand;
-    } else if (s.Kind == art_KSnow) {
-        gr = sound_Crunch;
     }
     vec_push(&g->Steps, gr);
 }
@@ -178,7 +179,7 @@ SoundParams game_Game_Audio(Game *g) {
             for (int i = 0; i < 2; i++) {
                 if (world_World_Depth(g->World, cos(a) * rs[i] + g->Player.X, sin(a) * rs[i] + g->Player.Y) > 0) {
                     n++;
-                    side += cos(a);
+                    side += cos(a - g->yaw); // left and right on screen, however the view is turned
                 }
             }
         }
@@ -207,7 +208,9 @@ SoundParams game_Game_Audio(Game *g) {
                          .WaterPan = g->waterPan,
                          .Falls = g->falls,
                          .FallsPan = g->fallsPan,
-                         .Fire = g->fire};
+                         .Fire = g->fire,
+                         .Cold = g->cold,
+                         .Wood = g->wood};
 }
 
 // prominence is how far the walker stands above the land around them; high means a view worth widening for.

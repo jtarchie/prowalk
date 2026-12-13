@@ -93,6 +93,7 @@ bool game_Game_dryNear(Game *g, double x, double y, double r, double *ox, double
 #define game_dogBye 90              // ticks it stops, looks back and wags before it goes
 
 double game_Game_nearFalls(Game *g, double *dx, bool *ok);
+bool game_Game_shoreBeside(Game *g, double *ux, double *uy);
 void game_Game_drawFalls(Game *g, Image *img, const ArtDepth *d, WorldThing th, int ox, int oy);
 
 const ArtSprite *game_Game_light(Game *g, WorldThing th, const gameDrawable *e);

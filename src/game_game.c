@@ -190,6 +190,7 @@ void game_Game_Update(Game *g, GameInput in) {
         WorldTheme th;
         world_World_AtF(g->World, g->Player.X, g->Player.Y, &th);
         g->cold = th.Cold;
+        g->wood = th.Wood;
         game_Game_prunePrints(g, 0);
     }
     game_Game_updateWet(g);
@@ -271,7 +272,8 @@ const char *game_Game_Prompt(Game *g) {
         return g->Up ? "L  look down" : "L  look up";
     }
     if (g->Player.Rowing) {
-        return "";
+        double ux, uy;
+        return game_Game_shoreBeside(g, &ux, &uy) ? "E  step ashore" : "";
     }
     if (game_Game_reachableBoat(g, NULL)) {
         return "E  take the rowboat";
