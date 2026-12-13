@@ -1262,6 +1262,23 @@ static WorldBridge plankBridge(Game *g) {
     return best;
 }
 
+// test_wander_off_bridge_side: an idle walker wading into the corner of a bridge's side gets clear; its first look
+// ahead stepped over the rail's thin wall onto the deck, so it pushed at the rail for a minute (seed 99, under asan).
+static void test_wander_off_bridge_side(void) {
+    Game *g = game_New(99);
+    g->Player = (GamePlayer){.X = 11790.0807, .Y = 12691.1789};
+    g->Wander = (GameWander){.Heading = 20.0, .Desire = 1.43, .Journey = 1.56, .t = 905 * 60};
+    g->Wandering = true;
+    CHECK(near(world_World_Depth(g->World, g->Player.X, g->Player.Y), 1.4, 0.05),
+          "the spot is no longer beside the bridge");
+    for (int t = 0; t < 20 * 60; t++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    double moved = hypot(g->Player.X - 11790.0807, g->Player.Y - 12691.1789);
+    CHECK(moved > 40, "pinned against the bridge's side: moved %.1f px in 20 s", moved);
+    game_Game_free(g);
+}
+
 // a walk over a footbridge stays dry and at full pace, sounds of planks, and the rails stop a step off the side.
 static void test_bridge_crossing(void) {
     Game *g = game_New(7);
@@ -2429,5 +2446,6 @@ int main(void) {
     RUN(test_rare_places_draw);
     RUN(test_wander_through_places);
     RUN(test_bridge_crossing);
+    RUN(test_wander_off_bridge_side);
     return TEST_END();
 }

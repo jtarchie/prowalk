@@ -269,7 +269,12 @@ void game_Wander_tick(GameWander *wd, World *w, const GamePlayer *p) {
             break; // sorted, and probes only add: no later bearing can win
         }
         double ux = cos(c->a), uy = sin(c->a), cost = c->base;
-        for (int k = 0; k < 4; k++) {
+        int k0 = 0;
+        if (world_World_Depth(w, ux + p->X, uy + p->Y) >= deep) {
+            cost = cost + 600; // a bridge's rail wall is thinner than the first probe's step: wading, it pinned us
+            k0 = 4;
+        }
+        for (int k = k0; k < 4; k++) {
             int d = probes[k];
             double surf, dep = world_World_DepthSurface(w, ux * d + p->X, uy * d + p->Y, &surf);
             if (dep >= deep) {
