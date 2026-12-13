@@ -149,10 +149,10 @@ void game_Game_footstep(Game *g, double before) {
     if (bridge >= 0) {
         gr = bridge == world_BPlank ? sound_Plank : sound_Stone; // a deck sounds of what it is made of
     } else if (p->Wading || puddle) {
-        gr = sound_Splash;
         if (puddle) {
             vec_push(&g->splashes, ((gameSplash){p->X, p->Y, g->Tick}));
         }
+        return; // wading is silent: a splash every step was more noise than water
     } else if (s.Kind == art_KSnow) {
         gr = sound_Crunch; // a path under snow still crunches
     } else if (s.Kind == art_KIce || s.Kind == art_KRock) {

@@ -2313,6 +2313,36 @@ static bool find(Game *g, findFn ok, void *ctx, double *ox, double *oy) {
     return false;
 }
 
+static bool shallow(Game *g, ArtSample s, double x, double y, void *ctx) {
+    (void)s;
+    (void)ctx;
+    for (int d = 0; d <= 40; d += 5) {
+        double z = world_World_Depth(g->World, x + d, y);
+        if (z <= 0 || z > 2 || world_World_BridgeAt(g->World, x + d, y) >= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// test_wading_silent: steps through water make no sound; a splash every step was more noise than water.
+static void test_wading_silent(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    double x, y;
+    CHECK(find(g, shallow, NULL, &x, &y), "no shallow water");
+    g->Player.X = x;
+    g->Player.Y = y;
+    int wade = 0, loud = 0;
+    for (int i = 0; i < 90; i++) {
+        game_Game_Update(g, dir(1, 0));
+        wade += g->Player.Wading;
+        loud += g->Player.Wading ? g->Steps.len : 0;
+    }
+    CHECK(wade > 30 && loud == 0, "waded %d ticks with %d steps heard", wade, loud);
+    game_Game_free(g);
+}
+
 static bool hasPuddle(Game *g, ArtSample s, double x, double y, void *ctx) {
     (void)s;
     WorldPuddles ps = world_World_Puddles(g->World, x - 60, y - 60, x + 60, y + 60);
@@ -3108,6 +3138,7 @@ int main(void) {
     RUN(test_turn_keeps_presses);
     RUN(test_dog_keeps_up_hurrying);
     RUN(test_choices_are_play);
+    RUN(test_wading_silent);
     RUN(test_dog_no_flicker);
     RUN(test_lost_dog_runs_in);
     RUN(test_dog_swims_after_boat);
