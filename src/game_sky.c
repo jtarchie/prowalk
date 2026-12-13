@@ -82,6 +82,20 @@ static const key lightKeys[] = {
     {0.88, 0.48, 0.44, 0.54}, {1.00, 0.48, 0.44, 0.54},
 };
 
+// the sun is up between these, in step with the keys above: it clears the hills just after dawn's rose and is gone by
+// dusk
+#define sunRise 0.17
+#define sunSet 0.83
+
+void game_Sky_Sun(const GameSky *s, double *alt, double *az) {
+    double u = (game_Sky_TimeOfDay(s) - sunRise) / (sunSet - sunRise);
+    az[0] = (60 - 120 * u) * M_PI / 180; // up on the right of the first view, across in front of it, down on the left
+    alt[0] = sin(u * M_PI) * 45 * M_PI / 180;
+    if (u < 0 || u > 1) {
+        alt[0] = -fabs(sin(u * M_PI)) * 40 * M_PI / 180;
+    }
+}
+
 // Light returns the ambient colour multiplier and how much of night it is (0–1).
 void game_Sky_Light(const GameSky *s, double *ro, double *go, double *bo, double *nighto) {
     double t = game_Sky_TimeOfDay(s);

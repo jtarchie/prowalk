@@ -29,6 +29,7 @@ typedef enum {
     PK_SLASH,  // ? on most layouts; read with or without shift
     PK_COMMA,  // < turns the view one way
     PK_PERIOD, // > turns it the other
+    PK_L,      // look up at the sky, and back down
     PK_COUNT
 } AppKey;
 
@@ -71,6 +72,8 @@ extern const Color app_letterbox;
 const Image *app_texture(App *a, int tex, bool *dirty);
 int app_draws(const App *a, const AppDraw **draws);
 bool app_cursor_hidden(const App *a);
+// app_watching is whether the player may be watching with their hands off: looking at the sky, or the walker wandering.
+bool app_watching(const App *a);
 bool app_take_fullscreen_toggle(App *a);
 // app_set_view says how the picture meets the screen. fill gives the view the screen's own shape (a phone, upright or
 // sideways) instead of 480x270 inside bars; the insets, in screen pixels, are edges that cards and buttons keep off.

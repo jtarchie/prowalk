@@ -28,6 +28,13 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - Behaviour lives beside each character's other code: animals in `src/game_animals.c` (the `species` table, then
   `decide`, whose order is the priority), the dog in `src/game_dog.c`, the idle walker in `src/game_wander.c`.
   `game_isAnimal` must stay pure (bakers call it off the main thread).
+- `src/game_look.c`: looking up at the sky from a seat (`g->Up`, `g->tilt`). The land round the walker is traced once
+  into a strip of the whole circle (terrain near to far, then nearby things' own sprites), and each frame paints the
+  sky behind it: colours by the sun's height (`game_Sky_Sun`, which must stay in step with `lightKeys`), the land's
+  own cloud field under a thin high cloud that is always there (so a clear sky is never bare, and sunsets have
+  something to light), the world's seeded stars. The same stars are laid on still water in the land view. While up,
+  `game_Game_look` swallows the input before anything else reads it; the idle walker looks up only when
+  `g->AutoLook` is set, which the app leaves off in smoke runs.
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
 - `web/shell.html`, `web/load.js`: the page around the browser build. `web/landing.html`: the page about the game. `tools/`: server and site layout scripts.

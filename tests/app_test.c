@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #include "app.h"
 #include "test.h"
 
@@ -49,7 +51,70 @@ static void test_title(void) {
     sound_Synth_free(s);
 }
 
+// test_look_buttons: the sky is reachable with no L key: a mouse clicks the line that offers it, a finger its button,
+// and the way back down answers even under a note.
+static void test_look_buttons(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 0, NULL, NULL, false);
+    AppInput none = {.cx = -100000, .cy = -100000}, in = none;
+    app_update(a, &in);
+    app_draw(a, 960, 540);
+    in.pressed[PK_L] = true;
+    app_update(a, &in);
+    CHECK(g->Up && g->Player.Sitting, "L should sit and look up: up %d sitting %d", g->Up, g->Player.Sitting);
+    in = none;
+    in.pressed[PK_L] = true;
+    app_update(a, &in);
+    in = none;
+    for (int i = 0; i < 80; i++) {
+        app_update(a, &in);
+        app_draw(a, 960, 540);
+    }
+    CHECK(!g->Up && g->Player.Sitting && game_Game_Look(g) == 1, "L again should look down and stay seated");
+    double x = g->Player.X, y = g->Player.Y;
+    in.cx = 480; // the line at the foot of the frame that says what L does
+    in.cy = 504;
+    app_update(a, &in);
+    in.mouse_down = true;
+    app_update(a, &in);
+    app_update(a, &in);
+    in.mouse_down = false;
+    for (int i = 0; i < 100; i++) {
+        app_update(a, &in);
+        app_draw(a, 960, 540);
+    }
+    CHECK(g->Up && g->tilt >= 1 && g->Player.X == x && g->Player.Y == y, "a click on the line should look up: up %d",
+          g->Up);
+    snprintf(g->note, sizeof g->note, "a note");
+    g->noteT = 600;
+    in = none;
+    in.touch = true; // a finger on the look down button, which a note must not hide
+    in.tx = 480;
+    in.ty = 494 - 72;
+    app_update(a, &in);
+    in.touch = false;
+    for (int i = 0; i < 80; i++) {
+        app_update(a, &in);
+        app_draw(a, 960, 540);
+    }
+    CHECK(!g->Up && g->tilt <= 0 && g->Player.Sitting && g->Player.X == x, "a tap on look down under a note: up %d",
+          g->Up);
+    g->noteT = 0;
+    app_draw(a, 960, 540);
+    in.touch = true; // and its neighbour, look up, left of stand up
+    in.tx = 480 - 2 * 60;
+    in.ty = 494;
+    app_update(a, &in);
+    CHECK(g->Up && g->Player.Sitting, "a tap on look up: up %d sitting %d", g->Up, g->Player.Sitting);
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
 int main(void) {
     RUN(test_title);
+    RUN(test_look_buttons);
     return TEST_END();
 }

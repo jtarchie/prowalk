@@ -131,6 +131,17 @@ void game_Game_stand(Game *g);
 void game_Game_updateRest(Game *g, GameInput in, bool manual);
 void game_Game_footstep(Game *g, double before);
 void game_Game_updateView(Game *g);
+
+// ---------- game_look.c ----------
+enum { game_lookStand = 1, game_lookWander };
+void game_Game_look(Game *g, GameInput *in); // before anything else reads the input: looking up swallows most of it
+void game_Game_lookIdle(Game *g);            // the idle walker has just sat down: it may look up
+void game_Game_lookTrace(Game *g, GameRenderer *r, bool all);
+void game_Game_drawLook(Game *g, GameRenderer *r);
+void game_Game_drawLand(Game *g, GameRenderer *r);
+void game_Game_starsInWater(Game *g, const Image *img, const ArtDepth *d, int ox, int oy, double t);
+void game_Game_starsShine(Game *g, Image *img);
+void game_look_free(struct gameLook *l);
 void game_Game_settleCamera(Game *g);
 #define game_wanderRest (30 * 60) // how long the idle walker sits when it finds a seat
 

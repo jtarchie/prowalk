@@ -44,6 +44,7 @@ void game_Game_free(Game *g) {
     free(g->flock);
     vec_free(&g->route);
     game_Dog_free(g->dog);
+    game_look_free(g->look);
     free(g->boat);
     vec_free(&g->prints);
     vec_free(&g->splashes);
@@ -79,6 +80,7 @@ static bool spin(Game *g, int turn) {
 
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
+    game_Game_look(g, &in);
     if (spin(g, in.Turn)) {
         game_Game_settleCamera(g); // the walker's row on screen changes as the world turns under it
         return;
@@ -254,7 +256,10 @@ const char *game_Game_Prompt(Game *g) {
     if (pr[0] != 0) {
         return pr;
     }
-    if (g->Player.Sitting || g->Player.Rowing) {
+    if (g->Player.Sitting && !g->Player.Rowing) {
+        return g->Up ? "L  look down" : "L  look up";
+    }
+    if (g->Player.Rowing) {
         return "";
     }
     if (game_Game_reachableBoat(g, NULL)) {

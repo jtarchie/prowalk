@@ -21,6 +21,7 @@ void game_Renderer_free(GameRenderer *r) {
     }
     image_free(r->Img);
     image_free(r->prev);
+    image_free(r->held);
     image_free(r->ground);
     art_Depth_free(r->depth);
     free(r);
@@ -1064,6 +1065,23 @@ static void lap(GameRenderer *r, int stage, double *t) {
 
 // Draw renders one frame into r.Img; it is pure CPU work so tests and the PNG dump share it with the window.
 void game_Game_Draw(Game *g, GameRenderer *r) {
+    if (g->tilt > 0) {
+        game_Game_drawLook(g, r); // the sky, or the land sliding out from under it
+        return;
+    }
+    r->heldFor = 0;
+    game_Game_drawLand(g, r);
+    if (g->Up) {
+        game_Game_lookTrace(g, r, false); // about to tilt: trace the skyline a little each frame until it does
+    }
+}
+
+void game_Game_drawLand(Game *g, GameRenderer *r) {
+    if (g->lookTurned) {
+        g->lookTurned = false; // the view turned while it showed only sky: bake what it faces now, across cores
+        g->spinDir = 0;
+        g->spinWarm = true;
+    }
     Image *img = r->Img;
     ArtDepth *d = r->depth;
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
@@ -1371,6 +1389,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
             ripple(img, e->x, e->y - imin(e->wade, 4), 4 + (double)(g->Tick / 8 % 3));
         }
     }
+    game_Game_starsInWater(g, img, d, ox, oy, t); // found now, while open water still has its own colour
     lap(r, game_StSprites, &tm);
     mask walker = {0};
     if (g->Player.Wading) {
@@ -1409,6 +1428,7 @@ void game_Game_Draw(Game *g, GameRenderer *r) {
         game_Game_windows(img, g->lights.data + 1, g->lights.len - 1);
     }
     lap(r, game_StGrade, &tm);
+    game_Game_starsShine(g, img);
     game_Game_fireflies(g, img, ox, oy);
     game_Game_drawPointer(g, img, ox, oy);
     lap(r, game_StOverlay, &tm);

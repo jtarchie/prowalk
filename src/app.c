@@ -29,16 +29,16 @@ const Color app_letterbox = {0x2e, 0x26, 0x32, 0xff};
 
 static const char *const hint[] = {
     "WASD walk   shift hurry   space wander",
-    "E sit, row, invite   click go   hold steer",
+    "E sit, row, invite   L look up at the sky",
+    "click go   hold steer   < > turn   ? help",
     "T time  N weather  M sound  H info  F full",
-    "< > turn the view   ? help",
 };
 
 // a finger has no keys: the touch card says so, and its rows below the first are buttons
 static const char *const touch_hint[] = {
     "tap to go   hold to steer",
     "tap the dog, a bench or a boat",
-    "? more",
+    "sit, then look up   ? more",
 };
 
 enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_ROWS };
@@ -86,6 +86,7 @@ struct App {
     char frame_text[48];                       // the last full window, for the info card
     bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering is on hold
     int begin_t;                               // frames left of the card fading out
+    bool mouse_was, mouse_ui;                  // the button was down last tick; this click landed on the look button
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
     Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
@@ -100,6 +101,7 @@ App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const
     a->g = g;
     a->r = game_NewRenderer(APP_W, APP_H);
     a->max_frames = max_frames;
+    g->AutoLook = max_frames == 0; // smoke runs and shots stay comparable: the idle walker never looks up in them
     a->synth = synth;
     snprintf(a->shot, sizeof a->shot, "%s", shot ? shot : "");
     snprintf(a->save_path, sizeof a->save_path, "%s", save_path ? save_path : "");
@@ -242,6 +244,8 @@ bool app_fullscreen_at(App *a, int x, int y) {
     return a->ui_k > 0 && touch_act_at(a, (x - a->ui_at.x) / a->ui_k, (y - a->ui_at.y) / a->ui_k) == T_FULL;
 }
 
+static const char *const look_up = "  look up  ", *const look_down = "  look down  ";
+
 // touch_action is the bottom card as a button, for fingers that have no E key: its label and place, or NULL when none.
 static const char *touch_action(App *a, Rect *at) {
     if (!a->touch_seen || game_Game_Note(a->g)[0]) {
@@ -262,6 +266,33 @@ static const char *touch_action(App *a, Rect *at) {
     const char *label = a->act_text;
     int w = card_w(&label, 1), h = BUTTON;
     int x = (rect_dx(a->ui->rect) - w) / 2, y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM];
+    if (game_Game_Look(a->g) == 1) {
+        x += (card_w(&look_up, 1) + 4) / 2; // the pair is centred: look up, then this
+    }
+    at[0] = rect(x, y1 - h, x + w, y1);
+    return label;
+}
+
+// look_button is the button that tilts the view to the sky and back, for fingers and for a mouse with no L key.
+static const char *look_button(App *a, Rect *at) {
+    int st = game_Game_Look(a->g);
+    if (st == 0 || a->begin_wait || (st == 1 && game_Game_Note(a->g)[0])) {
+        return NULL; // looking down never hides behind a note: it is the only way back a finger can see
+    }
+    const char *label = st == 2 ? look_down : look_up;
+    int y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM], h = BUTTON;
+    Rect act;
+    if (st == 1 && !a->touch_seen) {
+        label = game_Game_Prompt(a->g); // a mouse clicks the line that says what L does; it is drawn as the prompt
+        h = 20;
+    }
+    int w = card_w(&label, 1), x = (rect_dx(a->ui->rect) - w) / 2;
+    if (st == 1 && touch_action(a, &act)) {
+        x = act.min.x - 4 - w;
+    } else if (st == 2) {
+        y1 -= BUTTON + 6; // a row up, over the walker's head, and clear of the turn buttons on a narrow screen
+        x = imax(x, turn_button(a, 1).max.x + 4);
+    }
     at[0] = rect(x, y1 - h, x + w, y1);
     return label;
 }
@@ -284,6 +315,10 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         }
     }
     Rect at;
+    if (look_button(a, &at) && pt_in(pt(ux, uy), at)) {
+        gi->Look = true;
+        return true;
+    }
     if (touch_action(a, &at) && pt_in(pt(ux, uy), at)) {
         gi->Sit = true;
         return true;
@@ -356,7 +391,15 @@ static void pointer(App *a, const AppInput *in, GameInput *gi) {
     } else {
         a->touch = false;
     }
-    if (a->ui_press) {
+    Rect lk;
+    if (!in->touch && down && !a->mouse_was && a->ui_k > 0 && look_button(a, &lk) &&
+        pt_in(pt((x - a->ui_at.x) / a->ui_k, (y - a->ui_at.y) / a->ui_k), lk)) {
+        gi->Look = true;
+        a->mouse_ui = true; // the click is the button's: the walker doesn't set off for the ground under it
+    }
+    a->mouse_ui = a->mouse_ui && down && !in->touch;
+    a->mouse_was = down && !in->touch;
+    if (a->ui_press || a->mouse_ui) {
         return;
     }
     gi->Follow = !a->touch;
@@ -412,6 +455,7 @@ static void read_input(App *a, const AppInput *in, GameInput *gi) {
     gi->CycleTime = in->pressed[PK_T];
     gi->NextWeather = in->pressed[PK_N];
     gi->Sit = in->pressed[PK_E];
+    gi->Look = in->pressed[PK_L];
     if (in->pressed[PK_M]) {
         a->synth->Muted = !a->synth->Muted; // ponytail: unsynchronised bool; a missed toggle frame is harmless
     }
@@ -429,7 +473,7 @@ static void read_input(App *a, const AppInput *in, GameInput *gi) {
     pointer(a, in, gi);
     if (a->hint_t > 0) {
         a->hint_t--;
-        if (a->frames > 60 && (gi->DX != 0 || gi->DY != 0 || gi->Sit || gi->ToggleWander || gi->Down)) {
+        if (a->frames > 60 && (gi->DX != 0 || gi->DY != 0 || gi->Sit || gi->Look || gi->ToggleWander || gi->Down)) {
             a->hint_t = imin(a->hint_t, 60); // got it: fade out
         }
     }
@@ -732,10 +776,17 @@ void app_draw(App *a, int sw, int sh) {
     const char *prompt = game_Game_Prompt(a->g);
     Rect at;
     const char *action = touch_action(a, &at);
+    Rect lat;
+    const char *look = look_button(a, &lat);
+    if (look && (a->touch_seen || game_Game_Look(a->g) == 2)) {
+        card(a->ui, &look, 1, lat.min.x, lat.min.y, BUTTON - 6, 1);
+    }
     if (a->begin_wait) {
         // the title has the screen to itself; what E does here can wait for the first key
     } else if (note[0]) {
-        app_card(a->ui, &note, 1, low, true, 1);
+        app_card(a->ui, &note, 1, low + (look ? BUTTON + 4 : 0), true, 1);
+    } else if (look && game_Game_Look(a->g) == 2) {
+        // the button says it
     } else if (action) {
         card(a->ui, &action, 1, at.min.x, at.min.y, BUTTON - 6, 1);
     } else if (prompt[0]) {
@@ -797,6 +848,8 @@ bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
 void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }
 
 void app_set_begin(App *a) { a->begin_wait = true; }
+
+bool app_watching(const App *a) { return !a->begin_wait && (a->g->Up || a->g->Wandering); }
 
 void app_set_view(App *a, bool fill, int top, int right, int bottom, int left) {
     a->fill = fill;

@@ -120,6 +120,7 @@ static const int keymap[PK_COUNT] = {
     [PK_SLASH] = KEY_SLASH,
     [PK_COMMA] = KEY_COMMA,
     [PK_PERIOD] = KEY_PERIOD,
+    [PK_L] = KEY_L,
 };
 
 #ifdef __EMSCRIPTEN__
@@ -128,6 +129,24 @@ EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devic
 EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
 EM_JS(int, fullscreen_supported, (void), { return (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 1 : 0; })
 EM_JS(int, fullscreen_on, (void), { return (document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0; })
+EM_JS(void, keep_awake, (int on), {
+    if (!navigator.wakeLock || !!Module.wakeWant === !!on) return;
+    Module.wakeWant = !!on;
+    const ask = () => {
+        if (Module.wakeWant && !Module.wake && document.visibilityState === "visible")
+            navigator.wakeLock.request("screen").then((l) => {
+                Module.wake = l;
+                l.addEventListener("release", () => { Module.wake = null; });
+                if (!Module.wakeWant) l.release();
+            }).catch(() => {});
+    };
+    if (!Module.wakeSeen) {
+        Module.wakeSeen = true;
+        document.addEventListener("visibilitychange", ask); // the browser drops the lock when the tab hides
+    }
+    if (on) ask();
+    else if (Module.wake) Module.wake.release();
+})
 EM_JS(int, coarse_pointer, (void), { return matchMedia("(pointer: coarse)").matches ? 1 : 0; })
 EM_JS(int, safe_inset, (int side), {
     // the notch and home bar, in device pixels: read from a probe the page pads with env(safe-area-inset-*)
@@ -280,6 +299,7 @@ static void frame(void) {
 #ifdef __EMSCRIPTEN__
     // a phone or tablet gets the screen's own shape; a desktop keeps the 480x270 picture
     app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
+    keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep
 #endif
     app_draw(app, sw, sh);
 #ifdef __EMSCRIPTEN__

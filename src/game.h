@@ -24,6 +24,7 @@ typedef struct {
     bool HurryFar; // pointer goals far away are hurried to, near ones walked to; the app's choice, not Go's
     double Hurry;  // set by the game from HurryFar: 0 walks, 1 is shift's pace
     int Turn;      // -1 or +1 swings the camera a quarter turn round the walker, clockwise or counter on screen
+    bool Look;     // L: sit down if standing and look up at the sky, or look back down
 } GameInput;
 
 // ---------- player.go ----------
@@ -128,6 +129,8 @@ void game_Sky_Next(GameSky *s);
 double game_Sky_Wind(const GameSky *s);
 double game_Sky_TimeOfDay(const GameSky *s);
 void game_Sky_Light(const GameSky *s, double *r, double *g, double *b, double *night); // any may be NULL
+// Sun is how high the sun stands and its bearing, both in radians; bearing 0 is the way the first view faces, right +.
+void game_Sky_Sun(const GameSky *s, double *alt, double *az);
 void game_Sky_Clock(const GameSky *s, int *h, int *m);
 
 // ---------- chunks.go ----------
@@ -306,6 +309,8 @@ typedef struct {
     Image *Img;
     ArtDepth *depth;
     Image *prev;                // the last frame, which the camera's turn smears into the next
+    Image *held;                // the land as it was when the view began to tilt, slid out of frame under the sky
+    int heldFor;                // which way that tilt was going: 1 up, 2 down
     double stage[game_NStages]; // seconds spent in each part, summed over frames until the caller zeroes them
     Image *ground;              // the land alone, kept so the next frame only paints what the camera's move uncovers
     int gox, goy;               // the view the kept land was painted for
@@ -459,8 +464,16 @@ typedef struct {
     char status[256], prompt[64];
     char sign[2][48]; // what the signpost beside the walker says
     bool Wandering;
-    bool chose; // the player sat down themselves
-    bool Wide;  // the view should zoom out: a hilltop, or resting
+    bool chose;            // the player sat down themselves
+    bool Wide;             // the view should zoom out: a hilltop, or resting
+    bool Up;               // looking up at the sky, from a seat
+    double tilt;           // 0 the land, 1 the sky: the view slides between them over a second
+    int lookT;             // ticks since looking up was asked for; the tilt waits a moment while the skyline is traced
+    int lookAfter;         // what waits for the tilt back down: game_lookStand or game_lookWander
+    bool lookHeld;         // the button was down last tick, so a held press looks down only once
+    bool lookTurned;       // the view was turned while up: the land needs baking before it shows again
+    bool AutoLook;         // the idle walker may look up from a seat by itself; off in tests and smoke runs
+    struct gameLook *look; // the stars, and the land round the walker as the sky view sees it
 } Game;
 
 Game *game_New(uint64_t seed);
@@ -470,6 +483,8 @@ const char *game_Game_Status(Game *g);
 const char *game_Game_Region(Game *g);
 const char *game_Game_Note(Game *g);
 const char *game_Game_Prompt(Game *g);
+// Look is 0 when the sky can't be looked at from here, 1 when it could be (sitting), 2 while looking up.
+int game_Game_Look(const Game *g);
 // Sign fills the lines of the signpost the walker stands at, top board first, and returns how many (0 away from one).
 int game_Game_Sign(Game *g, const char *lines[2]);
 SoundParams game_Game_Audio(Game *g);

@@ -66,6 +66,7 @@ the behaviours in priority order), the dog's in `src/game_dog.c` and the idle wa
 | Walk | `WASD` or arrows; click to go there; hold to steer | tap to go; hold to steer |
 | Hurry | `Shift` | tap or hold far from the walker |
 | Sit, row, invite the dog | `E` when a prompt shows | tap the thing, or the button at the bottom |
+| Look up at the sky, and back down | `L` (sits you down first); any walk key or a click looks down | sit, then the `look up` button |
 | Turn the view a quarter round the walker | `<` / `>` (comma / period) | the `<` `>` buttons, lower left |
 | Let the walker wander | `Space` | `?` menu |
 | Time speed / weather / sound | `T` / `N` / `M` | `?` menu |

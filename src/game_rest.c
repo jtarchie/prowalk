@@ -104,6 +104,7 @@ void game_Game_updateRest(Game *g, GameInput in, bool manual) {
         if (game_Game_nearestSeat(g, 16, NULL)) {
             game_Game_sit(g);
             g->rest = game_wanderRest;
+            game_Game_lookIdle(g);
         }
     } else if (g->rest == 1) {
         g->rest = 0;
@@ -113,7 +114,7 @@ void game_Game_updateRest(Game *g, GameInput in, bool manual) {
         g->rest--;
     }
     double boost = 1.0;
-    if (p->Sitting && g->chose) {
+    if (p->Sitting && g->chose && !g->Up) { // the sky is watched at the day's own pace
         boost = restBoost; // only a rest the player chose hurries time; the idle walker's pauses keep the day steady
     }
     if (p->Sitting) {
@@ -210,6 +211,9 @@ static double prominence(Game *g) {
 // updateView widens the view on hilltops and while resting; a zoom is a big change on screen, so it needs a smoothed
 // reading, a wish that lasts a few seconds, and a long hold after each switch, or rolling hills make it pump.
 void game_Game_updateView(Game *g) {
+    if (g->Up || g->tilt > 0) {
+        return; // a zoom would swap the picture in the middle of the sky
+    }
     g->viewHold++;
     if (g->Tick % 15 != 0) {
         return;

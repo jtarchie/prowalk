@@ -1707,6 +1707,275 @@ static void test_chosen_rest_keeps_shore(void) {
     freeBoth(g, r);
 }
 
+static Game *benchGame(WorldThing *b);
+
+static void quiet(Game *g, int n) {
+    for (int i = 0; i < n; i++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+}
+
+// test_look_up: what each input does standing, sitting and looking up, as board 26's table has it.
+static void test_look_up(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    const GamePlayer *p = &g->Player;
+    double x = p->X, y = p->Y;
+    game_Game_Update(g, (GameInput){.Look = true});
+    CHECK(p->Sitting && g->Up && g->chose && !g->Wandering, "L standing: sitting %d up %d", p->Sitting, g->Up);
+    CHECK(game_Game_Look(g) == 2 && strcmp(game_Game_Prompt(g), "L  look down") == 0, "prompt %s", game_Game_Prompt(g));
+    quiet(g, 100);
+    CHECK(g->tilt >= 1, "a second and a bit later the view should be all sky: tilt %.2f", g->tilt);
+    double day = g->Sky->Day;
+    int view = g->View;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    CHECK(g->View == (view + 1) % 4 && g->spinT == 0, "a turn while up swings at once: view %d spin %d", g->View,
+          g->spinT);
+    quiet(g, 10);
+    CHECK(g->Sky->Day > day, "time should keep running through a turn of the sky");
+    game_Game_Update(g, (GameInput){.Turn = -1});
+    // a click on the sky only looks down: nobody stands, nobody walks
+    game_Game_Update(g, (GameInput){.Pointer = true, .PX = 30, .PY = 30, .Down = true});
+    CHECK(!g->Up, "a click should look down");
+    for (int i = 0; i < 100; i++) {
+        game_Game_Update(g, (GameInput){.Pointer = true, .PX = 30, .PY = 30, .Down = i < 5});
+    }
+    CHECK(g->tilt <= 0 && p->Sitting && p->X == x && p->Y == y, "after a click: tilt %.2f sitting %d moved %.1f",
+          g->tilt, p->Sitting, hypot(p->X - x, p->Y - y));
+    CHECK(game_Game_Look(g) == 1 && strcmp(game_Game_Prompt(g), "L  look up") == 0, "prompt %s", game_Game_Prompt(g));
+    // sitting, L looks up; pressed again part way, it goes back from where it is
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 40);
+    double part = g->tilt;
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 5);
+    CHECK(part > 0.2 && part < 0.8 && g->tilt < part && p->Sitting, "L part way: %.2f then %.2f", part, g->tilt);
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 5);
+    CHECK(g->Up && g->tilt > part - 0.2, "and L again turns it back up: %.2f", g->tilt);
+    quiet(g, 100);
+    // E tilts down, then stands
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(p->Sitting && !g->Up, "E should start the tilt down with the walker still seated");
+    quiet(g, 70);
+    CHECK(!p->Sitting && g->tilt <= 0, "then stand: sitting %d tilt %.2f", p->Sitting, g->tilt);
+    // a held walk key tilts down, then stands and walks
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 100);
+    for (int i = 0; i < 30; i++) {
+        game_Game_Update(g, (GameInput){.DX = 1});
+    }
+    CHECK(p->Sitting && p->X == x, "a walk key should wait for the land: sitting %d moved %.1f", p->Sitting, p->X - x);
+    for (int i = 0; i < 90; i++) {
+        game_Game_Update(g, (GameInput){.DX = 1});
+    }
+    CHECK(!p->Sitting && p->X > x + 10, "then walk: sitting %d moved %.1f", p->Sitting, p->X - x);
+    // space tilts down, then auto mode sets off
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 100);
+    game_Game_Update(g, (GameInput){.ToggleWander = true});
+    CHECK(!g->Wandering, "auto mode should wait for the tilt");
+    quiet(g, 70);
+    CHECK(g->Wandering && !p->Sitting, "then start: wandering %d sitting %d", g->Wandering, p->Sitting);
+    freeBoth(g, r);
+}
+
+// test_look_up_holds: looking up, time runs at the day's own pace, the zoom holds, and nothing takes the view away.
+static void test_look_up_holds(void) {
+    WorldThing dk, bt;
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    quiet(g, 12 * 60);
+    CHECK(g->Sky->Boost > 7 && g->Wide, "a chosen rest should hurry time and zoom: boost %.1f wide %d", g->Sky->Boost,
+          g->Wide);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    quiet(g, 40 * 60);
+    g->Wandering = false;
+    g->viewHold = 0;
+    game_Game_Update(g, (GameInput){.Look = true});
+    bool wide = g->Wide;
+    quiet(g, 20 * 60);
+    CHECK(g->Sky->Boost < 1.05, "looking up, time should run at its own pace: boost %.2f", g->Sky->Boost);
+    CHECK(g->Wide == wide, "the zoom should hold while looking up");
+    quiet(g, 60 * 60);
+    CHECK(g->Up && g->Player.Sitting && g->tilt >= 1, "80 s idle: up %d sitting %d", g->Up, g->Player.Sitting);
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 12 * 60);
+    CHECK(g->Sky->Boost > 7 && g->Wide, "back down, the rest hurries and zooms again: boost %.1f wide %d",
+          g->Sky->Boost, g->Wide);
+    freeBoth(g, r);
+    // nowhere to look up from in the water or a boat
+    g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Look = true});
+    CHECK(g->Up && !g->Player.Rowing, "L by a boat should sit and look up, not board");
+    quiet(g, 90 * 60);
+    CHECK(g->Up && !g->Player.Rowing, "and stay there: up %d rowing %d", g->Up, g->Player.Rowing);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    quiet(g, 70);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Rowing, "E on the shore should board");
+    game_Game_Update(g, (GameInput){.Look = true});
+    quiet(g, 100);
+    CHECK(!g->Up && g->tilt <= 0, "L in a boat should do nothing");
+    game_Game_free(g);
+}
+
+static uint64_t frameHash(const Image *img) {
+    uint64_t h = 1469598103934665603ULL;
+    size_t n = (size_t)img->stride * (size_t)rect_dy(img->rect);
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ img->pix[i]) * 1099511628211ULL;
+    }
+    return h;
+}
+
+static double skyPale, skyWarm; // how much of the last sky skyAt drew was cloud-white, and how much sunset-warm
+
+static uint64_t skyAt(uint64_t seed, double day, int turns, double *sunX) {
+    Game *g = game_New(seed);
+    g->Wandering = false;
+    g->Player.X = 69; // a hilltop in world 7, and somewhere in any other
+    g->Player.Y = -54;
+    g->Sky->Day = day;
+    g->Sky->Now = game_weathers[0];
+    g->Sky->Target = 0;
+    g->Sky->hold = 1 << 30;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    game_Game_Update(g, (GameInput){.Look = true});
+    for (int i = 0; i < 100 + turns * 80; i++) {
+        game_Game_Update(g, (GameInput){.Turn = i >= 100 && (i - 100) % 80 == 0});
+        game_Game_Draw(g, r);
+    }
+    g->Sky->Day = day;
+    g->Tick = 5000;
+    game_Game_Draw(g, r);
+    // the sun's disc is the frame's brightest warm patch: find its column
+    long best = 0, pale = 0, warm = 0;
+    sunX[0] = -1;
+    for (int y = 0; y < 230; y++) {
+        for (int x = 0; x < 480; x++) {
+            const uint8_t *q = r->Img->pix + image_off(r->Img, x, y);
+            pale += y < 200 && q[0] > 190 && q[1] > 190 && q[2] > 190;
+            warm += y < 200 && q[0] > q[2] + 50;
+            if (q[0] == 255 && q[1] > 170 && q[0] + q[1] + q[2] > best) {
+                best = q[0] + q[1] + q[2];
+                sunX[0] = x;
+            }
+        }
+    }
+    skyPale = (double)pale / (480 * 200);
+    skyWarm = (double)warm / (480 * 200);
+    uint64_t h = frameHash(r->Img);
+    freeBoth(g, r);
+    return h;
+}
+
+// test_same_sky: a world's sky is the same whenever it is looked at, another world's is another, and the sun crosses
+// the first view from right to left.
+static void test_same_sky(void) {
+    double sx, sx2;
+    uint64_t a = skyAt(7, 0.95, 0, &sx), b = skyAt(7, 0.95, 0, &sx), c = skyAt(8, 0.95, 0, &sx);
+    CHECK(a == b, "the same world, hour and facing drew two skies");
+    CHECK(a != c, "two worlds share a sky");
+    CHECK(a != skyAt(7, 0.05, 0, &sx), "the stars should have turned by another hour");
+    CHECK(a != skyAt(7, 0.95, 1, &sx), "a turn of the view should show other stars");
+    skyAt(7, 0.24, 0, &sx);
+    CHECK(sx > 300, "the morning sun should be on the right: column %.0f", sx);
+    skyAt(7, 0.5, 0, &sx2);
+    CHECK(sx2 > 220 && sx2 < 260, "the noon sun should be straight ahead: column %.0f", sx2);
+    skyAt(7, 0.76, 0, &sx);
+    CHECK(sx >= 0 && sx < 180, "the evening sun should be on the left: column %.0f", sx);
+    Game *g = game_New(7);
+    double alt, az, night;
+    const double dark[] = {0.02, 0.10, 0.88, 0.97}, light[] = {0.32, 0.47, 0.62};
+    for (int i = 0; i < 4; i++) {
+        g->Sky->Day = dark[i];
+        game_Sky_Sun(g->Sky, &alt, &az);
+        game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
+        CHECK(alt < -0.08 && night > 0.8, "at %.2f the land is dark, so the sun must be down: %.2f rad", dark[i], alt);
+    }
+    for (int i = 0; i < 3; i++) {
+        g->Sky->Day = light[i];
+        game_Sky_Sun(g->Sky, &alt, &az);
+        game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
+        CHECK(alt > 0.4 && night < 0.05, "at %.2f the land is in full day, so the sun must be high: %.2f", light[i],
+              alt);
+    }
+    game_Game_free(g);
+}
+
+// test_sky_never_bare: a clear day's sky still has cloud to look at, without being overcast, and a sunset burns.
+static void test_sky_never_bare(void) {
+    double sx;
+    for (int turns = 0; turns < 4; turns++) {
+        skyAt(7, 0.5, turns, &sx);
+        CHECK(skyPale > 0.12 && skyPale < 0.75, "clear noon, turn %d: %.0f%% of the sky is cloud", turns,
+              skyPale * 100);
+    }
+    skyAt(7, 0.825, 3, &sx);
+    CHECK(skyWarm > 0.4, "facing the sunset, only %.0f%% of the sky is warm", skyWarm * 100);
+    skyAt(7, 0.5, 0, &sx);
+    CHECK(skyWarm < 0.05, "a noon sky should not be sunset-coloured: %.0f%%", skyWarm * 100);
+}
+
+// test_look_keeps_land: after the sky, and a turn made under it, the kept land still matches a fresh painting.
+static void test_look_keeps_land(void) {
+    GameRenderer *r[2];
+    Game *g = pointerGame(&r[0]);
+    r[1] = game_NewRenderer(480, 270);
+    r[1]->fresh = true;
+    int bad = 0, seen = 0;
+    for (int i = 0; i < 900; i++) {
+        GameInput in = {.DX = i < 60 || i > 700 ? 1 : 0};
+        in.Look = i == 80 || i == 300 || i == 420 || i == 620;
+        in.Turn = i == 220 || i == 540 ? 1 : i == 560 ? -1 : 0;
+        game_Game_Update(g, in);
+        game_Game_Draw(g, r[0]);
+        game_Game_Draw(g, r[1]);
+        if (g->tilt <= 0 && g->spinT == 0) {
+            seen++;
+            bad += memcmp(r[0]->Img->pix, r[1]->Img->pix, (size_t)r[0]->Img->stride * 270) != 0;
+        }
+    }
+    CHECK(bad == 0 && seen > 300, "%d of %d land frames differ from a fresh painting", bad, seen);
+    CHECK(g->View == 1, "the turns made under the sky should have left the view a quarter round: %d", g->View);
+    game_Renderer_free(r[1]);
+    freeBoth(g, r[0]);
+}
+
+// test_idle_looks_up: left to itself at a seat on a clear night the walker may look up, and never does unless allowed.
+static void test_idle_looks_up(void) {
+    int looked[2] = {0, 0};
+    for (int allow = 0; allow < 2; allow++) {
+        for (int k = 0; k < 8; k++) {
+            WorldThing b;
+            Game *g = benchGame(&b);
+            g->AutoLook = allow;
+            g->Sky->Day = 0.93 + k;
+            g->Sky->Now = game_weathers[0];
+            g->Sky->Target = 0;
+            g->Sky->hold = 1 << 30;
+            g->Wandering = true;
+            g->restCool = 0;
+            bool up = false;
+            for (int i = 0; i < 40 * 60; i++) {
+                game_Game_Update(g, (GameInput){0});
+                up = up || (g->Up && g->tilt >= 1);
+                if (up && !g->Player.Sitting) {
+                    break;
+                }
+            }
+            looked[allow] += up;
+            CHECK(!g->Up && g->tilt <= 0 && !g->Player.Sitting,
+                  "night %d: the rest should end looking down and walk on", k);
+            game_Game_free(g);
+        }
+    }
+    CHECK(looked[0] == 0, "the idle walker looked up %d times without leave", looked[0]);
+    CHECK(looked[1] > 0 && looked[1] < 8, "allowed, it should look up on some nights, not all: %d of 8", looked[1]);
+}
+
 // find spirals out from the origin for a spot whose sample satisfies ok.
 typedef bool (*findFn)(Game *g, ArtSample s, double x, double y, void *ctx);
 
@@ -2513,6 +2782,12 @@ int main(void) {
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);
     RUN(test_chosen_rest_keeps_shore);
+    RUN(test_look_up);
+    RUN(test_look_up_holds);
+    RUN(test_same_sky);
+    RUN(test_sky_never_bare);
+    RUN(test_look_keeps_land);
+    RUN(test_idle_looks_up);
     RUN(test_flock_keeps_one_height);
     RUN(test_walker_rounds_trunks);
     RUN(test_puddles);
