@@ -32,26 +32,37 @@ def publish(build, stem):
 st, mt = publish(single, "prowalk"), publish(threaded, "prowalk-mt")
 js = loader.read_text().replace("ST_HASH", st).replace("MT_HASH", mt)
 web = shell.parent
-# the game lives one folder down, so its relative addresses (assets/, the manifest) are read from the site's root
-page = shell.read_text().replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<base href="/">', 1)
+# the game lives one folder down, so its relative addresses (assets/, the manifest) become root ones
+page = shell.read_text().replace('href="assets/', 'href="/assets/').replace('href="prowalk-manifest.json"', 'href="/prowalk-manifest.json"')
+js = js.replace('"assets/', '"/assets/')
 (out / "prowalk").mkdir(exist_ok=True)
 (out / "prowalk" / "play.html").write_text(page.replace("{{{ SCRIPT }}}", "<script>\n" + js + "</script>"))
 
 # the name is drawn from the same grid the game's title uses: # a letter, - the trail under it
 rows = re.findall(r'"([#.\-]{46})"', (web.parent / "src" / "app.c").read_text())
-cells = "".join(
-    f'<rect x="{x}" y="{y}" width="1" height="1" fill="{fill}"/>'
-    for dx, pick in ((1, lambda c: "#2e2632"), (0, lambda c: "#faeccc" if c == "#" else "#d9ae72"))
-    for y0, row in enumerate(rows)
-    for x0, c in enumerate(row)
-    if c != "."
-    for x, y, fill in [(x0 + dx, y0 + dx, pick(c))]
+
+
+def runs(want, d):
+    # one path of horizontal runs per colour keeps the mark a few hundred bytes, not one rect per pixel
+    out = []
+    for y, row in enumerate(rows):
+        for m in re.finditer(f"[{re.escape(want)}]+", row):
+            out.append(f"M{m.start() + d} {y + d}h{len(m.group())}v1h-{len(m.group())}z")
+    return "".join(out)
+
+
+cells = (
+    f'<path fill="#2e2632" d="{runs("#-", 1)}"/>'
+    f'<path fill="#faeccc" d="{runs("#", 0)}"/><path fill="#d9ae72" d="{runs("-", 0)}"/>'
 )
 mark = f'<svg class="mark" viewBox="0 0 47 {len(rows) + 1}" shape-rendering="crispEdges" role="img" aria-label="prowalk">{cells}</svg>'
-# the host takes no font files, so the heading face rides inside the page (8 KB)
-font = "data:font/woff2;base64," + base64.b64encode((web / "prowalk-pixelify.woff2").read_bytes()).decode()
-landing = (web / "landing.html").read_text().replace("{{{ WORDMARK }}}", mark).replace("{{{ FONT }}}", font)
-(out / "prowalk.html").write_text(landing)
+# the host takes no font files, so the heading face rides inside a stylesheet (8 KB)
+font = base64.b64encode((web / "prowalk-pixelify.woff2").read_bytes()).decode()
+(assets / "prowalk-pixelify.css").write_text(
+    '@font-face{font-family:Pixelify;src:url(data:font/woff2;base64,' + font + ') format("woff2");'
+    "font-weight:600;font-display:swap}\n"
+)
+(out / "prowalk.html").write_text((web / "landing.html").read_text().replace("{{{ WORDMARK }}}", mark))
 
 for seed in (3, 7, 11, 19, 42, 2024):
     subprocess.run([shot, str(seed), "900", assets / f"prowalk-shot-{seed}.png"], check=True, stdout=subprocess.DEVNULL)

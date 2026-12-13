@@ -108,7 +108,7 @@ For threads, build with `make web WEB=build-web-mt WEB_THREADS=1` and have the h
 `web/landing.html`, with screenshots taken by `build/shot`); `prowalk/play.html`, the game, which picks the threaded
 build when the host sends the two headers and the plain one when it doesn't; and each build's script and module in
 `assets/`, named by their content so a cached page never meets a newer module. `prowalk-fn.js` is a redirect for the
-game's oldest address. `python3 tools/serve.py 8643 build-web/site` serves it at the addresses the host uses.
+game's oldest address. The heading font goes up as `assets/prowalk-pixelify.css`, since the host takes no font files. `python3 tools/serve.py 8643 build-web/site` serves it at the addresses the host uses.
 
 ## Make targets
 

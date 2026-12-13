@@ -15,12 +15,12 @@
 <link rel="icon" href="/assets/prowalk-icon-192.png">
 <link rel="manifest" href="/prowalk-manifest.json">
 <meta name="theme-color" content="#2e2632">
+<link rel="stylesheet" href="/assets/prowalk-pixelify.css">
 <script>
 // a copy installed on a home screen before the game moved still opens this address: send it on to the game
 if (matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone) location.replace("/prowalk/play");
 </script>
 <style>
-@font-face{font-family:Pixelify;src:url({{{ FONT }}}) format("woff2");font-weight:600;font-display:swap}
 :root{--plum:#2e2632;--dusk:#3a3040;--ink:#faeccc;--honey:#e9c486;--straw:#d8cab0;--line:#4a3f50}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
