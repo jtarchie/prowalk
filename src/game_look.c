@@ -250,8 +250,8 @@ static void traceColumn(Game *g, struct gameLook *l, int c) {
         memset(l->pano->pix + (size_t)r * (size_t)l->pano->stride + (size_t)c * 4, 0, 8);
     }
     int top = l->ph;
-    double last = 3;
-    for (double d = 3; d < (double)lookFar && top > 0; last = d, d *= 1.05) {
+    double last = 3, d = 3;
+    while (d < (double)lookFar && top > 0) {
         ArtSample s = world_World_AtF(g->World, l->px + ux * d, l->py + uy * d, NULL);
         int gap = top - (int)floor((double)l->hz - l->fy * atan2(fmax(s.H, s.WaterH) - l->z0, d));
         for (int k = 1, n = imin(8, gap / 2); k < n; k++) {
@@ -260,6 +260,8 @@ static void traceColumn(Game *g, struct gameLook *l, int c) {
                     world_World_AtF(g->World, l->px + ux * e, l->py + uy * e, NULL), &top);
         }
         stretch(g, l, c, d, l->px + ux * d, l->py + uy * d, s, &top);
+        last = d;
+        d *= 1.05;
     }
     l->state[c] = l->state[c + 1] = 1;
     l->ridge[c] = l->ridge[c + 1] = (uint16_t)top;

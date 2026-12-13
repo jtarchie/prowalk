@@ -781,15 +781,14 @@ void app_draw(App *a, int sw, int sh) {
     if (look && (a->touch_seen || game_Game_Look(a->g) == 2)) {
         card(a->ui, &look, 1, lat.min.x, lat.min.y, BUTTON - 6, 1);
     }
+    bool said = look && game_Game_Look(a->g) == 2; // looking up, the button says all there is to say
     if (a->begin_wait) {
         // the title has the screen to itself; what E does here can wait for the first key
     } else if (note[0]) {
         app_card(a->ui, &note, 1, low + (look ? BUTTON + 4 : 0), true, 1);
-    } else if (look && game_Game_Look(a->g) == 2) {
-        // the button says it
-    } else if (action) {
+    } else if (action && !said) {
         card(a->ui, &action, 1, at.min.x, at.min.y, BUTTON - 6, 1);
-    } else if (prompt[0]) {
+    } else if (prompt[0] && !said) {
         // still says what E would do here, without shouting at someone just watching
         app_card(a->ui, &prompt, 1, low, true, a->g->Wandering ? 0.55f : 1.0f);
     }
