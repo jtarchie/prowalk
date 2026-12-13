@@ -73,15 +73,29 @@ void game_Sky_Away(GameSky *s, double seconds) {
     }
 }
 
-// Next is the schedule's weather: weighted, never the current one.
+// hourWeight is a weather's weight for a spell centred at time of day d: fog gathers at dawn, evenings clear.
+static int hourWeight(int i, double d) {
+    int w = game_weathers[i].weight * 2;
+    if (d >= 0.10 && d < 0.25) {
+        return i == 5 ? w * 4 : w;
+    }
+    if (d >= 0.62 && d < 0.83) {
+        return i == 0 ? w * 2 : i >= 3 ? w / 2 : w;
+    }
+    return w;
+}
+
+// Next is the schedule's weather: weighted by the hour it will mostly cover, never the current one.
 void game_Sky_Next(GameSky *s) {
+    s->hold = minHold + rand_intn(&s->rng, extraHold);
+    double mid = s->Day + (double)s->hold / 2 / game_dayTicks, d = mid - floor(mid);
     int total = 0;
     for (int i = 0; i < game_nweathers; i++) {
-        total += game_weathers[i].weight;
+        total += hourWeight(i, d);
     }
     int r = rand_intn(&s->rng, total);
     for (int i = 0; i < game_nweathers; i++) {
-        r -= game_weathers[i].weight;
+        r -= hourWeight(i, d);
         if (r < 0) {
             if (i == s->Target) {
                 i = (i + 1) % game_nweathers;
@@ -90,7 +104,6 @@ void game_Sky_Next(GameSky *s) {
             break;
         }
     }
-    s->hold = minHold + rand_intn(&s->rng, extraHold);
 }
 
 // Wind is the current strength with a slow gusting wobble.

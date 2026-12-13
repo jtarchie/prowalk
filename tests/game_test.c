@@ -3019,6 +3019,29 @@ static void test_time_away(void) {
     free(sky);
 }
 
+// weatherShare is how often the schedule picks weather w for a spell starting at time of day day.
+static double weatherShare(double day, int w) {
+    GameSky *s = game_NewSky(7);
+    int n = 0;
+    for (int i = 0; i < 6000; i++) {
+        s->Day = day;
+        game_Sky_Next(s);
+        n += s->Target == w;
+    }
+    free(s);
+    return n / 6000.0;
+}
+
+// test_weather_by_hour: fog gathers at dawn and evenings clear, against the middle of the day.
+static void test_weather_by_hour(void) {
+    double fogDawn = weatherShare(0.05, 5), fogNoon = weatherShare(0.35, 5);
+    double clearEve = weatherShare(0.6, 0), clearNoon = weatherShare(0.35, 0);
+    double rainEve = weatherShare(0.6, 4), rainNoon = weatherShare(0.35, 4);
+    CHECK(fogDawn > fogNoon * 1.6, "fog at dawn %.2f, midday %.2f", fogDawn, fogNoon);
+    CHECK(clearEve > clearNoon * 1.2 && rainEve < rainNoon, "evening clear %.2f rain %.2f, midday %.2f %.2f", clearEve,
+          rainEve, clearNoon, rainNoon);
+}
+
 // test_view_saved: a turned walk resumes turned; the original view writes the same bytes it always did.
 static void test_view_saved(void) {
     GameSave s = {.Seed = 7, .X = 1, .Y = 2, .Day = 0.5, .View = 2}, o;
@@ -3305,6 +3328,7 @@ int main(void) {
     RUN(test_pick_turned);
     RUN(test_view_saved);
     RUN(test_time_away);
+    RUN(test_weather_by_hour);
     RUN(test_signpost);
     RUN(test_rare_places_draw);
     RUN(test_wander_through_places);
