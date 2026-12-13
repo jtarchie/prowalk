@@ -83,12 +83,12 @@ struct App {
     char version[48];
     double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
     int frame_n;
-    char frame_text[48];         // the last full window, for the info card
-    bool begin_wait, begin_down; // the opening card is up; a pointer is down on it
-    int begin_t;                 // frames left of the card fading out
-    bool mouse_was, mouse_ui;    // the button was down last tick; this click landed on the look button
-    bool ui_press;               // this touch landed on the ? button or the card, so the walker doesn't go there
-    Point ui_at;                 // where the card layer sits in the window, and its scale, from the last draw
+    char frame_text[48];                       // the last full window, for the info card
+    bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering on hold
+    int begin_t;                               // frames left of the card fading out
+    bool mouse_was, mouse_ui;                  // the button was down last tick; this click landed on the look button
+    bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
+    Point ui_at;   // where the card layer sits in the window, and its scale, from the last draw
     int ui_k;
     const Image *tex[TEX_COUNT];
     bool dirty[TEX_COUNT];
@@ -440,10 +440,12 @@ static void begin_gate(App *a, const AppInput *in) {
         a->touch = a->touch_seen = true; // the swallowed tap still says this is a finger: touch cards from the start
     }
     a->last_cursor = pt(in->cx, in->cy); // or the lift would read as a mouse moving, and draw its arrow
-    // behind the card the walker waits where the save left it; after the tap it is the player's, until left idle
+    // behind the card the walker waits where the save left it, and a wandering walk sets off again on the tap
+    a->begin_wander = a->begin_wander || a->g->Wandering;
     a->g->Wandering = false;
     a->g->idle = 0;
     if (key || (a->begin_down && !down)) {
+        a->g->Wandering = a->begin_wander;
         a->begin_wait = false;
         a->begin_t = BEGIN_FADE;
     }

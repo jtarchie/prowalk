@@ -56,7 +56,7 @@ static int restLonger(Game *g) {
     game_Sky_Sun(g->Sky, &sa, &sz);
     const gameWeather *n = &g->Sky->Now;
     bool golden = sa > -2 * M_PI / 180 && sa < 15 * M_PI / 180 && n->Cloud < 0.5 && n->Rain < 0.05;
-    return (fine ? 3 : 1) * (golden ? 2 : 1);
+    return fine || golden ? 2 : 1; // at most twice a rest, or the walk reads as idling
 }
 
 // sit settles onto a nearby seat, or the grass where the walker stands.

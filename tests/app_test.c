@@ -47,7 +47,7 @@ static void test_title(void) {
         app_update(a, &in);
     }
     CHECK(ink(a, 960, 540) == 0, "a key fades the title out within half a second");
-    CHECK(!g->Wandering, "after the title the walker waits for the player, not wandering off");
+    CHECK(g->Wandering, "a wandering walk sets off again once the title lifts");
     app_free(a);
     game_Game_free(g);
     sound_Synth_free(s);

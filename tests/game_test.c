@@ -2299,7 +2299,7 @@ static void test_idle_looks_up(void) {
             g->Wandering = true;
             g->restCool = 0;
             bool up = false;
-            for (int i = 0; i < game_wanderRest * 6 + 600; i++) { // the longest rest: a fine place in low sun
+            for (int i = 0; i < game_wanderRest * 2 + 600; i++) { // the longest rest: twice a plain one
                 game_Game_Update(g, (GameInput){0});
                 up = up || (g->Up && g->tilt >= 1);
                 if (up && !g->Player.Sitting) {
@@ -2572,7 +2572,7 @@ static void test_wander_rests_then_walks_on(void) {
     }
     CHECK(sat && !g->Player.Sitting, "sat %d, still sitting %d", sat, g->Player.Sitting);
     WorldLandmark l = world_World_Landmark(g->World, floor_div(b.WX, world_LmW), floor_div(b.WY, world_LmH));
-    CHECK(l.Kind != world_LBench || seated >= 3 * game_wanderRest - 60, "at a hilltop bench it sat only %d ticks",
+    CHECK(l.Kind != world_LBench || seated >= 2 * game_wanderRest - 60, "at a hilltop bench it sat only %d ticks",
           seated);
     game_Game_free(g);
 }
