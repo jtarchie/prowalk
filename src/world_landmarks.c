@@ -323,7 +323,7 @@ int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2])
     }
     int t0 = n ? world_TurnTo(to[0].X - from->X, to[0].Y - from->Y) : 0;
     // board two names the nearest place further from where walks begin: following it always leads on, never round
-    double out = hypot(from->X, from->Y) + world_LmH / 2;
+    double out = hypot(from->X, from->Y) + world_LmH / 2.0;
     for (int pass = 0; pass < 2 && n == 1; pass++) {
         for (int j = cy - 3; j <= cy + 3; j++) {
             for (int i = cx - 3; i <= cx + 3; i++) {

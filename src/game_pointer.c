@@ -139,7 +139,7 @@ static void planGoal(Game *g, gameGoal *gl) {
     if (!gl->hasThing) {
         // a tap out on deep water aims for where the wadeable ground nearest it, back toward the walker, begins
         double dx = p->X - gl->x, dy = p->Y - gl->y, l = hypot(dx, dy);
-        for (double s = 0; s < l && world_World_Depth(g->World, gl->x, gl->y) > game_stepDeep; s += 2) {
+        for (int i = 0; i * 2 < l && world_World_Depth(g->World, gl->x, gl->y) > game_stepDeep; i++) {
             gl->x += dx / l * 2;
             gl->y += dy / l * 2;
         }

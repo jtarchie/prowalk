@@ -163,11 +163,17 @@ static void release_all(SoundSynth *s) {
 static void music_eighth(SoundSynth *s, int n) {
     int inBar = n % 8;
     if (inBar == 0) {
-        if (s->restBars > 0 && --s->restBars == 0) {
-            s->playBars = 50 + (int)(synth_rand(s) * 40); // about three minutes of music
-        } else if (s->playBars > 0 && --s->playBars == 0) {
-            s->restBars = 40 + (int)(synth_rand(s) * 40); // then two to four of the world alone
-            release_all(s);
+        if (s->restBars > 0) {
+            s->restBars--;
+            if (s->restBars == 0) {
+                s->playBars = 50 + (int)(synth_rand(s) * 40); // about three minutes of music
+            }
+        } else if (s->playBars > 0) {
+            s->playBars--;
+            if (s->playBars == 0) {
+                s->restBars = 40 + (int)(synth_rand(s) * 40); // then two to four of the world alone
+                release_all(s);
+            }
         }
     }
     if (s->restBars > 0) {
