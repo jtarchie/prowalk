@@ -306,7 +306,8 @@ static double decide(Game *g, GameDog *d, double toP, bool *following, bool *sni
         follow(d, p);
         d->wait = heelPause;
         following[0] = p->Moving;
-        return fmin(trot, hypot(d->tx - d->X, d->ty - d->Y) * 0.12 + 0.3);
+        // pace by the gap to the walker too: the next footprint is always close, so it alone never lets the dog trot
+        return fmin(trot, fmax(hypot(d->tx - d->X, d->ty - d->Y), toP - back) * 0.12 + 0.3);
     }
     if (d->wait > 0) { // pause
         d->wait--;

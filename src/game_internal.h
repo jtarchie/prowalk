@@ -55,7 +55,6 @@ void game_inRows(int n, void (*f)(void *ctx, int y0, int y1), void *ctx);
 
 // ---------- the game's own methods, file by file ----------
 
-void game_Game_say(Game *g, const char *s);
 bool game_Wander_seen(const GameWander *wd, int cx, int cy);
 void game_Wander_remember(GameWander *wd, int cx, int cy);
 bool game_Game_dogBefore(Game *g);

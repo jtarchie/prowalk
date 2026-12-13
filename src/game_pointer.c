@@ -171,8 +171,9 @@ void game_Game_usePointer(Game *g, GameInput *in) {
     if (!pt->on || !in->Down) {
         if (pt->steering) {
             pt->hasGoal = false; // let go of a steer and the walker stops
-            if (!pt->moved && pt->hasClicked) {
-                pt->goal = pt->clicked; // a slow click that never moved: still go there, and do what it pointed at
+            if (!pt->moved && pt->hasClicked && pt->held <= 2 * holdToSteer) {
+                pt->goal = pt->clicked; // a slow click that never moved: still go there; a long still hold was
+                                        // steering, so it only stops
                 pt->hasGoal = true;
             }
         }

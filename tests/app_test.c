@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <string.h>
 
 #include "app.h"
 #include "test.h"
@@ -113,8 +114,33 @@ static void test_look_buttons(void) {
     sound_Synth_free(s);
 }
 
+// test_key_notes: a toggle key says what it did, since on a keyboard nothing else shows it.
+static void test_key_notes(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 0, NULL, NULL, false);
+    AppInput in = {.cx = -100000, .cy = -100000};
+    app_update(a, &in);
+    in.pressed[PK_T] = true;
+    app_update(a, &in);
+    CHECK(strcmp(game_Game_Note(g), "time  20x") == 0, "T said %s", game_Game_Note(g));
+    in.pressed[PK_T] = false;
+    in.pressed[PK_M] = true;
+    app_update(a, &in);
+    CHECK(strcmp(game_Game_Note(g), "sound  off") == 0, "M said %s", game_Game_Note(g));
+    in.pressed[PK_M] = false;
+    in.pressed[PK_N] = true;
+    app_update(a, &in);
+    CHECK(strncmp(game_Game_Note(g), "weather  ", 9) == 0, "N said %s", game_Game_Note(g));
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
 int main(void) {
     RUN(test_title);
     RUN(test_look_buttons);
+    RUN(test_key_notes);
     return TEST_END();
 }

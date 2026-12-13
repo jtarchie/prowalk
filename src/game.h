@@ -482,6 +482,7 @@ void game_Game_Update(Game *g, GameInput in);
 const char *game_Game_Status(Game *g);
 const char *game_Game_Region(Game *g);
 const char *game_Game_Note(Game *g);
+void game_Game_say(Game *g, const char *s);
 const char *game_Game_Prompt(Game *g);
 // Look is 0 when the sky can't be looked at from here, 1 when it could be (sitting), 2 while looking up.
 int game_Game_Look(const Game *g);

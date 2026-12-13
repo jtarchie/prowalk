@@ -986,6 +986,39 @@ static Game *dogGame(void) {
 
 static double gap(const Game *g) { return hypot(g->dog->X - g->Player.X, g->dog->Y - g->Player.Y); }
 
+static void test_dog_keeps_up_hurrying(void) {
+    Game *g = dogGame();
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->dog != NULL, "E beside the dog should invite it");
+    if (g->dog != NULL) {
+        double worst = 0;
+        for (int i = 0; i < 30 * 60; i++) {
+            game_Game_Update(g, (GameInput){.DX = -1, .DY = 0.3, .Run = true});
+            if (i > 5 * 60 && g->dog != NULL) {
+                worst = fmax(worst, gap(g));
+            }
+        }
+        CHECK(worst <= 60, "dog fell %.0f px behind a hurrying walker", worst);
+    }
+    game_Game_free(g);
+}
+
+// test_choices_are_play: turning the view and changing the weather are play, so the idle walker leaves you be.
+static void test_choices_are_play(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    for (int i = 1; i <= 90 * 60; i++) {
+        GameInput in = {0};
+        if (i % (5 * 60) == 0) {
+            in.Turn = (i / (5 * 60)) % 2 ? 1 : -1;
+            in.NextWeather = (i / (5 * 60)) % 3 == 0;
+        }
+        game_Game_Update(g, in);
+    }
+    CHECK(!g->Wandering, "the idle walker took over from a player turning the view");
+    game_Game_free(g);
+}
+
 static void test_dog_visit(void) {
     Game *g = dogGame();
     CHECK(strcmp(game_Game_Prompt(g), "E  invite the dog along") == 0, "prompt %s", game_Game_Prompt(g));
@@ -1562,6 +1595,18 @@ static void test_hold_to_steer(void) {
     CHECK(g->ptr.steering && g->Player.X - x0 >= 60, "steering %d, walked %.0f px", g->ptr.steering, g->Player.X - x0);
     idle(g, r, 400, 135, 3 * 60); // a held press that never moved still walks to where it pressed, then stops
     CHECK(!g->Player.Moving && !g->ptr.hasGoal, "letting go should stop the walker");
+    freeBoth(g, r);
+}
+
+// test_long_hold_lets_go: a thumb held still ahead steers for a long way; lifting it stops there, not back where it
+// first touched.
+static void test_long_hold_lets_go(void) {
+    GameRenderer *r;
+    Game *g = pointerGame(&r);
+    press(g, r, 400, 135, 6 * 60, (GameInput){0});
+    double x = g->Player.X;
+    idle(g, r, 400, 135, 6 * 60);
+    CHECK(g->Player.X >= x - 2, "lifting a long still hold walked %.0f px back", x - g->Player.X);
     freeBoth(g, r);
 }
 
@@ -2761,6 +2806,8 @@ int main(void) {
     RUN(test_row_across);
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);
+    RUN(test_dog_keeps_up_hurrying);
+    RUN(test_choices_are_play);
     RUN(test_dog_no_flicker);
     RUN(test_lost_dog_runs_in);
     RUN(test_dog_swims_after_boat);
@@ -2775,6 +2822,7 @@ int main(void) {
     RUN(test_hollow_log);
     RUN(test_click_to_walk);
     RUN(test_hold_to_steer);
+    RUN(test_long_hold_lets_go);
     RUN(test_keys_cancel_click);
     RUN(test_click_walker_sits);
     RUN(test_click_bench);

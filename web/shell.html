@@ -47,9 +47,9 @@ var Module = {
 addEventListener("visibilitychange", () => { if (document.hidden && Module._prowalk_save) Module._prowalk_save(); });
 addEventListener("pagehide", () => { if (Module._prowalk_save) Module._prowalk_save(); });
 // browsers start audio suspended until a gesture, and for a finger that means the lift, not the press; an iPhone
-// also leaves it "interrupted" after a call or a trip to another app, so resume from anything but running
+// also leaves it "interrupted" after a call or a trip to another app; a closed one can never resume, so skip it
 ["keydown", "pointerdown", "pointerup", "touchstart", "touchend", "click"].forEach(e => addEventListener(e, () => {
-  for (const c of (window.__audioContexts || [])) if (c.state !== "running") c.resume();
+  for (const c of (window.__audioContexts || [])) if (c.state === "suspended" || c.state === "interrupted") c.resume().catch(() => {});
 }, { once: false, passive: true }));
 // full screen only starts inside the user's own event, so the page toggles it: on F, or a lift on the menu's row
 const fsToggle = () => {

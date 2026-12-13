@@ -437,6 +437,28 @@ static void begin_gate(App *a, const AppInput *in) {
     a->begin_down = down;
 }
 
+// key_note says what a toggle key just did: on the keyboard nothing else shows it (the touch menu shows its rows).
+static void key_note(App *a, const AppInput *in) {
+    char s[32];
+    const GameSky *sky = a->g->Sky;
+    if (in->pressed[PK_T]) {
+        if (sky->Speed == 1) {
+            snprintf(s, sizeof s, "time  normal");
+        } else {
+            snprintf(s, sizeof s, "time  %.0fx", sky->Speed);
+        }
+    } else if (in->pressed[PK_N]) {
+        snprintf(s, sizeof s, "weather  %s", game_weathers[sky->Target].Name);
+    } else if (in->pressed[PK_M]) {
+        snprintf(s, sizeof s, "sound  %s", a->synth->Muted ? "off" : "on");
+    } else if (in->pressed[PK_SPACE]) {
+        snprintf(s, sizeof s, "%s", a->g->Wandering ? "wandering" : "walking");
+    } else {
+        return;
+    }
+    game_Game_say(a->g, s);
+}
+
 static void read_input(App *a, const AppInput *in, GameInput *gi) {
     if (pressed2(in, PK_LEFT, PK_A)) {
         gi->DX--;
@@ -497,6 +519,7 @@ bool app_update(App *a, const AppInput *in) {
     }
     a->frames++;
     GameInput gi = {0};
+    bool keys = !a->begin_wait; // the key that lifts the title card only lifts it
     if (a->begin_wait) {
         begin_gate(a, in);
     } else {
@@ -505,6 +528,9 @@ bool app_update(App *a, const AppInput *in) {
     a->begin_t -= a->begin_t > 0;
     double t0 = now_seconds();
     game_Game_Update(a->g, gi);
+    if (keys) {
+        key_note(a, in);
+    }
     a->upd = now_seconds() - t0;
     if (a->g->Wide != a->wide && a->last != NULL) {
         a->wide = a->g->Wide;

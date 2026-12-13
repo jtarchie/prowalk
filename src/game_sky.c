@@ -15,7 +15,7 @@ const gameWeather game_weathers[game_nweathers] = {
 
 GameSky *game_NewSky(uint64_t seed) {
     GameSky *s = xcalloc(1, sizeof *s);
-    s->Day = 0.3;
+    s->Day = 0.6; // a new walk opens in late afternoon, so its first sunset comes within minutes
     s->Speed = 1;
     s->Boost = 1;
     s->rng = rand_pcg(seed, 77);

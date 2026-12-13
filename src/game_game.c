@@ -80,6 +80,9 @@ static bool spin(Game *g, int turn) {
 
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
+    if (in.Turn || in.Sit || in.Look || in.Down || in.CycleTime || in.NextWeather) {
+        g->idle = 0; // any choice the player makes is play, not just walking
+    }
     game_Game_look(g, &in);
     if (spin(g, in.Turn)) {
         game_Game_settleCamera(g); // the walker's row on screen changes as the world turns under it
@@ -236,7 +239,7 @@ const char *game_Game_Region(Game *g) {
     return name;
 }
 
-// say shows a brief card, for things worth a word: the dog going home.
+// say shows a brief card, for things worth a word: the dog going home, a toggle key.
 void game_Game_say(Game *g, const char *s) {
     snprintf(g->note, sizeof g->note, "%s", s);
     g->noteT = 4 * 60;
