@@ -61,6 +61,18 @@ void game_Sky_Pick(GameSky *s) {
     s->rush = 240;
 }
 
+// Away moves the day on by real time spent away, up to half a day, and a long absence comes back to other weather.
+void game_Sky_Away(GameSky *s, double seconds) {
+    if (!(seconds > 0)) {
+        return; // a clock set back, or no time known
+    }
+    s->Day += fmin(seconds * 60 / game_dayTicks, 0.5);
+    if (seconds * 60 >= (double)minHold) {
+        game_Sky_Next(s);
+        s->Now = game_weathers[s->Target];
+    }
+}
+
 // Next is the schedule's weather: weighted, never the current one.
 void game_Sky_Next(GameSky *s) {
     int total = 0;

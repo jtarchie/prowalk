@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "font7x13.h"
 
@@ -87,6 +88,7 @@ struct App {
     char row_text[T_ROWS][32];
     char act_text[64];
     char spoken[192]; // what the cards say, for a screen reader
+    time_t wall;      // the clock at the last tick: a long gap is time away (a hidden tab, a sleeping laptop)
     bool fill;        // the view takes the screen's shape (phones) instead of the fixed 480x270
     int inset[4];     // top, right, bottom, left in screen pixels: the notch and the home bar
     int ui_inset[4];  // the same in card-layer pixels, from the last draw
@@ -144,7 +146,9 @@ void app_save(App *a) {
     if (a->save_path[0] == 0) {
         return;
     }
-    if (!game_WriteSave(a->save_path, game_Game_Snapshot(a->g))) {
+    GameSave s = game_Game_Snapshot(a->g);
+    s.At = (int64_t)time(NULL);
+    if (!game_WriteSave(a->save_path, s)) {
         fprintf(stderr, "could not save the walk to %s\n", a->save_path);
     }
 #ifdef __EMSCRIPTEN__
@@ -533,6 +537,11 @@ bool app_update(App *a, const AppInput *in) {
     if (a->frames % (60 * 60) == 0 && a->frames > 0) {
         app_save(a); // every minute too, in case of a crash
     }
+    time_t wall = time(NULL);
+    if (a->max_frames == 0 && a->wall > 0 && difftime(wall, a->wall) > 60) { // smoke runs stay comparable
+        game_Sky_Away(a->g->Sky, difftime(wall, a->wall));
+    }
+    a->wall = wall;
     if (a->max_frames > 0 && a->frames >= a->max_frames) {
         int n = a->nwork;
         qsort(a->work, (size_t)n, sizeof(double), cmp_double);

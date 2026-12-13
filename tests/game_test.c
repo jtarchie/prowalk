@@ -2945,6 +2945,32 @@ static void test_pick_turned(void) {
     game_Game_free(g);
 }
 
+// test_time_away: the save knows when it was made; time away moves the day on, up to half a day, and a long absence
+// comes back to other weather.
+static void test_time_away(void) {
+    GameSave s = {.Seed = 7, .X = 1, .Y = 2, .Day = 0.5, .At = 1765600000}, o;
+    char buf[1024];
+    CHECK(game_MarshalSave(s, buf, sizeof buf) && game_UnmarshalSave(buf, strlen(buf), &o) && o.At == s.At,
+          "time not kept: %s", buf);
+    s.At = 0;
+    CHECK(game_MarshalSave(s, buf, sizeof buf) && strstr(buf, "\"at\"") == NULL, "an unknown time written: %s", buf);
+    const char *neg = "{\"seed\":7,\"x\":1,\"y\":2,\"day\":0,\"weather\":0,\"at\":-5}";
+    CHECK(!game_UnmarshalSave(neg, strlen(neg), &o), "a negative time accepted");
+    GameSky *sky = game_NewSky(7);
+    double day = sky->Day;
+    int w = sky->Target;
+    game_Sky_Away(sky, -3600);
+    game_Sky_Away(sky, 60);
+    CHECK(near(sky->Day, day + 60.0 * 60 / game_dayTicks, 1e-12) && sky->Target == w,
+          "a minute away: day %.4f weather %d", sky->Day - day, sky->Target);
+    day = sky->Day;
+    game_Sky_Away(sky, 3 * 24 * 3600);
+    CHECK(near(sky->Day, day + 0.5, 1e-12) && sky->Target != w, "days away: day %.4f weather %d", sky->Day - day,
+          sky->Target);
+    CHECK(sky->Now.Cloud == game_weathers[sky->Target].Cloud, "the new weather should already be here");
+    free(sky);
+}
+
 // test_view_saved: a turned walk resumes turned; the original view writes the same bytes it always did.
 static void test_view_saved(void) {
     GameSave s = {.Seed = 7, .X = 1, .Y = 2, .Day = 0.5, .View = 2}, o;
@@ -3229,6 +3255,7 @@ int main(void) {
     RUN(test_turn_view);
     RUN(test_pick_turned);
     RUN(test_view_saved);
+    RUN(test_time_away);
     RUN(test_signpost);
     RUN(test_rare_places_draw);
     RUN(test_wander_through_places);

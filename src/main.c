@@ -411,6 +411,9 @@ int main(int argc, char **argv) {
     bool saved = save_path[0] && game_ReadSave(save_path, &s);
     if (saved && !fresh && (seed == 0 || seed == s.Seed)) {
         g = game_Resume(s);
+        if (s.At > 0) {
+            game_Sky_Away(g->Sky, difftime(time(NULL), (time_t)s.At));
+        }
         seed = s.Seed;
         resumed = true;
         printf("prowalk seed %llu, resuming at %.0f, %.0f\n", (unsigned long long)s.Seed, s.X, s.Y);

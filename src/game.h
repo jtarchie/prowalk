@@ -128,6 +128,7 @@ GameSky *game_NewSky(uint64_t seed);
 void game_Sky_Update(GameSky *s);
 void game_Sky_Next(GameSky *s);
 void game_Sky_Pick(GameSky *s);
+void game_Sky_Away(GameSky *s, double seconds);
 double game_Sky_Wind(const GameSky *s);
 double game_Sky_TimeOfDay(const GameSky *s);
 void game_Sky_Light(const GameSky *s, double *r, double *g, double *b, double *night); // any may be NULL
@@ -528,7 +529,8 @@ typedef struct {
     GameKept Boat;
     bool HasDog; // the dog walking with us
     GameKept Dog;
-    int View; // the camera's quarter turn, 0..3
+    int View;   // the camera's quarter turn, 0..3
+    int64_t At; // wall-clock seconds when it was saved; 0 in older saves
 } GameSave;
 
 GameSave game_Game_Snapshot(Game *g);

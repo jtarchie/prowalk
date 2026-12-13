@@ -224,8 +224,12 @@ bool game_MarshalSave(GameSave s, char *buf, size_t n) {
     if (s.View != 0) { // left out in the original view, so older saves and builds read the same bytes
         snprintf(view, sizeof view, ",\"view\":%d", s.View);
     }
-    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s}", s.Seed, x, y,
-                     day, s.Weather, boat, dog, view);
+    char at[32] = "";
+    if (s.At > 0) {
+        snprintf(at, sizeof at, ",\"at\":%" PRId64, s.At);
+    }
+    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s%s}", s.Seed, x, y,
+                     day, s.Weather, boat, dog, view, at);
     return w > 0 && (size_t)w < n;
 }
 
@@ -541,6 +545,10 @@ static bool saveField(parser *ps, const char *key, void *ctx, bool *bad) {
         ok = readKept(ps, &s->HasDog, &s->Dog);
     } else if (strcasecmp(key, "view") == 0) {
         ok = readInt(ps, &s->View);
+    } else if (strcasecmp(key, "at") == 0) {
+        uint64_t at = 0;
+        ok = readU64(ps, &at) && at <= INT64_MAX;
+        s->At = (int64_t)at;
     } else {
         return false;
     }
