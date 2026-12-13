@@ -43,6 +43,7 @@ void game_Game_free(Game *g) {
     map_free(&g->actors);
     free(g->flock);
     vec_free(&g->route);
+    vec_free(&g->ptr.path);
     game_Dog_free(g->dog);
     game_look_free(g->look);
     free(g->boat);
@@ -80,6 +81,13 @@ static bool spin(Game *g, int turn) {
 
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
+    if (g->spinT > 0 || in.Turn != 0) { // the world holds still while the view turns: these presses wait for it
+        g->spinSit |= in.Sit, g->spinWander |= in.ToggleWander, g->spinLook |= in.Look;
+        in.Sit = in.ToggleWander = in.Look = false;
+    } else {
+        in.Sit |= g->spinSit, in.ToggleWander |= g->spinWander, in.Look |= g->spinLook;
+        g->spinSit = g->spinWander = g->spinLook = false;
+    }
     if (in.Turn || in.Sit || in.Look || in.Down || in.CycleTime || in.NextWeather) {
         g->idle = 0; // any choice the player makes is play, not just walking
     }
@@ -117,7 +125,7 @@ void game_Game_Update(Game *g, GameInput in) {
         g->idle = 0;
     } else {
         g->idle++;
-        if (g->idle > idleToWander && !game_Game_animalComing(g)) {
+        if (g->idle > idleToWander && !game_Game_animalComing(g) && !(g->Player.Rowing && g->chose)) {
             g->Wandering = true;
         }
     }
@@ -160,7 +168,7 @@ void game_Game_Update(Game *g, GameInput in) {
             }
             run = false;
         }
-        if (manual && !g->Player.Sitting) {
+        if (manual && !g->Player.Sitting && !g->ptr.routed) {
             game_Game_detour(g, &dx, &dy);
         }
         if (g->Player.Sitting) {

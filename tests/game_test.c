@@ -387,6 +387,17 @@ static void test_sector_holds(void) {
     CHECK(s == 1, "a clear diagonal should turn to sector 1, got %d", s);
 }
 
+// test_turn_keeps_presses: E pressed while the view swings isn't lost, it waits for the swing to end.
+static void test_turn_keeps_presses(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 40, (GameInput){0});
+    CHECK(g->Player.Sitting && g->spinT == 0, "E during a turn: sitting %d", g->Player.Sitting);
+    game_Game_free(g);
+}
+
 static void test_turn_holds(void) {
     CHECK(game_Turn(1, 0, -1) == 8, "walking right should be turn 8, got %d", game_Turn(1, 0, -1));
     GamePlayer p = {0};
@@ -933,6 +944,38 @@ static void test_row_across(void) {
     g->Player.X += 2000;
     game_Game_Update(g, (GameInput){0});
     CHECK(g->boat == NULL, "boat should return home once out of sight");
+    game_Game_free(g);
+}
+
+// test_boat_is_yours: a boat the player took isn't rowed off by the idle walker, but space still hands it over.
+static void test_boat_is_yours(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    double ux = (double)(bt.WX - dk.WX), uy = dk.Var % 4 == 1 ? 1 : (double)(bt.WY - dk.WY);
+    run(g, 60, dir(ux, uy));
+    double x = g->Player.X, y = g->Player.Y;
+    run(g, 90 * 60, (GameInput){0});
+    CHECK(g->Player.Rowing && !g->Wandering && hypot(g->Player.X - x, g->Player.Y - y) < 20,
+          "left drifting, the boat was taken: rowing %d wandering %d moved %.0f px", g->Player.Rowing, g->Wandering,
+          hypot(g->Player.X - x, g->Player.Y - y));
+    game_Game_Update(g, (GameInput){.ToggleWander = true});
+    CHECK(g->Wandering, "space should still hand the boat to the idle walker");
+    game_Game_free(g);
+}
+
+// test_step_out_slides: stepping ashore is drawn as a step, not a jump.
+static void test_step_out_slides(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    double ux = (double)(bt.WX - dk.WX), uy = dk.Var % 4 == 1 ? 1 : (double)(bt.WY - dk.WY);
+    double slide = 0;
+    for (int i = 0; i < 3 * 3600 && g->Player.Rowing; i++) {
+        game_Game_Update(g, dir(ux, uy));
+        slide = hypot(g->Player.SlideX, g->Player.SlideY);
+    }
+    CHECK(!g->Player.Rowing && slide > 4, "rowing %d, slide on stepping out %.1f px", g->Player.Rowing, slide);
     game_Game_free(g);
 }
 
@@ -1610,6 +1653,51 @@ static void test_long_hold_lets_go(void) {
     freeBoth(g, r);
 }
 
+// tapAt sets a click's goal on the ground as a tap would, with the walker standing at (x,y).
+static Game *tapAt(uint64_t seed, double x, double y, double gx, double gy) {
+    Game *g = game_New(seed);
+    g->Wandering = false;
+    g->Player.X = x;
+    g->Player.Y = y;
+    g->ptr.goal = (gameGoal){.x = gx, .y = gy, .ring = true, .best = HUGE_VAL, .plan = true};
+    g->ptr.hasGoal = true;
+    return g;
+}
+
+// test_tap_across_a_bridge: a tap over a river beside a bridge walks round onto the deck, not into its rail.
+static void test_tap_across_a_bridge(void) {
+    Game *g = tapAt(1234, -460.4, -1703.3, -242, -1798);
+    int t = 0;
+    for (; t < 30 * 60 && g->ptr.hasGoal; t++) {
+        game_Game_Update(g, (GameInput){.HurryFar = true});
+    }
+    double d = hypot(g->Player.X + 242, g->Player.Y + 1798);
+    CHECK(d < 4, "ended %.0f px short of the tap after %.1f s", d, (double)t / 60);
+    game_Game_free(g);
+}
+
+// test_tap_on_deep_water: a tap out on a lake walks to the nearest reachable spot instead of grinding the shore.
+static void test_tap_on_deep_water(void) {
+    Game *g = tapAt(99, -461, -46, -651, 15);
+    CHECK(world_World_Depth(g->World, -651, 15) > world_WadeDepth, "the tap should be on deep water");
+    game_Game_Update(g, (GameInput){.HurryFar = true});
+    gameXY to = {g->ptr.goal.x, g->ptr.goal.y};
+    CHECK(world_World_Depth(g->World, to.x, to.y) <= game_stepDeep, "the goal should move to wadeable ground");
+    int t = 0, still = 0;
+    for (; t < 30 * 60 && g->ptr.hasGoal; t++) {
+        double x = g->Player.X, y = g->Player.Y;
+        game_Game_Update(g, (GameInput){.HurryFar = true});
+        still = hypot(g->Player.X - x, g->Player.Y - y) < 0.05 ? still + 1 : 0;
+        CHECK(still < 60, "stood grinding at %.0f,%.0f", g->Player.X, g->Player.Y);
+        if (still >= 60) {
+            break;
+        }
+    }
+    CHECK(hypot(g->Player.X - to.x, g->Player.Y - to.y) < 4, "ended %.0f px from the moved goal",
+          hypot(g->Player.X - to.x, g->Player.Y - to.y));
+    game_Game_free(g);
+}
+
 static void test_keys_cancel_click(void) {
     GameRenderer *r;
     Game *g = pointerGame(&r);
@@ -2004,7 +2092,7 @@ static void test_idle_looks_up(void) {
             g->Wandering = true;
             g->restCool = 0;
             bool up = false;
-            for (int i = 0; i < 40 * 60; i++) {
+            for (int i = 0; i < game_wanderRest * 6 + 600; i++) { // the longest rest: a fine place in low sun
                 game_Game_Update(g, (GameInput){0});
                 up = up || (g->Up && g->tilt >= 1);
                 if (up && !g->Player.Sitting) {
@@ -2239,11 +2327,16 @@ static void test_wander_rests_then_walks_on(void) {
     Game *g = benchGame(&b);
     g->Wandering = true;
     bool sat = false;
-    for (int i = 0; i < game_wanderRest + 600; i++) {
+    int seated = 0;
+    for (int i = 0; i < game_wanderRest * 6 + 600; i++) { // the longest rest: a fine place in low sun
         game_Game_Update(g, (GameInput){0});
         sat = sat || g->Player.Sitting;
+        seated += g->Player.Sitting;
     }
     CHECK(sat && !g->Player.Sitting, "sat %d, still sitting %d", sat, g->Player.Sitting);
+    WorldLandmark l = world_World_Landmark(g->World, floor_div(b.WX, world_LmW), floor_div(b.WY, world_LmH));
+    CHECK(l.Kind != world_LBench || seated >= 3 * game_wanderRest - 60, "at a hilltop bench it sat only %d ticks",
+          seated);
     game_Game_free(g);
 }
 
@@ -2806,6 +2899,9 @@ int main(void) {
     RUN(test_row_across);
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);
+    RUN(test_boat_is_yours);
+    RUN(test_step_out_slides);
+    RUN(test_turn_keeps_presses);
     RUN(test_dog_keeps_up_hurrying);
     RUN(test_choices_are_play);
     RUN(test_dog_no_flicker);
@@ -2823,6 +2919,8 @@ int main(void) {
     RUN(test_click_to_walk);
     RUN(test_hold_to_steer);
     RUN(test_long_hold_lets_go);
+    RUN(test_tap_across_a_bridge);
+    RUN(test_tap_on_deep_water);
     RUN(test_keys_cancel_click);
     RUN(test_click_walker_sits);
     RUN(test_click_bench);

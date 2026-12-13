@@ -322,19 +322,24 @@ int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2])
         }
     }
     int t0 = n ? world_TurnTo(to[0].X - from->X, to[0].Y - from->Y) : 0;
-    for (int j = cy - 3; j <= cy + 3 && n; j++) {
-        for (int i = cx - 3; i <= cx + 3; i++) {
-            WorldLandmark l = world_World_Landmark(w, i, j);
-            double dd = hypot(l.X - from->X, l.Y - from->Y);
-            int off =
-                abs((world_TurnTo(l.X - from->X, l.Y - from->Y) - t0 + art_Turns * 3 / 2) % art_Turns - art_Turns / 2);
-            // the second board points somewhere else: two boards the same way say little
-            if (world_LKind_Name(l.Kind)[0] != 0 && !(i == cx && j == cy) && off >= art_Turns / 8 && dd < d[1]) {
-                d[1] = dd;
-                to[1] = l;
-                n = 2;
+    // board two names the nearest place further from where walks begin: following it always leads on, never round
+    double out = hypot(from->X, from->Y) + world_LmH / 2;
+    for (int pass = 0; pass < 2 && n == 1; pass++) {
+        for (int j = cy - 3; j <= cy + 3; j++) {
+            for (int i = cx - 3; i <= cx + 3; i++) {
+                WorldLandmark l = world_World_Landmark(w, i, j);
+                double dd = hypot(l.X - from->X, l.Y - from->Y);
+                int off = abs((world_TurnTo(l.X - from->X, l.Y - from->Y) - t0 + art_Turns * 3 / 2) % art_Turns -
+                              art_Turns / 2);
+                bool want = world_LKind_Name(l.Kind)[0] != 0 && (pass == 1 || hypot(l.X, l.Y) > out);
+                // the second board points somewhere else: two boards the same way say little
+                if (want && !(i == cx && j == cy) && off >= art_Turns / 8 && dd < d[1]) {
+                    d[1] = dd;
+                    to[1] = l;
+                }
             }
         }
+        n += d[1] < HUGE_VAL;
     }
     return n;
 }

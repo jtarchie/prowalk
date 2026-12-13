@@ -72,13 +72,13 @@ static void disembark(Game *g, double ux, double uy) {
         double d = (double)di;
         double x = ux * d + p->X, y = uy * d + p->Y;
         if (world_World_Depth(g->World, x, y) < 0.5) {
-            p->X = x;
-            p->Y = y;
+            game_Player_settle(p, x, y); // drawn stepping across, as boarding is
             break;
         }
     }
     p->Rowing = false;
     p->Moving = false;
+    g->chose = false;
     p->pace = 0.3;
     p->Wading = world_World_Depth(g->World, p->X, p->Y) > 0;
     g->boatCool = game_boatAgain;
@@ -140,6 +140,7 @@ bool game_Game_updateBoat(Game *g, GameInput in) {
     }
     if (in.Sit && !p->Rowing && !p->Sitting && game_Game_board(g)) {
         g->Wandering = false;
+        g->chose = true; // like a seat they chose: the idle walker won't row it off
         return true;
     }
     if (g->Wandering && !p->Rowing && g->boatCool == 0 && !(p->Sitting && g->chose)) { // a chosen rest is theirs

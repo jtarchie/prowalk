@@ -72,7 +72,7 @@ bool game_Game_stranded(Game *g) {
     for (int ai = 0; (double)ai * (M_PI / 4) < 2 * M_PI; ai++) {
         double a = (double)ai * (M_PI / 4);
         gameXY *path = NULL;
-        int n = game_planDetour(g->World, p->X, p->Y, cos(a), sin(a), game_stepDeep, &path);
+        int n = game_planDetour(g->World, p->X, p->Y, cos(a), sin(a), game_stepDeep, &path, NULL);
         free(path);
         if (n >= 0) {
             return false;

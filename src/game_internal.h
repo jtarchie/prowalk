@@ -79,7 +79,8 @@ bool game_Game_wanderToDock(Game *g, double *dx, double *dy);
 void game_Game_detour(Game *g, double *dx, double *dy);
 void game_Game_startHug(Game *g, double ang);
 // planDetour returns the path's length, or -1 when the water is too wide; *path is the caller's to free.
-int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path);
+int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path,
+                    const gameXY *goal);
 
 bool game_Game_homeDog(Game *g, WorldThing *t);
 bool game_Game_invite(Game *g);

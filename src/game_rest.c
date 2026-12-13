@@ -46,6 +46,19 @@ static int acrossLog(int turn) {
     return da <= db ? a : b;
 }
 
+// restLonger is how many rests' worth the idle walker sits here: longer at a view or a rare place, and in low sun.
+static int restLonger(Game *g) {
+    const GamePlayer *p = &g->Player;
+    WorldLandmark l = world_World_Landmark(g->World, floor_div((int)p->X, world_LmW), floor_div((int)p->Y, world_LmH));
+    bool fine = (l.Kind == world_LBench || l.Kind >= world_LRuin) &&
+                fmin(hypot(l.X - p->X, l.Y - p->Y), hypot(l.FX - p->X, l.FY - p->Y)) < 80;
+    double sa, sz;
+    game_Sky_Sun(g->Sky, &sa, &sz);
+    const gameWeather *n = &g->Sky->Now;
+    bool golden = sa > -2 * M_PI / 180 && sa < 15 * M_PI / 180 && n->Cloud < 0.5 && n->Rain < 0.05;
+    return (fine ? 3 : 1) * (golden ? 2 : 1);
+}
+
 // sit settles onto a nearby seat, or the grass where the walker stands.
 void game_Game_sit(Game *g) {
     GamePlayer *p = &g->Player;
@@ -103,7 +116,7 @@ void game_Game_updateRest(Game *g, GameInput in, bool manual) {
     } else if (g->Wandering && !p->Sitting && g->restCool == 0) {
         if (game_Game_nearestSeat(g, 16, NULL)) {
             game_Game_sit(g);
-            g->rest = game_wanderRest;
+            g->rest = game_wanderRest * restLonger(g);
             game_Game_lookIdle(g);
         }
     } else if (g->rest == 1) {

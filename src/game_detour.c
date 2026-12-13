@@ -6,6 +6,7 @@ enum {
     detourCell = 8, // px per search cell
     detourR = 64,   // search radius in cells (~500 px)
     detourAhead = 160,
+    goalCells = 4000, // cells a tap's search may visit, about a 250 px circle
 };
 
 static void clearRoute(Game *g) {
@@ -107,7 +108,7 @@ void game_Game_detour(Game *g, double *dxp, double *dyp) {
     if (p->Wading) {
         if (++g->wadeT == 180) {
             gameXY *r = NULL;
-            int n = game_planDetour(g->World, p->X, p->Y, cos(ang), sin(ang), 0, &r);
+            int n = game_planDetour(g->World, p->X, p->Y, cos(ang), sin(ang), 0, &r, NULL);
             if (n >= 0 && n < 60) {
                 setRoute(g, r, n);
                 g->routeAng = ang;
@@ -126,7 +127,7 @@ void game_Game_detour(Game *g, double *dxp, double *dyp) {
     double ux = cos(ang), uy = sin(ang);
     if (((p->Y - g->blockY) * uy + (p->X - g->blockX) * ux) < 10) {
         gameXY *r = NULL;
-        int n = game_planDetour(g->World, p->X, p->Y, ux, uy, world_WadeDepth - 0.5, &r);
+        int n = game_planDetour(g->World, p->X, p->Y, ux, uy, world_WadeDepth - 0.5, &r, NULL);
         setRoute(g, r, n);
         g->routeAng = ang;
         g->routeBest = HUGE_VAL;
@@ -158,43 +159,66 @@ void game_Game_startHug(Game *g, double ang) {
     g->hugFrom = p->Y * sin(ang) + (p->X * cos(ang));
 }
 
-// planDetour breadth-first searches a coarse grid, through water no deeper than maxDepth, for the nearest spot well
-
 // cellXY is the world point at the centre of BFS cell c in an n-wide grid centred on (x0,y0).
 static gameXY cellXY(int c, int n, double x0, double y0) {
     int col = c % n - detourR, row = c / n - detourR;
     return (gameXY){(double)col * (double)detourCell + x0, (double)row * (double)detourCell + y0};
 }
-// ahead in the held direction.
-int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path) {
+
+// crossable checks the ground between two cells every px near a bridge over water: its rail is thinner than a cell.
+static bool crossable(World *w, gameXY a, double da, gameXY b, double db, double maxDepth) {
+    WorldBridge bs[world_BridgesMax];
+    if ((da <= 0 && db <= 0) || world_World_Bridges(w, fmin(a.x, b.x) - 4, fmin(a.y, b.y) - 4, fmax(a.x, b.x) + 4,
+                                                    fmax(a.y, b.y) + 4, bs, world_BridgesMax) == 0) {
+        return true; // rails are the only walls thinner than a cell, and they stand only beside bridges
+    }
+    int k = (int)ceil(hypot(b.x - a.x, b.y - a.y));
+    for (int i = 1; i < k; i++) {
+        double t = (double)i / k;
+        if (world_World_Depth(w, (b.x - a.x) * t + a.x, (b.y - a.y) * t + a.y) > maxDepth) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// planDetour breadth-first searches a coarse grid, through water no deeper than maxDepth, for the nearest spot well
+// ahead in the held direction; or, given a goal, for the goal (or the reachable cell nearest it).
+int game_planDetour(World *w, double x0, double y0, double ux, double uy, double maxDepth, gameXY **path,
+                    const gameXY *goal) {
     enum { n = 2 * detourR + 1 };
     int32_t *from = xmalloc(sizeof(int32_t) * n * n);
     int *queue = xmalloc(sizeof(int) * n * n);
+    double *depth = xmalloc(sizeof(double) * n * n);
     for (int i = 0; i < n * n; i++) {
         from[i] = -1;
+        depth[i] = (double)NAN;
     }
     int start = detourR * n + detourR;
     from[start] = start;
+    depth[start] = world_World_Depth(w, x0, y0);
     int head = 0, tail = 0;
     queue[tail++] = start;
     path[0] = NULL;
-    int found = -1;
-    while (head < tail) {
+    int found = -1, best = start;
+    double bestD = goal ? hypot(goal->x - x0, goal->y - y0) : 0;
+    // ponytail: a tap's search runs in one tick (2 ms mean, 21 ms worst natively); spread it over ticks if phones hitch
+    while (head < tail && (!goal || head < goalCells)) {
         int c = queue[head++];
         gameXY cc = cellXY(c, n, x0, y0);
         double cx = cc.x, cy = cc.y;
-        if (((cy - y0) * uy + (cx - x0) * ux) >= (double)detourAhead) {
-            int len = 0;
-            for (int k = c; k != start; k = from[k]) {
-                len++;
+        if (goal) {
+            double d = hypot(goal->x - cx, goal->y - cy);
+            if (d < bestD) {
+                bestD = d;
+                best = c;
             }
-            gameXY *out = xmalloc(sizeof(gameXY) * (size_t)(len ? len : 1));
-            int i = len;
-            for (int k = c; k != start; k = from[k]) {
-                out[--i] = cellXY(k, n, x0, y0);
+            if (d <= (double)detourCell) {
+                found = c;
+                break;
             }
-            path[0] = out;
-            found = len;
+        } else if (((cy - y0) * uy + (cx - x0) * ux) >= (double)detourAhead) {
+            found = c;
             break;
         }
         int gx = c % n, gy = c / n;
@@ -208,15 +232,36 @@ int game_planDetour(World *w, double x0, double y0, double ux, double uy, double
             if (from[ni] >= 0) {
                 continue;
             }
-            from[ni] = c;
             gameXY nc = cellXY(ni, n, x0, y0);
-            double x = nc.x, y = nc.y;
-            if (world_World_Depth(w, x, y) <= maxDepth) {
+            if (isnan(depth[ni])) {
+                depth[ni] = world_World_Depth(w, nc.x, nc.y);
+            }
+            // a cell is only closed once reached: one turned away at a rail may still be reached along the deck
+            // a tap's path must hold between cells too; a held key's detour keeps the coarse test, which finds bridges
+            if (depth[ni] <= maxDepth && (!goal || crossable(w, cc, depth[c], nc, depth[ni], maxDepth))) {
+                from[ni] = c;
                 queue[tail++] = ni;
             }
         }
     }
+    if (found < 0 && goal && best != start) {
+        found = best; // the goal can't be reached: go as near as the walker can
+    }
+    int len = -1;
+    if (found >= 0) {
+        len = 0;
+        for (int k = found; k != start; k = from[k]) {
+            len++;
+        }
+        gameXY *out = xmalloc(sizeof(gameXY) * (size_t)(len ? len : 1));
+        int i = len;
+        for (int k = found; k != start; k = from[k]) {
+            out[--i] = cellXY(k, n, x0, y0);
+        }
+        path[0] = out;
+    }
     free(from);
     free(queue);
-    return found; // -1: too wide, so the caller follows the shore instead
+    free(depth);
+    return len; // -1: too wide, so the caller follows the shore instead
 }

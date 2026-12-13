@@ -362,6 +362,8 @@ typedef struct {
     int age;
     double best;
     int stall;
+    bool plan;    // a click's goal: a way round water is worked out on its first tick
+    bool hasPath; // and was found: the pointer's path leads to it
 } gameGoal;
 
 // gamePointer is the mouse or a touch, in frame pixels; the game turns it into a target to walk to.
@@ -379,6 +381,9 @@ typedef struct {
     gameGoal clicked;
     gameHit hover;
     bool hovering;
+    VEC(gameXY) path; // the way to a planned goal, when the straight line to it is blocked
+    int pathAt;
+    bool routed; // this tick's direction follows path, which the held-key detour must not second-guess
 } gamePointer;
 
 typedef uint8_t gameDeco;
@@ -409,11 +414,12 @@ typedef struct {
     double camX, camY;
     int lagX, lagV; // where the walker stands on screen from the frame's middle, in whole pixels, held steady
     double camZ;
-    double yaw;    // the camera's turn about the walker in radians; exactly 0 in the original view
-    int View;      // which of four quarter turns the camera rests on, 0 the original
-    int spinT;     // ticks left of a turn between views; time stands still meanwhile
-    int spinDir;   // -1 or +1, the way the turn goes
-    bool spinWarm; // a turn just began: the next Draw bakes every chunk it will pass over
+    double yaw;                         // the camera's turn about the walker in radians; exactly 0 in the original view
+    int View;                           // which of four quarter turns the camera rests on, 0 the original
+    int spinT;                          // ticks left of a turn between views; time stands still meanwhile
+    int spinDir;                        // -1 or +1, the way the turn goes
+    bool spinWarm;                      // a turn just began: the next Draw bakes every chunk it will pass over
+    bool spinSit, spinWander, spinLook; // E, space or L pressed while the view turned, kept for after
     gameSpriteCache *sprites;
     GameSky *Sky;
     Map actors; // [2]int → GameActor*

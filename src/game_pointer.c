@@ -1,6 +1,7 @@
 #include "game_internal.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -8,6 +9,7 @@ enum {
     dragToSteer = 6,  // px the pointer moves while pressed before a click becomes steering
     goalGiveUp = 8 *
         60, // no closer for this long and a click target is dropped; long enough to walk a detour round a pond
+    routeGiveUp = 60 * 60, // a tap's walk, however long its way round, ends after this
     followEdge =
         6, // px from the frame's edge where following stops, so leaving for the browser doesn't drag the walker
 };
@@ -93,7 +95,7 @@ static void click(Game *g) {
     if (!game_Game_pick(g, pt->x, pt->y, &x, &y)) {
         return;
     }
-    gameGoal gl = {.x = x, .y = y, .ring = true, .best = HUGE_VAL};
+    gameGoal gl = {.x = x, .y = y, .ring = true, .best = HUGE_VAL, .plan = true};
     if (pt->hovering) {
         WorldThing t = pt->hover.thing;
         gl.hasThing = true;
@@ -101,23 +103,125 @@ static void click(Game *g) {
         gl.x = (double)t.WX;
         gl.y = (double)t.WY + 2;
         gl.ring = false;
+        gl.plan = t.Kind != world_Boat; // a boat floats: the walk there ends at the water's edge anyway
     }
     pt->goal = gl;
     pt->hasGoal = true;
+}
+
+// blocked reports water too deep to wade, or a bridge's rail, anywhere on the straight line between two points.
+static bool blocked(World *w, double x0, double y0, double x1, double y1) {
+    int k = (int)ceil(hypot(x1 - x0, y1 - y0));
+    for (int i = 1; i <= k; i++) {
+        double t = (double)i / k;
+        if (world_World_Depth(w, (x1 - x0) * t + x0, (y1 - y0) * t + y0) > game_stepDeep) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// planGoal finds a way round water to a fresh click's goal, and moves a goal out in deep water to the nearest spot the
+// walker can reach, so a tap never just grinds the shore.
+static void planGoal(Game *g, gameGoal *gl) {
+    gamePointer *pt = &g->ptr;
+    const GamePlayer *p = &g->Player;
+    gl->plan = false;
+    vec_clear(&pt->path);
+    pt->pathAt = 0;
+    if (p->Rowing || !blocked(g->World, p->X, p->Y, gl->x, gl->y)) {
+        return; // rowing, a tap on the water is where to row
+    }
+    if (!gl->hasThing) {
+        // a tap out on deep water aims for where the wadeable ground nearest it, back toward the walker, begins
+        double dx = p->X - gl->x, dy = p->Y - gl->y, l = hypot(dx, dy);
+        for (double s = 0; s < l && world_World_Depth(g->World, gl->x, gl->y) > game_stepDeep; s += 2) {
+            gl->x += dx / l * 2;
+            gl->y += dy / l * 2;
+        }
+    }
+    gameXY to = {gl->x, gl->y}, *r = NULL;
+    int n = game_planDetour(g->World, p->X, p->Y, 0, 0, world_WadeDepth - 0.5, &r, &to);
+    if (n * 8 > 3 * hypot(gl->x - p->X, gl->y - p->Y) + 240) {
+        free(r); // ponytail: a way round far longer than the tap is left to the shore walk; plan by walk time if missed
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        vec_push(&pt->path, r[i]);
+    }
+    free(r);
+    gl->hasPath = n > 0;
+    if (gl->hasThing) {
+        return;
+    }
+    if (n <= 0) {
+        pt->hasGoal = false; // nowhere nearer it can be walked to: don't set off at all
+        return;
+    }
+    gameXY end = pt->path.data[n - 1];
+    if (hypot(end.x - gl->x, end.y - gl->y) > 8 || world_World_Depth(g->World, gl->x, gl->y) > game_stepDeep) {
+        gl->x = end.x; // out of reach: the ring moves to where the walk will end
+        gl->y = end.y;
+    }
 }
 
 // towardGoal feeds the goal in as a held direction, so detours, rowing and standing up all just work.
 static void towardGoal(Game *g, GameInput *in) {
     const GamePlayer *p = &g->Player;
     gameGoal *gl = &g->ptr.goal;
+    gamePointer *pt = &g->ptr;
+    if (gl->plan && !pt->steering) {
+        planGoal(g, gl);
+        if (!pt->hasGoal) {
+            return;
+        }
+    }
     gl->age++;
     double tx = gl->x, ty = gl->y;
+    pt->routed = false;
+    if (pt->steering || !gl->hasPath) {
+        pt->pathAt = pt->path.len; // the path is only this goal's own, from its click
+    }
+    if (pt->pathAt < pt->path.len) {
+        // the furthest of the next few waypoints in plain sight: the walk is smooth, and never aims across a rail from
+        // a spot a few px off the path; with none in sight, back onto the last one reached
+        int at = pt->pathAt, pick = -1;
+        for (int k = at; k < imin(pt->path.len, at + 4); k++) {
+            gameXY wp = pt->path.data[k];
+            if (blocked(g->World, p->X, p->Y, wp.x, wp.y)) {
+                break;
+            }
+            pick = k;
+        }
+        if (pick > at) {
+            pt->pathAt = pick;
+        }
+        gameXY wp = pt->path.data[pick >= 0 ? pt->pathAt : imax(at - 1, 0)];
+        if (pick >= 0 && hypot(wp.x - p->X, wp.y - p->Y) < game_arrive) {
+            pt->pathAt++;
+            if (pt->pathAt < pt->path.len) {
+                wp = pt->path.data[pt->pathAt];
+            }
+        }
+        if (pt->pathAt != at) {
+            gl->best = HUGE_VAL; // each waypoint passed is progress, however far the goal itself still is
+            gl->stall = 0;
+        }
+        if (pt->pathAt < pt->path.len) {
+            tx = wp.x, ty = wp.y;
+            pt->routed = true;
+        }
+    }
+    if (gl->age > routeGiveUp) {
+        pt->hasGoal = false; // a minute on one tap is enough, whatever the route says
+        return;
+    }
     double d = hypot(tx - p->X, ty - p->Y);
     double reach = game_arrive;
     if (gl->hasThing) {
         reach = actReach;
     }
-    if (d < reach) {
+    if (d < reach && !pt->routed) {
         if (gl->hasThing && !g->ptr.steering) {
             in->Sit = true; // arrived: do what E would do here
         }

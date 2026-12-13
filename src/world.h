@@ -189,7 +189,7 @@ typedef VEC(WorldPuddle) WorldPuddles;
 
 WorldLandmark world_World_Landmark(World *w, int cx, int cy);
 const char *world_LKind_Name(WorldLKind k); // what a signpost calls it
-// SignTo fills the nearest named places a signpost at a landmark points to, nearest first, and returns how many.
+// SignTo fills a post's boards: the nearest named place, then the nearest one further out from the origin.
 int world_World_SignTo(World *w, const WorldLandmark *from, WorldLandmark to[2]);
 int world_TurnTo(double dx, double dy);                            // the sprite turn that faces along a world direction
 uint64_t world_World_SignVar(World *w, const WorldLandmark *from); // a signpost thing's Var: its boards' turns

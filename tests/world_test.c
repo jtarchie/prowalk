@@ -255,7 +255,7 @@ static void test_walks_start_in_the_lowlands(void) {
 // test_signs_point_at_places: a signpost's boards name real places that are not its own, in two different ways.
 static void test_signs_point_at_places(void) {
     World *w = world_New(7);
-    int two = 0, any = 0;
+    int two = 0, any = 0, onward = 0;
     for (int cy = -6; cy <= 6; cy++) {
         for (int cx = -6; cx <= 6; cx++) {
             WorldLandmark l = world_World_Landmark(w, cx, cy), to[2];
@@ -263,6 +263,7 @@ static void test_signs_point_at_places(void) {
                 continue; // only named places have a post
             }
             int n = world_World_SignTo(w, &l, to), turns[2];
+            onward += n == 2 && hypot(to[1].X, to[1].Y) > hypot(l.X, l.Y);
             any += n > 0;
             two += n == 2;
             CHECK(world_Sign_Arms(world_World_SignVar(w, &l), turns) == n, "cell %d,%d packs %d boards", cx, cy, n);
@@ -280,6 +281,7 @@ static void test_signs_point_at_places(void) {
             }
         }
     }
+    CHECK(onward * 10 >= two * 8, "second boards should lead further out: %d of %d", onward, two);
     CHECK(any >= 20 && two * 10 >= any * 9, "%d signs say something, %d have two boards", any, two);
     CHECK(world_TurnTo(0, 1) == 0 && world_TurnTo(1, 0) == 8 && world_TurnTo(0, -1) == 16 && world_TurnTo(-1, 0) == 24,
           "turns: toward the camera 0, right 8, away 16, left 24");
