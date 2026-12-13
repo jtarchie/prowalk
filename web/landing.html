@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prowalk: an endless, calm walk</title>
+<meta name="description" content="A free pixel-art walking game with nothing to win and no way to fail. Plays in your browser, on a phone or a desktop.">
+<link rel="canonical" href="https://tinytools.studio/prowalk">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tinytools.studio/prowalk">
+<meta property="og:title" content="prowalk: an endless, calm walk">
+<meta property="og:description" content="A free pixel-art walking game with nothing to win and no way to fail. Plays in your browser.">
+<meta property="og:image" content="https://tinytools.studio/assets/prowalk-shot-7.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/prowalk-icon-192.png">
+<link rel="manifest" href="/prowalk-manifest.json">
+<meta name="theme-color" content="#2e2632">
+<script>
+// a copy installed on a home screen before the game moved still opens this address: send it on to the game
+if (matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone) location.replace("/prowalk/play");
+</script>
+<style>
+@font-face{font-family:Pixelify;src:url({{{ FONT }}}) format("woff2");font-weight:600;font-display:swap}
+:root{--plum:#2e2632;--dusk:#3a3040;--ink:#faeccc;--honey:#e9c486;--straw:#d8cab0;--line:#4a3f50}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--plum);color:var(--ink);font:18px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3,.btn{font-family:Pixelify,ui-monospace,monospace;font-weight:600;line-height:1.15;margin:0}
+h1{font-size:34px}h2{font-size:28px}h3{font-size:22px;color:var(--honey)}
+p{margin:0}
+a{color:var(--honey)}a:hover{color:var(--ink)}
+a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+img{display:block;max-width:100%;height:auto}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:24px}
+.btn{display:inline-flex;align-items:center;min-height:56px;padding:0 32px;background:var(--honey);color:var(--plum);text-decoration:none;font-size:24px;box-shadow:0 4px 0 #a9834c}
+.btn:hover{background:var(--ink);color:var(--plum)}
+.btn.small{min-height:44px;padding:0 20px;font-size:18px;box-shadow:0 3px 0 #a9834c}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:16px}
+.mark{display:block;width:188px;height:auto}
+header .mark{width:94px}
+.hero{position:relative;min-height:600px;display:flex;align-items:center;overflow:hidden}
+.hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.hero::before{content:"";position:absolute;inset:0;background:rgba(46,38,50,.58);z-index:1}
+.hero .wrap{position:relative;z-index:2;width:100%;padding-block:72px;display:flex;flex-direction:column;align-items:flex-start;gap:24px}
+.hero p{max-width:520px;font-size:20px;line-height:1.5}
+.hero .fine{font-size:16px}
+section{padding-block:56px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:32px 56px}
+.stack{display:flex;flex-direction:column;gap:18px}
+.soft{color:var(--straw)}
+.finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),480px));justify-content:center;gap:40px 24px;margin-top:32px}
+figure{margin:0;display:flex;flex-direction:column;gap:12px}
+figure img{width:100%;image-rendering:pixelated}
+figcaption{font-size:17px;line-height:1.5}
+.card{background:var(--dusk);padding:28px;display:flex;flex-direction:column;gap:12px}
+.go{display:flex;flex-direction:column;align-items:flex-start;gap:20px;padding-bottom:96px}
+.go p{max-width:640px}
+footer{border-top:1px solid var(--line)}
+footer .wrap{padding-block:28px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;font-size:16px;color:var(--straw)}
+@media(min-width:700px){h1{font-size:52px}h2{font-size:40px}.hero .mark{width:282px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+{{{ WORDMARK }}}
+<a class="btn small" href="/prowalk/play">Play</a>
+</div></header>
+<main>
+<div class="hero">
+<img src="/assets/prowalk-shot-7.png" width="480" height="270" alt="The walker sits on a log above a plank bridge; pines, a signpost and a heron by the water">
+<div class="wrap">
+{{{ WORDMARK }}}
+<h1>An endless, calm walk.</h1>
+<p>Nothing to win, nothing to collect, no way to fail. Land that never ends and never repeats, and a dog who might come along.</p>
+<a class="btn" href="/prowalk/play">Start walking</a>
+<p class="fine">Free. Runs in your browser, on a phone or a desktop. Nothing to install.</p>
+</div>
+</div>
+<section class="wrap two" style="padding-top:88px">
+<h2>You just walk.</h2>
+<div class="stack">
+<p>Golden hills roll into autumn woods, rivers wind toward lakes, and high up in the cold the hilltops turn to snow. Leave it alone and the walker wanders on their own, so it also works as a living screensaver. Weather drifts by: breezes, cloud shadows, rain that rings the ponds, fog, and fireflies after dark.</p>
+<p class="soft">Every hill, tree and flower is grown from a number, so each world is different, yet it stays put: walk back the way you came and everything is where you left it. Close the game and next time you are right where you stopped.</p>
+</div>
+</section>
+<section class="wrap">
+<h2>Things you might find</h2>
+<div class="finds">
+<figure><img src="/assets/prowalk-shot-11.png" width="480" height="270" loading="lazy" alt="A stone circle on a rise between two rivers, with a stone bridge beyond"><figcaption><strong>Old landmarks.</strong> A stone circle, a giant oak, a ruined tower, a waterfall into a pool, joined by worn trails and bridges.</figcaption></figure>
+<figure><img src="/assets/prowalk-shot-19.png" width="480" height="270" loading="lazy" alt="Deer grazing on a meadow above a lake with ducks, a hollow log beside the trail"><figcaption><strong>Shy company.</strong> Deer, foxes, hares, ducks and herons. Sit on a bench or a log, time runs faster, and they come closer.</figcaption></figure>
+<figure><img src="/assets/prowalk-shot-2024.png" width="480" height="270" loading="lazy" alt="The walker on a flowered shore beside a rowboat pulled up at the water's edge"><figcaption><strong>Rowboats.</strong> Little docks on the lake shores, each with a boat you can take across.</figcaption></figure>
+<figure><img src="/assets/prowalk-shot-7.png" width="480" height="270" loading="lazy" alt="A signpost beside a plank bridge over a pond, at the edge of a pine wood"><figcaption><strong>Signposts that mean it.</strong> Their boards point at real places. Eight of those places are rare, and worth the walk.</figcaption></figure>
+<figure><img src="/assets/prowalk-shot-3.png" width="480" height="270" loading="lazy" alt="Snowy uplands with foxes and deer, trails crossing between frozen ponds"><figcaption><strong>Snow country.</strong> Frozen ponds to slide across and footprints that slowly fill back in.</figcaption></figure>
+<figure><img src="/assets/prowalk-shot-42.png" width="480" height="270" loading="lazy" alt="A trail leading into thick autumn woods of orange maples and dark pines"><figcaption><strong>Country that changes.</strong> Meadow, golden hills, pine woods and autumn maples, run together across one world.</figcaption></figure>
+</div>
+</section>
+<section class="wrap two">
+<div class="stack">
+<h3>Sound</h3>
+<p>Everything you hear is made as you walk: wind that follows the grass, birdsong by day, crickets and owls at night, water from the side the river is on, footsteps that change with the ground.</p>
+</div>
+<div class="stack">
+<h3>No pictures inside</h3>
+<p>The game holds no image or sound files. Every pixel on screen is drawn by its own code, frame by frame. It is written in C and the source is open: <a href="https://github.com/jtarchie/prowalk">github.com/jtarchie/prowalk</a>.</p>
+</div>
+</section>
+<section class="wrap">
+<h2>Controls</h2>
+<div class="two" style="gap:24px;margin-top:28px">
+<div class="card">
+<h3>Touch</h3>
+<p><strong>Tap</strong> where you want to go. <strong>Hold</strong> to steer.</p>
+<p><strong>Tap the dog, a bench or a boat</strong> to invite, sit or row.</p>
+<p>The <strong>&lt; &gt;</strong> buttons turn the view. <strong>?</strong> opens time, weather and sound.</p>
+</div>
+<div class="card">
+<h3>Keyboard and mouse</h3>
+<p><strong>WASD</strong> or arrows walk, <strong>Shift</strong> hurries. <strong>Click</strong> to go there, hold to steer.</p>
+<p><strong>E</strong> sits, rows or invites a dog. <strong>Space</strong> lets the walker wander.</p>
+<p><strong>, .</strong> turn the view. <strong>T</strong> time, <strong>N</strong> weather, <strong>M</strong> sound, <strong>H</strong> info, <strong>F</strong> full screen.</p>
+</div>
+</div>
+</section>
+<section class="wrap go">
+<h2>Go for a walk</h2>
+<a class="btn" href="/prowalk/play">Start walking</a>
+<p><strong>On a phone,</strong> open the game, then add it to your home screen from the browser's share menu. It opens full screen like an app.</p>
+</section>
+</main>
+<footer><div class="wrap">
+<span>prowalk is made by <a href="/">Tiny Tools Studio</a>.</span>
+<span><a href="https://github.com/jtarchie/prowalk">Source</a> · <a href="/privacy.html">Privacy</a></span>
+</div></footer>
+</body>
+</html>

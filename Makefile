@@ -195,6 +195,6 @@ $(RL_OBJS): $(RL)/raylib.h
 # Both web builds laid out for the host in build-web/site: the page, and each build's script and module in assets/.
 # The files are named by their content, so a new build is never paired with a stale cached half.
 .PHONY: site
-site: web
+site: web $(BUILD)/shot
 	$(MAKE) web WEB=$(WEB_MT) WEB_THREADS=1
-	python3 tools/sitepage.py web/shell.html web/load.js $(WEB) $(WEB_MT) $(WEB)/site
+	python3 tools/sitepage.py web/shell.html web/load.js $(WEB) $(WEB_MT) $(WEB)/site $(BUILD)/shot

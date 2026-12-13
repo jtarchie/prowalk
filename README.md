@@ -3,6 +3,8 @@
 A calm, endless 2.5D pixel-art walk through rolling hills, with a dog. No goals and no score: walk, sit on a bench,
 row across a lake, watch the weather and the day go by. Left alone, the walker wanders on their own.
 
+**[Play it in your browser](https://tinytools.studio/prowalk)**: free, nothing to install, phones included.
+
 ![The walker on a path through a meadow, a deer near the trees and a stream below](docs/meadow.png)
 
 Written in C17. Every pixel is drawn in software by the game itself, and all the art is generated in code: there are
@@ -102,10 +104,11 @@ Both build first, then serve until you press ctrl-c. Edit, run it again, reload 
 `make web` leaves a plain static site in `build-web/` (`index.html`, `index.js`, `index.wasm`): put it on any host.
 For threads, build with `make web WEB=build-web-mt WEB_THREADS=1` and have the host send the two headers above.
 
-`make site` lays out both builds for a host in `build-web/site/`: `prowalk.html`, which picks the threaded build when
-the host sends the two headers and the plain one when it doesn't, and each build's script and module in `assets/`,
-named by their content so a cached page never meets a newer module. `prowalk-fn.js` is a redirect for the game's old
-address.
+`make site` lays out the site for a host in `build-web/site/`: `prowalk.html`, the page about the game (from
+`web/landing.html`, with screenshots taken by `build/shot`); `prowalk/play.html`, the game, which picks the threaded
+build when the host sends the two headers and the plain one when it doesn't; and each build's script and module in
+`assets/`, named by their content so a cached page never meets a newer module. `prowalk-fn.js` is a redirect for the
+game's oldest address. `python3 tools/serve.py 8643 build-web/site` serves it at the addresses the host uses.
 
 ## Make targets
 

@@ -30,7 +30,7 @@ where phones matter most. README.md has setup, controls and the full list of mak
   `game_isAnimal` must stay pure (bakers call it off the main thread).
 - `src/app.*`: input, cards, menus, view scaling. It must not include raylib, so tests can drive it.
 - `src/main.c`: the only raylib and Emscripten code (`EM_JS` blocks sit between `// clang-format off/on`).
-- `web/shell.html`, `web/load.js`: the page around the browser build. `tools/`: server and site layout scripts.
+- `web/shell.html`, `web/load.js`: the page around the browser build. `web/landing.html`: the page about the game. `tools/`: server and site layout scripts.
 - The walker, every animal, the rowboat, the seats (bench, hollow log), a signpost's boards, the fox den and the wreck
   are drawn from 3D models; `## 3D sprites` below says how. Other props are flat cut-outs on purpose: use a model only
   for something with a facing, and build anything else from separate flat things, which turn with the view for free.

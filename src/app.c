@@ -518,6 +518,41 @@ static void text(Image *dst, const char *s, int x, int y, Color ink) {
     }
 }
 
+enum { WORDMARK_W = 46, WORDMARK_H = 16 };
+// the name as a pixel grid: # is a letter, - the worn trail under it
+static const char *const wordmark_rows[WORDMARK_H] = {
+    "....................................##..##....", "....................................##..##....",
+    "....................................##..##....", "#####..##.##..####..##....##..####..##..##..##",
+    "##..##.#####.##..##.##....##.....##.##..##.##.", "##..##.###...##..##.##.##.##..#####.##..####..",
+    "##..##.##....##..##.##.##.##.##..##.##..####..", "##..##.##....##..##.########.##..##.##..##.##.",
+    "#####..##.....####...##..##...#####..##.##..##", "##............................................",
+    "##............................................", "..............................................",
+    "..............................................", "............................--..--..--........",
+    ".....................-..--..............--..--", "............--..--..-.........................",
+};
+
+// wordmark draws the name at k screen pixels per grid pixel, over a plum shadow one grid pixel down and right.
+static void wordmark(Image *dst, int x, int y, int k, float alpha) {
+    const Color ink = premul((Color){0xfa, 0xec, 0xcc, 0xff}, alpha);
+    const Color trail = premul((Color){0xd9, 0xae, 0x72, 0xff}, alpha);
+    const Color shade = premul((Color){0x2e, 0x26, 0x32, 0xff}, alpha);
+    for (int pass = 0; pass < 2; pass++) { // every shadow first, so no letter is dimmed by its neighbour's
+        for (int gy = 0; gy < WORDMARK_H; gy++) {
+            for (int gx = 0; gx < WORDMARK_W; gx++) {
+                char c = wordmark_rows[gy][gx];
+                if (c == '.') {
+                    continue;
+                }
+                Color col = pass == 0 ? shade : c == '#' ? ink : trail;
+                int ox = x + gx * k + (pass == 0 ? k : 0), oy = y + gy * k + (pass == 0 ? k : 0);
+                for (int d = 0; d < k * k; d++) {
+                    over(dst, ox + d % k, oy + d / k, col, 255);
+                }
+            }
+        }
+    }
+}
+
 // card is a soft plum panel of cream text, one line per row of row px, at (x, y).
 static void card(Image *dst, const char *const *lines, int n, int x, int y, int row, float alpha) {
     const Color ink = {0xfa, 0xec, 0xcc, 0xff};
@@ -670,11 +705,15 @@ void app_draw(App *a, int sw, int sh) {
         }
     }
     if (begin > 0) {
-        const char *rows[2] = {"", a->fill || a->touch_seen ? "tap to begin" : "click or press a key"};
-        int w = card_w(rows, 2), x = (rect_dx(a->ui->rect) - w) / 2,
-            y = rect_dy(a->ui->rect) / 3 - 19; // above the walker, who stands in the middle
-        card(a->ui, rows, 2, x, y, 16, begin);
-        text(a->ui, "prowalk", x + (w - 7 * FONT_ADVANCE) / 2, y + 4, premul((Color){0xfa, 0xec, 0xcc, 0xff}, begin));
+        int uw = rect_dx(a->ui->rect), mk = a->fill ? 4 : 3;
+        int y = rect_dy(a->ui->rect) * 18 / 100; // the top fifth: the walker, who stands in the middle, stays in view
+        wordmark(a->ui, (uw - WORDMARK_W * mk) / 2, y, mk, begin);
+        const char *tag = "an endless, calm walk";
+        int tx = (uw - (int)strlen(tag) * FONT_ADVANCE) / 2, ty = y + WORDMARK_H * mk + 6;
+        text(a->ui, tag, tx + 1, ty + 1, premul((Color){0x2e, 0x26, 0x32, 0xff}, begin));
+        text(a->ui, tag, tx, ty, premul((Color){0xfa, 0xec, 0xcc, 0xff}, begin));
+        const char *prompt = a->fill || a->touch_seen ? "tap to begin" : "click or press a key";
+        card(a->ui, &prompt, 1, (uw - card_w(&prompt, 1)) / 2, rect_dy(a->ui->rect) * 74 / 100, 14, begin);
     }
     if (a->touch_seen) {
         const char *q = "    "; // BUTTON wide, so the box drawn is the box that answers
@@ -693,7 +732,9 @@ void app_draw(App *a, int sw, int sh) {
     const char *prompt = game_Game_Prompt(a->g);
     Rect at;
     const char *action = touch_action(a, &at);
-    if (note[0]) {
+    if (a->begin_wait) {
+        // the title has the screen to itself; what E does here can wait for the first key
+    } else if (note[0]) {
         app_card(a->ui, &note, 1, low, true, 1);
     } else if (action) {
         card(a->ui, &action, 1, at.min.x, at.min.y, BUTTON - 6, 1);
@@ -702,7 +743,7 @@ void app_draw(App *a, int sw, int sh) {
         app_card(a->ui, &prompt, 1, low, true, a->g->Wandering ? 0.55f : 1.0f);
     }
     const char *sign[2];
-    int nsign = note[0] ? 0 : game_Game_Sign(a->g, sign);
+    int nsign = note[0] || a->begin_wait ? 0 : game_Game_Sign(a->g, sign);
     if (nsign > 0) {
         // above whatever E would do here, so a seat beside the post never hides what the post says
         int up = action ? BUTTON + 4 : prompt[0] ? 24 : 0;

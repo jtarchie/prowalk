@@ -1,5 +1,5 @@
 // the old address, /api/prowalk: installed copies and old links still start here
-var page = "/prowalk";
+var page = "/prowalk/play";
 module.exports = function () {
   return {
     status: 200,
