@@ -22,6 +22,15 @@ EM_JS(void, keep_save, (const char *path), {
 
 #include "png_write.h"
 
+#ifdef __EMSCRIPTEN__
+// clang-format off: JavaScript body; the page's live region reads the cards aloud, which a canvas can't
+EM_JS(void, speak, (const char *text), {
+    const el = document.getElementById("spoken");
+    if (el) el.textContent = UTF8ToString(text);
+})
+// clang-format on
+#endif
+
 enum { BEGIN_FADE = 30 };
 enum { FADE_FRAMES = 45, HINT_FRAMES = 12 * 60, MAX_WORK = 1 << 16 };
 
@@ -77,9 +86,10 @@ struct App {
     bool fs_supported, fs_on;
     char row_text[T_ROWS][32];
     char act_text[64];
-    bool fill;       // the view takes the screen's shape (phones) instead of the fixed 480x270
-    int inset[4];    // top, right, bottom, left in screen pixels: the notch and the home bar
-    int ui_inset[4]; // the same in card-layer pixels, from the last draw
+    char spoken[192]; // what the cards say, for a screen reader
+    bool fill;        // the view takes the screen's shape (phones) instead of the fixed 480x270
+    int inset[4];     // top, right, bottom, left in screen pixels: the notch and the home bar
+    int ui_inset[4];  // the same in card-layer pixels, from the last draw
     char version[48];
     double frame_sum, frame_max; // this window's tick-plus-draw times, in seconds
     int frame_n;
@@ -549,7 +559,8 @@ bool app_update(App *a, const AppInput *in) {
     a->upd = now_seconds() - t0;
     if (a->g->Wide != a->wide && a->last != NULL) {
         a->wide = a->g->Wide;
-        if (a->base_k >= 3) { // below 3x the wide view isn't drawn, so there is nothing to dissolve between
+        if (a->base_k >= 3 &&
+            !a->g->Calm) { // below 3x the wide view isn't drawn, so there is nothing to dissolve between
             image_free(a->prev);
             a->prev = image_new(a->last->rect);
             memcpy(a->prev->pix, a->last->pix, (size_t)a->last->stride * (size_t)rect_dy(a->last->rect));
@@ -701,6 +712,32 @@ bool app_write_png(const Image *img, const char *path) {
     return png_write(path, rect_dx(img->rect), rect_dy(img->rect), img->pix, img->stride) != 0;
 }
 
+// speak_cards mirrors the cards into text for a screen reader; a wandering walk's passing prompts stay quiet.
+static void speak_cards(App *a, const char *note, const char *prompt, const char *const *sign, int nsign) {
+    char s[sizeof a->spoken] = "";
+    if (a->begin_wait) {
+        // the title: the page itself says what the game is
+    } else if (note[0]) {
+        snprintf(s, sizeof s, "%s", note);
+    } else if (!a->g->Wandering) {
+        snprintf(s, sizeof s, "%s", prompt);
+        for (int i = 0; i < nsign; i++) {
+            size_t n = strlen(s);
+            snprintf(s + n, sizeof s - n, "%s%s", n ? ". " : "", sign[i]);
+        }
+    }
+    if (strcmp(s, a->spoken) != 0) {
+        memcpy(a->spoken, s, sizeof s);
+#ifdef __EMSCRIPTEN__
+        speak(s);
+#endif
+    }
+}
+
+const char *app_spoken(const App *a) { return a->spoken; }
+
+void app_set_calm(App *a, bool calm) { a->g->Calm = calm; }
+
 void app_draw(App *a, int sw, int sh) {
     int k = imax(1, imin(sw / APP_W, sh / APP_H)); // whole-number scale only, so every art pixel stays the same size
     int vw = APP_W, vh = APP_H;
@@ -727,7 +764,9 @@ void app_draw(App *a, int sw, int sh) {
     // one step coarser scale shows more land: ~1.5x on a desktop, and the gentlest step there is (k-1) on a filled
     // phone screen, which already draws more pixels than the desktop's normal view. Below 3x it would cost too many.
     int kw = a->fill ? k - 1 : k * 2 / 3;
-    if (a->wide && k >= 3) {
+    bool shooting =
+        a->shot[0] && a->frames == a->max_frames; // a shot is the normal view, so it lines up with the cards
+    if (a->wide && k >= 3 && !shooting) {
         int ww = vw * k / kw, wh = vh * k / kw;
         if (a->rw == NULL || rect_dx(a->rw->Img->rect) != ww || rect_dy(a->rw->Img->rect) != wh) {
             game_Renderer_free(a->rw);
@@ -840,9 +879,10 @@ void app_draw(App *a, int sw, int sh) {
         int up = action ? BUTTON + 4 : prompt[0] ? 24 : 0;
         app_card(a->ui, sign, nsign, low + up, true, a->g->Wandering ? 0.55f : 1.0f);
     }
+    speak_cards(a, note, said ? look : action ? action : prompt, sign, nsign);
     a->tex[TEX_UI] = a->ui;
     a->dirty[TEX_UI] = true;
-    if (a->shot[0] && a->frames == a->max_frames && !a->wide) {
+    if (shooting) {
         Image *shot = app_compose_shot(img, a->ui);
         if (!app_write_png(shot, a->shot)) {
             fprintf(stderr, "could not write %s\n", a->shot);

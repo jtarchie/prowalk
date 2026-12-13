@@ -420,6 +420,19 @@ static void test_turn_keeps_presses(void) {
     game_Game_free(g);
 }
 
+// test_calm: with less motion asked for, a turn cuts in one tick and a chosen rest keeps the day's pace.
+static void test_calm(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    g->Calm = true;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    CHECK(g->View == 1 && g->spinT == 0, "a calm turn should cut: view %d, spin %d", g->View, g->spinT);
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 300, (GameInput){0});
+    CHECK(g->Player.Sitting && g->Sky->Boost == 1, "sitting %d, time boost %.2f", g->Player.Sitting, g->Sky->Boost);
+    game_Game_free(g);
+}
+
 static void test_turn_holds(void) {
     CHECK(game_Turn(1, 0, -1) == 8, "walking right should be turn 8, got %d", game_Turn(1, 0, -1));
     GamePlayer p = {0};
@@ -3158,6 +3171,7 @@ int main(void) {
     RUN(test_water_pans_with_the_view);
     RUN(test_step_out_slides);
     RUN(test_turn_keeps_presses);
+    RUN(test_calm);
     RUN(test_dog_keeps_up_hurrying);
     RUN(test_choices_are_play);
     RUN(test_weather_key);

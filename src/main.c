@@ -148,6 +148,7 @@ EM_JS(void, keep_awake, (int on), {
     else if (Module.wake) Module.wake.release();
 })
 EM_JS(int, coarse_pointer, (void), { return matchMedia("(pointer: coarse)").matches ? 1 : 0; })
+EM_JS(int, reduced_motion, (void), { return matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0; })
 EM_JS(int, safe_inset, (int side), {
     // the notch and home bar, in device pixels: read from a probe the page pads with env(safe-area-inset-*)
     var p = document.getElementById("safe");
@@ -299,12 +300,14 @@ static void frame(void) {
 #ifdef __EMSCRIPTEN__
     // a phone or tablet gets the screen's own shape; a desktop keeps the 480x270 picture
     app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
+    app_set_calm(app, reduced_motion() != 0);
     keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep
 #endif
     app_draw(app, sw, sh);
 #ifdef __EMSCRIPTEN__
     app_set_fullscreen(app, fullscreen_supported() != 0, fullscreen_on() != 0); // the page's own handlers toggle it
 #else
+    // ponytail: the desktop never reads the system's reduce-motion setting; ask the OS (NSWorkspace on macOS) if wanted
     if (app_take_fullscreen_toggle(app)) {
         ToggleBorderlessWindowed();
     }

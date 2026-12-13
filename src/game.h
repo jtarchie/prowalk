@@ -485,6 +485,7 @@ typedef struct {
     bool lookHeld;         // the button was down last tick, so a held press looks down only once
     bool lookTurned;       // the view was turned while up: the land needs baking before it shows again
     bool lookOwn;          // and so the facing is the player's own: the sky no longer turns to a low sun for them
+    bool Calm;             // the player asked for less motion: the view cuts instead of turning, time keeps its pace
     bool AutoLook;         // the idle walker may look up from a seat by itself; off in tests and smoke runs
     struct gameLook *look; // the stars, and the land round the walker as the sky view sees it
 } Game;

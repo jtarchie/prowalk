@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "app.h"
@@ -151,8 +152,60 @@ static void test_key_notes(void) {
     sound_Synth_free(s);
 }
 
+// test_spoken: a screen reader hears notes, and the player's prompts, but not every prompt a wandering walk passes.
+static void test_spoken(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 0, NULL, NULL, false);
+    AppInput in = {.cx = -100000, .cy = -100000};
+    app_update(a, &in);
+    app_draw(a, 960, 540);
+    const char *p = game_Game_Prompt(g);
+    CHECK(strncmp(app_spoken(a), p, strlen(p)) == 0, "spoken '%s', prompt '%s'", app_spoken(a), p);
+    snprintf(g->note, sizeof g->note, "a note");
+    g->noteT = 600;
+    app_draw(a, 960, 540);
+    CHECK(strcmp(app_spoken(a), "a note") == 0, "a note should be spoken, got '%s'", app_spoken(a));
+    g->noteT = 0;
+    g->Wandering = true;
+    app_draw(a, 960, 540);
+    CHECK(app_spoken(a)[0] == 0, "wandering should be quiet, got '%s'", app_spoken(a));
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
+// test_shot_zoomed: a shot taken while the view is zoomed out is still written, at the normal view's size.
+static void test_shot_zoomed(void) {
+    const char *dir = getenv("TMPDIR");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/prowalk_shot_zoomed.png", dir && dir[0] ? dir : "/tmp");
+    remove(path);
+    Game *g = game_New(7);
+    g->Wandering = false;
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 3, path, NULL, false);
+    g->Wide = true; // as on a hilltop; it holds for 30 s before the land may take it back
+    AppInput in = {.cx = -100000, .cy = -100000};
+    while (app_update(a, &in)) {
+        app_draw(a, APP_W * 6, APP_H * 6);
+    }
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL, "no shot at %s", path);
+    if (f) {
+        fclose(f);
+        remove(path);
+    }
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
 int main(void) {
     RUN(test_title);
+    RUN(test_spoken);
+    RUN(test_shot_zoomed);
     RUN(test_look_buttons);
     RUN(test_key_notes);
     return TEST_END();

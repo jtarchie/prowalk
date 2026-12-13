@@ -127,7 +127,7 @@ void game_Game_updateRest(Game *g, GameInput in, bool manual) {
         g->rest--;
     }
     double boost = 1.0;
-    if (p->Sitting && g->chose && !g->Up) { // the sky is watched at the day's own pace
+    if (p->Sitting && g->chose && !g->Up && !g->Calm) { // the sky is watched at the day's own pace
         boost = restBoost; // only a rest the player chose hurries time; the idle walker's pauses keep the day steady
     }
     if (p->Sitting) {

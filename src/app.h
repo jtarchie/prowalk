@@ -84,6 +84,11 @@ bool app_fullscreen_at(App *a, int x, int y);
 // app_set_fullscreen says whether full screen exists here (not on iPhones) and is on, for the touch menu.
 void app_set_fullscreen(App *a, bool supported, bool on);
 
+// app_spoken is what the cards say right now, for a screen reader: notes always, prompts and signs unless wandering.
+const char *app_spoken(const App *a);
+// app_set_calm honours a wish for less motion: view turns and zoom changes cut, and resting doesn't hurry time.
+void app_set_calm(App *a, bool calm);
+
 // app_card and app_compose are exposed for tests and screenshots.
 void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha);
 Image *app_compose_shot(const Image *game, const Image *ui);

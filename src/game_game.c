@@ -63,7 +63,7 @@ void game_Game_free(Game *g) {
 static bool spin(Game *g, int turn) {
     if (g->spinT == 0 && turn != 0) {
         g->spinDir = turn > 0 ? 1 : -1;
-        g->spinT = game_spinTicks;
+        g->spinT = g->Calm ? 1 : game_spinTicks;
         g->spinWarm = true;
     }
     if (g->spinT == 0) {

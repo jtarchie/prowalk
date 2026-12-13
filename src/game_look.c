@@ -1060,7 +1060,7 @@ void game_Game_drawLook(Game *g, GameRenderer *r) {
     } else if ((aim != 0) != (l->aim != 0)) {
         l->aim = aim;
     }
-    l->swing = fabs(l->aim - l->swing) < 0.002 ? l->aim : l->swing + (l->aim - l->swing) * 0.02;
+    l->swing = g->Calm || fabs(l->aim - l->swing) < 0.002 ? l->aim : l->swing + (l->aim - l->swing) * 0.02;
     int c0 = (int)lround((g->yaw + l->swing) * (double)l->pw / (2 * M_PI)), top = l->ph;
     for (int k = -W / 3; k <= W / 3; k++) {
         int c = wrapCol(l, c0 + k);

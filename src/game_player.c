@@ -77,12 +77,8 @@ int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn) {
     if (fabs(d) > M_PI - 0.05) { // an about-turn swings round through the side facing the camera
         d = (cos(a + M_PI / 2) >= cos(a - M_PI / 2) ? 1 : -1) * fabs(d);
     }
-    a += fmax(
-        -turnRate,
-        fmin(turnRate,
-             d * (fabs(d) < 0.5 ? 0.1
-                                : turnEase))); // small corrections ease slower, so a wobbling heading never flickers
-                                               // the sprite // eased by angle: never through a vanishing in-between
+    double ease = fabs(d) < 0.5 ? 0.1 : turnEase; // small corrections ease slower, so a wobbling heading never flickers
+    a += fmax(-turnRate, fmin(turnRate, d * ease)); // eased by angle: never through a vanishing in-between
     *ex = sin(a);
     *ey = cos(a);
     return game_Turn(*ex, *ey, turn);
