@@ -1135,8 +1135,18 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     // a ring around the view bakes in the background before the walker gets there; it reaches as far as the zoomed-out
     // view, so widening never has to bake on this thread
     int mx = 2 + (W / 2 + game_CS - 1) / game_CS, my = 2 + (H * 2 / 3 + game_CS - 1) / game_CS;
-    for (int cy = cy0 - my; cy <= cy1 + my; cy++) {
-        for (int cx = cx0 - mx; cx <= cx1 + mx; cx++) {
+    int ring[4] = {cx0 - mx, cx1 + mx, cy0 - my, cy1 + my};
+    for (int q = -1; q <= 1 && g->spinT == 0; q += 2) {
+        // and the views a quarter turn either way, or a turn's first frame bakes them all: a long stall on a phone
+        int b[4];
+        turnedBox(g, g->yaw + q * M_PI / 2, ox, oy, W, near, b);
+        ring[0] = imin(ring[0], b[0]);
+        ring[1] = imax(ring[1], b[1]);
+        ring[2] = imin(ring[2], b[2]);
+        ring[3] = imax(ring[3], b[3]);
+    }
+    for (int cy = ring[2]; cy <= ring[3]; cy++) {
+        for (int cx = ring[0]; cx <= ring[1]; cx++) {
             game_Chunks_Prefetch(g->Chunks, cx, cy);
         }
     }

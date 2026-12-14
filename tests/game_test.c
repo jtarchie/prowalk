@@ -3039,6 +3039,24 @@ static void test_api(void) {
 }
 
 // test_turn_view: a quarter turn stops time while it swings, lands exactly, turns the keys with it, and four come home.
+// a turn's first frame bakes everything its sweep shows; the neighbouring views must be baked already, or a phone
+// stalls through the whole 0.4 s turn and shows a jump
+static void test_turn_baked_ahead(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    GameRenderer *r = game_NewRenderer(234, 506);
+    for (int i = 0; i < 600; i++) {
+        game_Game_Update(g, (GameInput){0});
+        game_Game_Draw(g, r);
+    }
+    int before = (int)g->Chunks->m.len;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    game_Game_Draw(g, r);
+    CHECK((int)g->Chunks->m.len <= before, "the turn's first frame baked %d chunks", (int)g->Chunks->m.len - before);
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
 static void test_turn_view(void) {
     Game *g = game_New(7);
     GameRenderer *r = game_NewRenderer(480, 270);
@@ -3432,6 +3450,7 @@ int main(void) {
     RUN(test_view_settles);
     RUN(test_api);
     RUN(test_turn_view);
+    RUN(test_turn_baked_ahead);
     RUN(test_pick_turned);
     RUN(test_view_saved);
     RUN(test_time_away);
