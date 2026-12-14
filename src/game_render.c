@@ -366,7 +366,10 @@ static void drawFlock(Game *g, Image *img, int ox, int oy) {
     if (f == NULL) {
         return;
     }
-    const ArtSprite *b = art_Creature("bird", (g->Tick / 8 % 2) ? "down" : "up");
+    // a raven rows slower than a songbird, and now and then one rolls over onto its back for a beat
+    const char *name = f->ravens ? "raven" : "bird";
+    int beat = f->ravens ? 14 : 8;
+    const ArtSprite *b = art_Creature(name, (g->Tick / beat % 2) ? "down" : "up");
     double px = -f->VY / 1.6, py = f->VX / 1.6; // perpendicular: wings of the V
     for (int i = 0; i < f->N; i++) {
         double side = (double)(i % 2 * 2 - 1);
@@ -385,7 +388,8 @@ static void drawFlock(Game *g, Image *img, int ox, int oy) {
                 }
             }
         }
-        art_Blit(img, b, x, y, f->VX < 0);
+        bool roll = f->ravens && i == 1 && (g->Tick / 90) % 7 == 3;
+        art_Blit(img, roll ? art_Creature(name, "roll") : b, x, y, f->VX < 0);
     }
 }
 

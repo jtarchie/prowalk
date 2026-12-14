@@ -267,6 +267,7 @@ typedef struct {
     float land[game_flockLook]; // the land along its line, oldest first; unread while life is at its start
     int N;
     int life;
+    bool ravens; // a pair of ravens over dry land in place of the songbirds' V
 } GameFlock;
 
 #define game_flockLife 600

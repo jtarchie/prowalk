@@ -552,6 +552,10 @@ void game_Game_updateFlock(Game *g) {
             f->VX = cos(a) * 1.6;
             f->VY = sin(a) * 1.6;
             f->N = 3 + (int)(art_Hash(g->World->Seed + 73, g->Tick, 0) % 5);
+            if (g->dry > 0.5) {
+                f->N = 2; // ravens keep to pairs
+                f->ravens = true;
+            }
             f->life = game_flockLife;
             f->Z = world_World_Surface(g->World, f->X, f->Y) + 60; // drawn once before its first tick sets it
             g->flock = f;

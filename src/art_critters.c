@@ -21,6 +21,8 @@ static const ArtRamp fur_antler = ART_RAMP_OF(fur_antler_);
 static const Color fur_rabbit_[] = {ART_RGB(0x5c4a54), ART_RGB(0x8a7a78), ART_RGB(0xae9e94), ART_RGB(0xccbeb0),
                                     ART_RGB(0xe6dccc)};
 static const ArtRamp fur_rabbit = ART_RAMP_OF(fur_rabbit_);
+static const Color fur_raven_[] = {ART_RGB(0x14121a), ART_RGB(0x1e1c28), ART_RGB(0x2c2a3a), ART_RGB(0x40405a)};
+static const ArtRamp fur_raven = ART_RAMP_OF(fur_raven_);
 static const Color fur_bighorn_[] = {ART_RGB(0x5a3a3a), ART_RGB(0x8a5e48), ART_RGB(0xb08460), ART_RGB(0xcca67c),
                                      ART_RGB(0xe2c69c)};
 static const ArtRamp fur_bighorn = ART_RAMP_OF(fur_bighorn_);
@@ -88,7 +90,7 @@ typedef struct {
     bool masonry; // its stone is coursed: joints are drawn on, since a model has only shapes
 } creature;
 
-static creature creatures[32];
+static creature creatures[40];
 static int ncreatures;
 static ArtSprite *nobody;
 
@@ -376,6 +378,18 @@ static void defineCreatures(void) {
                  art_rows(ART_LIST("BB.......BB", ".BBB...BBB.", "...BBRBB...", "....BBB....", ".....B.....")));
     art_setFrame("bird", "down",
                  art_rows(ART_LIST("...........", "....BRB....", "..BBBBBBB..", ".BB.....BB.", "BB.......BB")));
+
+    c = newCreature("raven", 0); // broader than a songbird, all black, a wedge of a tail
+    c->ramps['B'] = &fur_raven;
+    art_setFrame("raven", "up",
+                 art_rows(ART_LIST("BB.........BB", ".BBB.....BBB.", "..BBBB.BBBB..", "....BBBBB....",
+                                   ".....BBB.....", "......B......")));
+    art_setFrame("raven", "down",
+                 art_rows(ART_LIST(".............", ".....BBB.....", "...BBBBBBB...", ".BBBB.B.BBBB.",
+                                   "BB...BBB...BB", "......B......")));
+    art_setFrame("raven", "roll",
+                 art_rows(ART_LIST("......B......", ".....BBB.....", "BB...BBB...BB", ".BBBB.B.BBBB.",
+                                   "...BBBBBBB...", ".............")));
 
     c = newCreature("dog", 9);
     c->ramps['D'] = &fur_dog;
