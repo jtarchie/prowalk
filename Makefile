@@ -169,6 +169,13 @@ shot: $(BUILD)/shot
 $(BUILD)/shot: tools/shot.c $(BUILD)/libprowalk.a
 	$(CC) $(CFLAGS) $< $(BUILD)/libprowalk.a -o $@ $(LDLIBS)
 
+# Each layer of the soundscape alone, in dBFS: numbers to balance the mix by before tuning it by ear.
+.PHONY: loudness
+loudness: $(BUILD)/loudness
+	$(BUILD)/loudness
+$(BUILD)/loudness: tools/loudness.c $(BUILD)/libprowalk.a
+	$(CC) $(CFLAGS) $< $(BUILD)/libprowalk.a -o $@ $(LDLIBS)
+
 # Hot-path timings; not part of check, since it measures rather than judges.
 .PHONY: bench
 bench: $(BUILD)/tests/game_bench

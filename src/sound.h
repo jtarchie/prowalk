@@ -39,6 +39,7 @@ typedef struct {
     double phase;
     double lp;
     uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl
+    uint8_t gain;   // which of the synth's Gain scales it
     double vib, vd; // bird vibrato rate (Hz) and depth (fraction of pitch)
 } soundVoice;
 
@@ -56,6 +57,22 @@ typedef struct {
     double ph, f, t, amp, pan, dec, k;
 } soundNote;
 
+// Each layer's loudness is scaled by its own gain, so a dev board can balance the mix by ear; steps are one per ground.
+enum {
+    sound_GWind,
+    sound_GRain,
+    sound_GDrops,
+    sound_GBirds,
+    sound_GOwl,
+    sound_GCrickets,
+    sound_GFalls,
+    sound_GFire,
+    sound_GMusic,
+    sound_GStep, // + a SoundGround
+    sound_GCount = sound_GStep + sound_Stone + 1,
+};
+extern const char *const sound_GainNames[sound_GCount];
+
 // SoundSynth yields float32 stereo samples; Set and Step are safe to call from the game loop.
 typedef struct {
     Mutex *mu;
@@ -65,6 +82,8 @@ typedef struct {
     bool Muted;
     bool MusicOff;          // ambience alone: tests weigh a footstep against the bare bed
     _Atomic uint32_t Reads; // blocks rendered: the page watches it to notice the browser's audio has died
+    // ponytail: written by the game thread, read by the audio thread unlocked; a torn float for one sample is inaudible
+    double Gain[sound_GCount];
     SoundParams cur;
     uint64_t rng;
     double t;

@@ -1,0 +1,64 @@
+// Plays each layer of the soundscape alone and prints how loud it is, so the mix can be balanced by numbers first.
+#include <math.h>
+#include <stdio.h>
+
+#include "sound.h"
+
+enum { win = 441 }; // 10 ms
+
+// sparse sounds (an owl, a footstep) would read as near silence averaged over the run, so only windows that sound count
+static void solo(int gain, SoundParams p, double secs, int g, double *active, double *peak) {
+    SoundSynth *s = sound_New(5);
+    for (int i = 0; i < sound_GCount; i++) {
+        s->Gain[i] = i == gain;
+    }
+    s->MusicOff = gain != sound_GMusic;
+    s->cur = p;
+    sound_Synth_Set(s, p);
+    float buf[2 * win];
+    double sum = 0, pk = 0;
+    long n = 0;
+    for (int w = 0; w < (int)(secs * 100); w++) {
+        if (g >= 0 && w % 37 == 0) {
+            sound_Synth_Step(s, (SoundGround)g);
+        }
+        sound_Synth_ReadF32(s, buf, win);
+        double e = 0;
+        for (int i = 0; i < 2 * win; i++) {
+            e += (double)buf[i] * (double)buf[i];
+            pk = fmax(pk, fabs((double)buf[i]));
+        }
+        if (e / (2 * win) > 1e-6) {
+            sum += e;
+            n += 2 * win;
+        }
+    }
+    active[0] = n ? 10 * log10(sum / (double)n) : -(double)INFINITY;
+    peak[0] = 20 * log10(fmax(pk, 1e-9));
+    sound_Synth_free(s);
+}
+
+int main(void) {
+    SoundParams day = {.Wind = 0.3}, night = {.Night = 1}, wet = {.Rain = 0.6}, near = {.Falls = 1, .Fire = 1};
+    struct {
+        int gain;
+        SoundParams p;
+        double secs;
+    } layers[] = {
+        {sound_GWind, day, 10},   {sound_GRain, wet, 10},   {sound_GDrops, wet, 30},
+        {sound_GBirds, {0}, 60},  {sound_GOwl, night, 240}, {sound_GCrickets, night, 10},
+        {sound_GFalls, near, 10}, {sound_GFire, near, 60},  {sound_GMusic, {0}, 60},
+    };
+    printf("%-12s %9s %9s   (dBFS; loudness while it sounds)\n", "layer", "loudness", "peak");
+    for (size_t i = 0; i < sizeof layers / sizeof layers[0]; i++) {
+        double a, pk;
+        solo(layers[i].gain, layers[i].p, layers[i].secs, -1, &a, &pk);
+        printf("%-12s %9.1f %9.1f\n", sound_GainNames[layers[i].gain], a, pk);
+    }
+    for (int g = 0; g <= sound_Stone; g++) {
+        double a, pk;
+        solo(sound_GStep + g, (SoundParams){0}, 10, g, &a, &pk);
+        printf("%-12s %9.1f %9.1f\n", sound_GainNames[sound_GStep + g], a, pk);
+    }
+    return 0;
+}

@@ -20,8 +20,16 @@ static double noise(SoundSynth *s) { return synth_rand(s) * 2 - 1; }
 // osc is a sine by turns, not radians: the wrap keeps hours of play out of libm's slow big-argument path
 static double osc(double turns) { return (double)sinf((float)(2 * M_PI * (turns - floor(turns)))); }
 
+const char *const sound_GainNames[sound_GCount] = {
+    "wind",       "rain",      "drops",     "birds",       "owl", "crickets",  "falls",      "fire",       "music",
+    "step grass", "step path", "step sand", "step splash", "oar", "step snow", "step plank", "step stone",
+};
+
 SoundSynth *sound_New(uint64_t seed) {
     SoundSynth *s = xcalloc(1, sizeof *s);
+    for (int i = 0; i < sound_GCount; i++) {
+        s->Gain[i] = 1;
+    }
     s->mu = mutex_new();
     uint64_t z = seed * 0x9E3779B97F4A7C15ULL; // seed | 1 alone gave neighbouring seeds the same music
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
@@ -51,7 +59,7 @@ void sound_Synth_free(SoundSynth *s) {
 // bird picks one of three song shapes so the chorus has a few distinct voices rather than one random beeper.
 static soundVoice bird(SoundSynth *s) {
     double f = 2000 + synth_rand(s) * 2200;
-    soundVoice v = {.kind = vBird, .f0 = f};
+    soundVoice v = {.kind = vBird, .f0 = f, .gain = sound_GBirds};
     v.amp = 0.03 + 0.04 * synth_rand(s);
     v.pan = synth_rand(s);
     v.song = (uint8_t)(synth_rand(s) * 3);
@@ -257,7 +265,7 @@ static void music(SoundSynth *s, double *lo, double *ro) {
     s->mlpR += (mr - s->mlpR) * 0.25;
     // a light 16 Hz pulse, 12 to the beat: Woods et al. 2024 found it helps listeners with ADHD symptoms hold
     // attention; the music sits under the ambience, and softer still at night
-    double g = 0.9 * (1 - 0.3 * s->cur.Night) * (1 - 0.125 * (1 - osc(16 * s->t + 0.25)));
+    double g = 0.9 * (1 - 0.3 * s->cur.Night) * (1 - 0.125 * (1 - osc(16 * s->t + 0.25))) * s->Gain[sound_GMusic];
     lo[0] += s->mlpL * g;
     ro[0] += s->mlpR * g;
 }
@@ -272,7 +280,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
     s->wl += (noise(s) - s->wl) * a;
     s->wr += (noise(s) - s->wr) * a;
     s->wl2 += (s->wl - s->wl2) * a;
-    double wamp = (0.3 + 1.6 * c.Wind * gust) * 2; // the loudest layer: kept down so a gale doesn't swamp the rest
+    double wamp = (0.3 + 1.6 * c.Wind * gust) * 2 * s->Gain[sound_GWind]; // the loudest layer
     l += s->wl2 * wamp;
     r += (s->wr * 0.6 + s->wl2 * 0.4) * wamp;
 
@@ -280,11 +288,11 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
     if (c.Rain > 0.01) {
         double n = noise(s);
         s->rainLP += (n - s->rainLP) * 0.3;
-        double h = (n - s->rainLP) * 0.07 * c.Rain;
+        double h = (n - s->rainLP) * 0.07 * c.Rain * s->Gain[sound_GRain];
         l = l + h;
         r = r + h * 0.9;
         if (synth_rand(s) < c.Rain * 0.0015) {
-            soundVoice v = {.kind = vDrop};
+            soundVoice v = {.kind = vDrop, .gain = sound_GDrops};
             v.dur = 0.004 + synth_rand(s) * 0.01;
             v.amp = 0.05 + 0.1 * synth_rand(s); // drops patter, never the sharpest thing in the mix
             v.pan = synth_rand(s);
@@ -301,14 +309,14 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
     if (c.Falls > 0.01) {
         double n = noise(s);
         s->fallsLP += (n - s->fallsLP) * 0.35;
-        double f = (s->fallsLP * 0.7 + (n - s->fallsLP) * 0.3) * 0.35 * c.Falls;
+        double f = (s->fallsLP * 0.7 + (n - s->fallsLP) * 0.3) * 0.35 * c.Falls * s->Gain[sound_GFalls];
         l = l + f * (1 - 0.7 * c.FallsPan);
         r = r + f * (1 + 0.7 * c.FallsPan);
     }
 
     // a torch: soft pops and snaps, more of them the closer you stand
     if (c.Fire > 0.01 && synth_rand(s) < c.Fire * 0.0004) {
-        soundVoice v = {.kind = vDrop};
+        soundVoice v = {.kind = vDrop, .gain = sound_GFire};
         v.dur = 0.002 + synth_rand(s) * 0.006;
         v.amp = 0.04 + 0.1 * synth_rand(s) * c.Fire;
         v.pan = synth_rand(s);
@@ -318,6 +326,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
     // an owl now and then in the dark
     if (c.Night > 0.6 && c.Rain < 0.3 && synth_rand(s) < 1 / (sound_Rate * 30.0)) {
         soundVoice v = {.kind = vBird,
+                        .gain = sound_GOwl,
                         .song = 3,
                         .dur = 0.38,
                         .f0 = 390,
@@ -348,7 +357,8 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
             double ph = k.ph;
             if (ph < 0.12) {
                 double pulse = osc(fmod(ph * 30, 1) / 2);
-                double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain) * (1 - c.Cold);
+                double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain) * (1 - c.Cold) *
+                           s->Gain[sound_GCrickets];
                 l = l + v * (0.3 + k.off / 2);
                 r = r + v * (1.3 - k.off / 2);
             }
@@ -437,6 +447,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         v.t += dt;
         if (v.t >= v.dur) {
             if (v.kind != vBird || v.notes <= 1) {
+                x *= s->Gain[v.gain];
                 l = l + x * (1 - v.pan);
                 r = r + x * v.pan;
                 continue;
@@ -449,6 +460,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                 v.f0 = f0;
             }
         }
+        x *= s->Gain[v.gain];
         l = l + x * (1 - v.pan);
         r = r + x * v.pan;
         s->voices.data[live++] = v;
@@ -468,7 +480,11 @@ static void begin(SoundSynth *s, SoundParams *want, bool *muted) {
         SoundGround g = s->queued.data[i];
         // feet alternate left and right, and no two land quite alike, so steps read as walking rather than a metronome
         s->foot = -s->foot + boolF(s->foot == 0);
-        soundVoice v = {.kind = vStep, .ground = g, .dur = step_dur(g), .pan = 0.5 + 0.12 * s->foot};
+        soundVoice v = {.kind = vStep,
+                        .ground = g,
+                        .gain = (uint8_t)(sound_GStep + g),
+                        .dur = step_dur(g),
+                        .pan = 0.5 + 0.12 * s->foot};
         v.amp = 0.5 + 0.3 * synth_rand(s);
         v.f0 = 0.8 + 0.4 * synth_rand(s);
         voice_push(s, v);
