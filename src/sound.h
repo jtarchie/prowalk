@@ -63,7 +63,8 @@ typedef struct {
     VEC(SoundGround) queued;
     // ponytail: unsynchronised like Go's, a missed toggle frame is harmless; make it _Atomic if TSan complains
     bool Muted;
-    bool MusicOff; // ambience alone: tests weigh a footstep against the bare bed
+    bool MusicOff;          // ambience alone: tests weigh a footstep against the bare bed
+    _Atomic uint32_t Reads; // blocks rendered: the page watches it to notice the browser's audio has died
     SoundParams cur;
     uint64_t rng;
     double t;

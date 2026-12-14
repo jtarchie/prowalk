@@ -68,17 +68,28 @@ static bool worklet_process(int nin, const AudioSampleFrame *in, int nout, Audio
     return true;
 }
 
+static EMSCRIPTEN_WEBAUDIO_T worklet_ctx, worklet_node;
+
+// worklet_connect plays the synth through a fresh node; a node whose code threw is silent for good, so it is replaced
+static void worklet_connect(void) {
+    if (worklet_node) {
+        emscripten_destroy_web_audio_node(worklet_node);
+    }
+    int channels[1] = {2};
+    EmscriptenAudioWorkletNodeCreateOptions o = {
+        .numberOfInputs = 0, .numberOfOutputs = 1, .outputChannelCounts = channels};
+    worklet_node = emscripten_create_wasm_audio_worklet_node(worklet_ctx, "prowalk", &o, worklet_process, NULL);
+    emscripten_audio_node_connect(worklet_node, worklet_ctx, 0, 0);
+}
+
 static void worklet_processor_ready(EMSCRIPTEN_WEBAUDIO_T ctx, bool ok, void *user) {
     (void)user;
     if (!ok) {
         stream_start();
         return;
     }
-    int channels[1] = {2};
-    EmscriptenAudioWorkletNodeCreateOptions o = {
-        .numberOfInputs = 0, .numberOfOutputs = 1, .outputChannelCounts = channels};
-    EMSCRIPTEN_WEBAUDIO_T node = emscripten_create_wasm_audio_worklet_node(ctx, "prowalk", &o, worklet_process, NULL);
-    emscripten_audio_node_connect(node, ctx, 0, 0);
+    worklet_ctx = ctx;
+    worklet_connect();
 }
 
 static void worklet_thread_ready(EMSCRIPTEN_WEBAUDIO_T ctx, bool ok, void *user) {
@@ -125,6 +136,18 @@ static const int keymap[PK_COUNT] = {
 
 #ifdef __EMSCRIPTEN__
 // clang-format off: these bodies are JavaScript, and the canvas tracks the page in device pixels so scaling stays crisp
+// each state is logged once, so a walk gone silent leaves its cause in the console
+EM_JS(int, audio_kick, (void), {
+    let running = 0;
+    for (const c of (window.__audioContexts || [])) {
+        if (c.state === "running") running = 1;
+        if (c.__logged !== c.state) console.warn("prowalk: sound stopped, audio is " + c.state);
+        c.__logged = c.state;
+        if (c.state === "suspended" || c.state === "interrupted") c.resume().catch(() => {});
+    }
+    return running;
+})
+EM_JS(void, audio_ok, (void), { for (const c of (window.__audioContexts || [])) c.__logged = undefined; })
 EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); })
 EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
 EM_JS(int, fullscreen_supported, (void), { return (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 1 : 0; })
@@ -163,6 +186,33 @@ EM_JS(void, fit_canvas_css, (void), {
     c.style.height = window.innerHeight + 'px';
 })
 // clang-format on
+
+// a browser that stops asking for sound while nobody taps would leave the walk silent for good, so look each second
+static void audio_watch(double t) {
+    static double at, rebuilt;
+    static uint32_t seen;
+    static int quiet;
+    if (t - at < 1) {
+        return;
+    }
+    at = t;
+    uint32_t n = synth->Reads;
+    quiet = n == seen ? quiet + 1 : 0;
+    seen = n;
+    if (quiet == 0) {
+        audio_ok();
+        return;
+    }
+    bool running = audio_kick() != 0;
+#ifdef __EMSCRIPTEN_PTHREADS__
+    if (running && quiet >= 2 && worklet_ctx && t - rebuilt > 5) {
+        rebuilt = t; // running yet silent: the worklet's code threw, and its node never plays again
+        worklet_connect();
+    }
+#else
+    (void)running, (void)rebuilt;
+#endif
+}
 #endif
 
 static double input_scale(void) {
@@ -302,6 +352,7 @@ static void frame(void) {
     app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
     app_set_calm(app, reduced_motion() != 0);
     keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep
+    audio_watch(t);
 #endif
     app_draw(app, sw, sh);
 #ifdef __EMSCRIPTEN__

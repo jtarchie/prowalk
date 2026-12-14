@@ -522,6 +522,7 @@ void sound_Synth_ReadF32(SoundSynth *s, float *out, int frames) {
     SoundParams want;
     bool muted;
     begin(s, &want, &muted);
+    s->Reads++;
     for (int i = 0; i < frames; i++) {
         frame(s, &want, muted, out + (size_t)i * 2);
     }
