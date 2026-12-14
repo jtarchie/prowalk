@@ -2570,6 +2570,31 @@ static bool hasPuddle(Game *g, ArtSample s, double x, double y, void *ctx) {
 }
 
 // test_flock_keeps_one_height: the birds ease over hills instead of copying each bump, and never touch the land.
+// test_condor_wheels: a condor circles over its canyon for a long while instead of crossing the sky like a flock.
+static void test_condor_wheels(void) {
+    Game *g = game_New(11);
+    g->Player.X = 4560, g->Player.Y = 6440;
+    GameFlock *f = calloc(1, sizeof *f);
+    f->X = 4560, f->Y = 6440, f->VX = 1.1, f->N = 1, f->condor = true, f->life = game_flockLife * 3;
+    g->flock = f;
+    double far = 0, was = 0;
+    int i = 0, jumps = 0, low = 0;
+    for (; g->flock != NULL; i++) {
+        game_Game_updateFlock(g);
+        if (g->flock != NULL) {
+            far = fmax(far, hypot(f->X - 4560, f->Y - 6440));
+            jumps += i > 0 && fabs(f->Z - was) > 0.5 + 1e-6;
+            was = f->Z;
+            low += f->Z < world_World_Surface(g->World, f->X, f->Y) + 20;
+        }
+    }
+    CHECK(low == 0, "the condor dipped into the land %d times", low);
+    CHECK(i >= game_flockLife * 3 - 1 && far < 400, "after %d ticks the condor is %.0f px from where it started", i,
+          far);
+    CHECK(jumps == 0, "the condor's height jumped %d times", jumps);
+    game_Game_free(g);
+}
+
 static void test_flock_keeps_one_height(void) {
     Game *g = game_New(7);
     int ticks = 0, jumps = 0;
@@ -3465,6 +3490,7 @@ int main(void) {
     RUN(test_look_faces_sunset);
     RUN(test_look_keeps_land);
     RUN(test_idle_looks_up);
+    RUN(test_condor_wheels);
     RUN(test_flock_keeps_one_height);
     RUN(test_walker_rounds_trunks);
     RUN(test_puddles);

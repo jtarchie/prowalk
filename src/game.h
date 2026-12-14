@@ -268,6 +268,7 @@ typedef struct {
     int N;
     int life;
     bool ravens; // a pair of ravens over dry land in place of the songbirds' V
+    bool condor; // rarely, over canyons: one huge bird wheeling slowly on a thermal
 } GameFlock;
 
 #define game_flockLife 600

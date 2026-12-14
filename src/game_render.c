@@ -367,9 +367,13 @@ static void drawFlock(Game *g, Image *img, int ox, int oy) {
         return;
     }
     // a raven rows slower than a songbird, and now and then one rolls over onto its back for a beat
-    const char *name = f->ravens ? "raven" : "bird";
-    int beat = f->ravens ? 14 : 8;
-    const ArtSprite *b = art_Creature(name, (g->Tick / beat % 2) ? "down" : "up");
+    const char *name = f->condor ? "condor" : f->ravens ? "raven" : "bird";
+    int beat = f->condor ? 40 : f->ravens ? 14 : 8;
+    // a condor glides: one slow beat now and then, wings held out the rest of the time
+    const char *frame = f->condor              ? (g->Tick % 600 < 80 && g->Tick / beat % 2 ? "down" : "up")
+                        : (g->Tick / beat % 2) ? "down"
+                                               : "up";
+    const ArtSprite *b = art_Creature(name, frame);
     double px = -f->VY / 1.6, py = f->VX / 1.6; // perpendicular: wings of the V
     for (int i = 0; i < f->N; i++) {
         double side = (double)(i % 2 * 2 - 1);

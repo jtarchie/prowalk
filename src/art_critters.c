@@ -23,6 +23,8 @@ static const Color fur_rabbit_[] = {ART_RGB(0x5c4a54), ART_RGB(0x8a7a78), ART_RG
 static const ArtRamp fur_rabbit = ART_RAMP_OF(fur_rabbit_);
 static const Color fur_raven_[] = {ART_RGB(0x14121a), ART_RGB(0x1e1c28), ART_RGB(0x2c2a3a), ART_RGB(0x40405a)};
 static const ArtRamp fur_raven = ART_RAMP_OF(fur_raven_);
+static const Color fur_condorBand_[] = {ART_RGB(0x8a8a96), ART_RGB(0xb8b8c2), ART_RGB(0xdcdce2)};
+static const ArtRamp fur_condorBand = ART_RAMP_OF(fur_condorBand_);
 static const Color fur_ringtail_[] = {ART_RGB(0x4a3e3e), ART_RGB(0x76665a), ART_RGB(0xa08c74), ART_RGB(0xc4b092),
                                       ART_RGB(0xdccaa8)};
 static const ArtRamp fur_ringtail = ART_RAMP_OF(fur_ringtail_);
@@ -410,6 +412,16 @@ static void defineCreatures(void) {
     art_setFrame("raven", "roll",
                  art_rows(ART_LIST("......B......", ".....BBB.....", "BB...BBB...BB", ".BBBB.B.BBBB.", "...BBBBBBB...",
                                    ".............")));
+
+    c = newCreature("condor", 0); // a broad flat plank of a bird, the pale bands under its wings showing
+    c->ramps['B'] = &fur_raven;
+    c->ramps['W'] = &fur_condorBand;
+    art_setFrame("condor", "up",
+                 art_rows(ART_LIST("..........B..........", "BBBBBBWWWBBBWWWBBBBBB", ".BBBBWWWBBBBBWWWBBBB.",
+                                   "........BBBBB........", ".........BBB.........")));
+    art_setFrame("condor", "down",
+                 art_rows(ART_LIST("..........B..........", "....BBWWWBBBWWWBB....", "..BBBWWBBBBBBBWWBBB..",
+                                   "BBB.....BBBBB.....BBB", ".........BBB.........")));
 
     c = newCreature("dog", 9);
     c->ramps['D'] = &fur_dog;

@@ -561,16 +561,44 @@ void game_Game_updateFlock(Game *g) {
                 f->N = 2; // ravens keep to pairs
                 f->ravens = true;
             }
-            f->life = game_flockLife;
+            if (g->wall > 0.2 && art_Hash(g->World->Seed + 74, g->Tick, 0) % 6 == 0) {
+                f->N = 1;
+                f->ravens = false;
+                f->condor = true;
+                f->X = g->Player.X - cos(a) * 160; // it rides a thermal over the canyon, so it starts near
+                f->Y = g->Player.Y - sin(a) * 160;
+            }
+            f->life = f->condor ? game_flockLife * 3 : game_flockLife;
             f->Z = world_World_Surface(g->World, f->X, f->Y) + 60; // drawn once before its first tick sets it
             g->flock = f;
         }
         return;
     }
     GameFlock *f = g->flock;
+    if (f->condor) {
+        double a = atan2(f->VY, f->VX) + 0.007, v = 1.1; // a slow wheel about 300 px across
+        f->VX = cos(a) * v;
+        f->VY = sin(a) * v;
+    }
     f->X = f->X + f->VX;
     f->Y = f->Y + f->VY;
-    int age = game_flockLife - f->life;
+    int age = (f->condor ? game_flockLife * 3 : game_flockLife) - f->life;
+    if (f->condor) {
+        // circling, it looks ahead nowhere in particular: one height for the whole wheel, clear of all of it
+        if (age == 0) {
+            double r = 1.1 / 0.007, cx = f->X - f->VY / 1.1 * r, cy = f->Y + f->VX / 1.1 * r, top = -HUGE_VAL;
+            for (int i = 0; i < 24; i++) {
+                double a = i * M_PI / 12;
+                top = fmax(top, world_World_Surface(g->World, cx + cos(a) * r, cy + sin(a) * r));
+            }
+            f->Z = top + 60;
+        }
+        if (--f->life <= 0) {
+            free(g->flock);
+            g->flock = NULL;
+        }
+        return;
+    }
     if (age % 8 == 0) {
         // one new sample at the far end; a new flock reads its whole line
         memmove(f->land, f->land + 1, sizeof f->land - sizeof f->land[0]);
