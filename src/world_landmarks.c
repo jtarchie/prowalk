@@ -46,6 +46,10 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
         l->Kind = world_LLookout;
         return;
     }
+    if (th->Dry > 0.7) {
+        l->Kind = world_LArch; // before the rest, so the rotation below, and every other place, stays as it was
+        return;
+    }
     for (int i = 0; i < 8; i++) {
         WorldLKind k = (WorldLKind)(world_LRuin + ((l->Var >> 56) + (uint64_t)i) % 8);
         bool ok = false;
@@ -57,19 +61,19 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
             ok = snow;
             break;
         case world_LRing:
-            ok = th->Wood > 0.5 && !snow;
+            ok = th->Wood > 0.5 && !snow && th->Dry < 0.3;
             break;
         case world_LLighthouse:
             ok = shoreNear(w, l, true);
             break;
         case world_LDen:
-            ok = (th->Wood > 0.3 || th->Autumn > 0.5) && !snow;
+            ok = (th->Wood > 0.3 || th->Autumn > 0.5) && !snow && th->Dry < 0.3;
             break;
         case world_LWreck:
             ok = shoreNear(w, l, false);
             break;
         case world_LOrchard:
-            ok = th->Wood < 0.35 && th->Gold < 0.5 && th->High < 0.3 && !snow;
+            ok = th->Wood < 0.35 && th->Gold < 0.5 && th->High < 0.3 && !snow && th->Dry < 0.3;
             break;
         default:
             break; // the lookout was tried first, above: rims are scarce
@@ -161,6 +165,7 @@ double world_Landmark_clearing(const WorldLandmark *l) {
     case world_LLookout: // open enough that the view is not behind a wall of pines
         return 62;
     case world_LRing:
+    case world_LArch:
         return 56;
     }
     return 28;
@@ -234,6 +239,12 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         vec_push(&out, st);
         break;
     }
+    case world_LArch:
+        vec_push(&out, at(l, world_Arch, -4, -30, l->Var)); // set back from the junction, so the trail looks through it
+        vec_push(&out, at(l, world_Hoodoo, -44, -18, l->Var + 1));
+        vec_push(&out, at(l, world_Hoodoo, 34, -38, l->Var + 2));
+        vec_push(&out, at(l, world_Hoodoo, 42, -26, l->Var + 3));
+        break;
     case world_LRing:
         for (int i = 0; i < 11; i++) { // beside the junction, not under it: nobody walks through a ring
             double a = (double)i / 11 * 2 * M_PI + 0.2;
@@ -300,7 +311,7 @@ const char *world_LKind_Name(WorldLKind k) {
     static const char *const names[] = {
         "",        "great oak",  "standing stones", "old tower", "hilltop bench", "shrine",        "maple grove",
         "",        "hollow log", "waterfall",       "ruin",      "hot spring",    "mushroom ring", "lighthouse",
-        "fox den", "wreck",      "orchard",         "lookout"};
+        "fox den", "wreck",      "orchard",         "lookout",   "arch"};
     return k < sizeof names / sizeof names[0] ? names[k] : "";
 }
 

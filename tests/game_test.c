@@ -341,6 +341,9 @@ static void test_wander_follows_trails(void) {
     const uint64_t seeds[3] = {3, 9, 20};
     for (int si = 0; si < 3; si++) {
         Game *g = game_New(seeds[si]);
+        if (seeds[si] == 20) {
+            g->Player.X = 1713, g->Player.Y = 688; // seed 20's old start, now in red rock, which starts skip
+        }
         int on = 0, n = 0, repeats = 0, nseen = 0, last[2] = {INT32_MAX, 0};
         int seenAt[256][2];
         for (int i = 0; i < 12 * 3600; i++) {
@@ -1568,6 +1571,9 @@ static void test_held_directions_keep_going(void) {
     } cs[4] = {{42, 1, 0}, {42, 0, -1}, {7, -1, 0}, {1234, 0, 1}};
     for (int i = 0; i < 4; i++) {
         Game *g = game_New(cs[i].seed);
+        if (cs[i].seed == 42) {
+            g->Player.X = 1131, g->Player.Y = -384; // seed 42's old start, now in red rock, which starts skip
+        }
         double x0 = g->Player.X, y0 = g->Player.Y;
         int wade = 0;
         for (int k = 0; k < 5 * 3600; k++) {
@@ -3088,7 +3094,10 @@ static void test_turn_view(void) {
 
 // test_pick_turned: in a turned view a tap at the walker's feet finds the ground they stand on.
 static void test_pick_turned(void) {
-    Game *g = game_New(1); // open ground: nothing hides the walker's feet from any side
+    Game *g = game_New(1);
+    g->Player.X = g->camX = 976.896,
+    g->Player.Y = g->camY = 863.8; // open ground, nothing hides the feet: seed 1's start before red rock
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
     GameRenderer *r = game_NewRenderer(480, 270);
     g->Wandering = false;
     for (int v = 0; v < 4; v++) {

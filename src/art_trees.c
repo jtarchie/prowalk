@@ -311,3 +311,100 @@ ArtSprite *art_SnowCap(const ArtSprite *s) {
     }
     return out;
 }
+
+static const Color juniper_[] = {ART_RGB(0x2a2838), ART_RGB(0x344040), ART_RGB(0x42564a), ART_RGB(0x5a6e54),
+                                 ART_RGB(0x7a8a64)};
+static const ArtRamp juniperR = ART_RAMP_OF(juniper_);
+static const Color sage_[] = {ART_RGB(0x4a4a50), ART_RGB(0x6a7066), ART_RGB(0x8a967e), ART_RGB(0xaab49a),
+                              ART_RGB(0xc8ceb4)};
+static const ArtRamp sageR = ART_RAMP_OF(sage_);
+
+// Juniper is squat and wind-bent: two or three twisted grey stems from one root, dark tufts low and wide.
+ArtSprite *art_Juniper(uint64_t seed) {
+    Rand rng = rand_pcg(seed, 41);
+    ArtSprite *s = art_newSprite(34, 26, 17, 24);
+    int lean = rand_intn(&rng, 2) ? 1 : -1;
+    clump cl[6];
+    int n = 0;
+    int stems = 2 + rand_intn(&rng, 2);
+    for (int k = 0; k < stems; k++) {
+        double x = 17, dir = (k - (stems - 1) / 2.0) * 0.6 + lean * 0.3;
+        int top = 12 + rand_intn(&rng, 5);
+        for (int y = 24; y >= top; y--) {
+            x += dir * (rand_float64(&rng) < 0.6 ? 1 : 0);
+            art_Sprite_set(s, (int)x, y, art_Ramp_At(&art_Bark, y > 21 ? 1 : 2 + k % 2));
+        }
+        for (int j = 0; j < 2 && n < 6; j++) {
+            clump c = {0};
+            c.x = x + (rand_float64(&rng) - 0.5) * 6;
+            c.y = top - 1 + (rand_float64(&rng) - 0.5) * 4;
+            c.r = 2.8 + rand_float64(&rng) * 1.8;
+            for (int e = 0; e < 12; e++) {
+                c.edge[e] = (rand_float64(&rng) - 0.5) * 0.6;
+            }
+            cl[n++] = c;
+        }
+    }
+    sortClumps(cl, n);
+    paintClumps(s, cl, n, &juniperR, seed, 6, 18);
+    s->ShadowRX = 10;
+    s->ShadowRY = 3;
+    s->ShadowOX = 2;
+    return s;
+}
+
+// Sage is a low silver-green mound of many small tufts, paler than any bush of the green lands.
+ArtSprite *art_Sage(uint64_t seed) {
+    Rand rng = rand_pcg(seed, 42);
+    ArtSprite *s = art_newSprite(18, 12, 9, 11);
+    clump cl[4];
+    int n = 3 + rand_intn(&rng, 2);
+    for (int i = 0; i < n; i++) {
+        clump c = {0};
+        c.x = (rand_float64(&rng) - 0.5) * 8 + 9;
+        c.y = (rand_float64(&rng) - 0.5) * 2 + 8;
+        c.r = 2.2 + rand_float64(&rng) * 1.3;
+        for (int j = 0; j < 12; j++) {
+            c.edge[j] = (rand_float64(&rng) - 0.5) * 0.6;
+        }
+        cl[i] = c;
+    }
+    sortClumps(cl, n);
+    paintClumps(s, cl, n, &sageR, seed, 4, 11);
+    return s;
+}
+
+// Hoodoo is a pillar of soft red rock pinched at several waists under a rounded pale cap, lit from the left.
+ArtSprite *art_Hoodoo(uint64_t seed) {
+    Rand rng = rand_pcg(seed, 43);
+    int h = 26 + rand_intn(&rng, 22);
+    double w = 3.5 + rand_float64(&rng) * 2;
+    double waves = 2 + rand_float64(&rng) * 1.5, ph = rand_float64(&rng) * 6;
+    ArtSprite *s = art_newSprite(26, h + 10, 13, h + 8);
+    int base = h + 8, capY = base - h;
+    for (int y = capY + 2; y <= base; y++) {
+        double u = (double)(base - y) / h;
+        double hw = w * (1.35 - 0.35 * u) * (0.8 + 0.25 * sin(u * waves * 2 * M_PI + ph)) +
+                    (art_Noise(seed, 0, (double)y / 2.5) - 0.5) * 1.2;
+        int band = (y + (int)(seed % 7)) / 3;
+        const ArtRamp *r = art_Hash(seed, band, 1) % 3 == 0 ? &art_Slick : &art_RedSand;
+        for (int x = (int)floor(13 - hw); x <= (int)ceil(13 + hw); x++) {
+            double t = (x - (13 - hw)) / (2 * hw);
+            art_Sprite_set(s, x, y, art_Ramp_Pick(r, 0.8 - t * 0.5, x, y, 0.2));
+        }
+    }
+    double cw = w * 1.1 + 1.5, ch = 2.6;
+    for (int y = capY - 3; y <= capY + 3; y++) {
+        for (int x = 0; x < 26; x++) {
+            double dx = (x - 13) / cw, dy = (y - capY) / ch;
+            if (dx * dx + dy * dy > 1) {
+                continue;
+            }
+            art_Sprite_set(s, x, y, art_Ramp_Pick(&art_Stone, 0.72 - dx * 0.25 - dy * 0.2, x, y, 0.2));
+        }
+    }
+    s->ShadowRX = (int)w + 3;
+    s->ShadowRY = 3;
+    s->ShadowOX = 3;
+    return s;
+}

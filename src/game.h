@@ -459,6 +459,7 @@ typedef struct {
     int dockCool; // the idle walker won't head for a dock (it was out of reach)
     VEC(gameFootprint) prints;
     double cold; // how cold it is where the walker stands
+    double dry;  // how dry: thins the haze over land far below
     double dawn; // dawn frost strength this frame
     double wet;  // how full the puddles are
     VEC(gameSplash) splashes;

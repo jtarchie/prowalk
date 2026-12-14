@@ -227,7 +227,8 @@ static void test_highlands_are_some_of_the_world(void) {
             if (th.High > 0.9) {
                 high++;
                 rock += s.Kind == art_KRock || s.Kind == art_KSnow;
-                CHECK(s.H >= world_SeaLevel, "water on a highland at %d,%d", x, y);
+                CHECK(s.H >= world_SeaLevel || th.Dry > 0.05, "water on a highland at %d,%d", x,
+                      y); // canyons run streams
             }
         }
     }
@@ -290,7 +291,7 @@ static void test_signs_point_at_places(void) {
 
 // test_rare_places: each rare place turns up, on land that suits it, and stays rarer than the ordinary landmarks.
 static void test_rare_places(void) {
-    int n[world_LLookout + 1] = {0}, plain = 0, rare = 0, looks[3] = {0};
+    int n[world_LArch + 1] = {0}, plain = 0, rare = 0, looks[3] = {0};
     for (uint64_t seed = 7; seed <= 9; seed++) {
         World *w = world_New(seed);
         for (int cy = -20; cy < 20; cy++) {
@@ -314,7 +315,7 @@ static void test_rare_places(void) {
                     looks[2] += k == world_Hall;
                     own += k == world_Gate || k == world_Hall || k == world_Column || k == world_Steam ||
                            k == world_Shroom || k == world_Lighthouse || k == world_Den || k == world_Wreck ||
-                           k == world_FruitTree;
+                           k == world_FruitTree || k == world_Arch;
                 }
                 vec_free(&ts);
                 CHECK(signs == 1, "kind %d at %d,%d has %d signposts", l.Kind, cx, cy, signs);
@@ -350,6 +351,9 @@ static void test_rare_places(void) {
                 case world_LDen:
                     CHECK(own == 1, "%d dens", own);
                     break;
+                case world_LArch:
+                    CHECK(own == 1 && th.Dry > 0.7, "an arch on land %.2f dry", th.Dry);
+                    break;
                 default:
                     CHECK(own == 0, "kind %d holds a rare place's things", l.Kind);
                 }
@@ -361,7 +365,7 @@ static void test_rare_places(void) {
         CHECK(home.Kind < world_LRuin, "seed %llu wakes beside rare place %d", (unsigned long long)seed, home.Kind);
         world_World_free(w);
     }
-    for (int k = world_LRuin; k <= world_LLookout; k++) {
+    for (int k = world_LRuin; k <= world_LArch; k++) {
         CHECK(n[k] > 0, "no %s in three worlds", world_LKind_Name((WorldLKind)k));
         CHECK(n[k] < plain / 5, "%d of %s to %d ordinary landmarks", n[k], world_LKind_Name((WorldLKind)k), plain);
     }
@@ -407,6 +411,38 @@ static void test_bridges(void) {
     CHECK(n > 50 && styles[world_BPlank] > 0 && styles[world_BArch] > 0, "too few bridges, or a style missing");
 }
 
+// test_red_rock: one dry climate field; where it is dry nothing freezes, the ground is red, and highland is cut by
+// canyons down to a floor near the water; walks never start in it.
+static void test_red_rock(void) {
+    int dry = 0, red = 0, cold = 0, canyons = 0, starts = 0;
+    for (uint64_t seed = 1; seed <= 6; seed++) {
+        World *w = world_New(seed);
+        for (int i = 0; i < 20000; i++) {
+            double x = (double)((i * 7919) % 30000) - 15000, y = (double)((i * 104729) % 30000) - 15000;
+            WorldTheme th;
+            ArtSample s = world_World_AtF(w, x, y, &th);
+            if (th.Dry < 0.95) {
+                continue;
+            }
+            dry++;
+            red += art_KindRed(s.Kind) || s.WaterH > s.H;
+            cold += th.Cold > 0.05 || s.Kind == art_KSnow || s.Kind == art_KIce || s.Snow > 0;
+            canyons += th.High > 0.95 && s.H < 6;
+        }
+        double sx, sy;
+        WorldTheme th;
+        world_World_Spawn(w, &sx, &sy);
+        world_World_AtF(w, sx, sy, &th);
+        starts += th.Dry < 0.05;
+        world_World_free(w);
+    }
+    CHECK(dry > 1000, "only %d deep red rock samples", dry);
+    CHECK(red == dry, "%d of %d deep red rock samples were not red ground or water", dry - red, dry);
+    CHECK(cold == 0, "%d deep red rock samples were cold, snowy or frozen", cold);
+    CHECK(canyons > 0, "no dry highland sample reached a canyon floor");
+    CHECK(starts == 6, "%d of 6 walks started in red rock", 6 - starts);
+}
+
 int main(void) {
     art_init();
     RUN(test_deterministic_across_visit_order);
@@ -421,5 +457,6 @@ int main(void) {
     RUN(test_signs_point_at_places);
     RUN(test_rare_places);
     RUN(test_bridges);
+    RUN(test_red_rock);
     return TEST_END();
 }

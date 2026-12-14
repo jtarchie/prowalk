@@ -1,0 +1,10 @@
+# The small arch scattered on slickrock: the big arch at seven tenths, so the one the signs point to stands out.
+_ring = cyl(14.7, 4, segs=32) | cut(cyl(9.5, 6, segs=32)) | rot(0, 90, 0) | move(0, 0, 14)
+_below = box(30, 60, 20) | move(0, 0, 4)
+_crown = cyl(8, 8, segs=32) | rot(0, 90, 0) | move(0, 1.4, 18.5)
+span = _ring | cut(_below) | cut(_crown)
+leg_l = sphere(1, segs=14) | scale(3.5, 3.9, 9) | move(0, 12, 7)
+leg_r = sphere(1, segs=14) | scale(2.8, 3.2, 8.4) | move(0, 0 - 12.2, 7)
+lump_a = sphere(1, segs=10) | scale(2.5, 3.2, 3.2) | move(0, 10.8, 20.3)
+mound_l = sphere(1, segs=14) | scale(5.6, 6.3, 2.8) | move(0, 12, 0)
+mound_r = sphere(1, segs=14) | scale(4.9, 5.6, 2.5) | move(0.7, 0 - 12, 0)

@@ -197,6 +197,7 @@ void game_Game_Update(Game *g, GameInput in) {
         world_World_AtF(g->World, g->Player.X, g->Player.Y, &th);
         g->cold = th.Cold;
         g->wood = th.Wood;
+        g->dry = th.Dry;
         game_Game_prunePrints(g, 0);
     }
     game_Game_updateWet(g);
@@ -234,6 +235,9 @@ const char *game_Game_Region(Game *g) {
     ArtSample s = world_World_AtF(g->World, g->Player.X, g->Player.Y, &th);
     if (s.Kind == art_KSnow || s.Kind == art_KIce) {
         return "snowy uplands";
+    }
+    if (th.Dry > 0.5) {
+        return th.High > 0.5 ? "canyon country" : "red rock";
     }
     if (th.High > 0.5) {
         return "highlands";

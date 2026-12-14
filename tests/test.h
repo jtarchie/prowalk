@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int test_failures;
 #define CHECK(cond, ...)                                                                                               \
@@ -18,6 +19,8 @@ static int test_failures;
 #define RUN(fn)                                                                                                        \
     do {                                                                                                               \
         int before_ = test_failures;                                                                                   \
+        if (getenv("TEST") && !strstr(#fn, getenv("TEST"))) /* TEST=name runs only the tests it names */               \
+            break;                                                                                                     \
         fn();                                                                                                          \
         fprintf(stderr, "%s %s\n", test_failures == before_ ? "ok  " : "FAIL", #fn);                                   \
     } while (0)

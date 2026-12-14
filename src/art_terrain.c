@@ -4,7 +4,36 @@
 #include <math.h>
 #include <stdlib.h>
 
-Color art_BankColor(ArtKind k, int wx, int f, int span) {
+// strata bands a red wall by height, so a band runs level along the wall whatever the column's top
+static Color strata(int wx, int h, double down) {
+    double g = ((double)h + (art_Noise(61, (double)wx / 40, (double)h / 9) - 0.5) * 3) / 7;
+    int band = (int)floor(g);
+    double ink = (art_Noise(62, (double)wx / 5, (double)h / 1.5) - 0.5) * 0.1 - down * 0.25;
+    const ArtRamp *r = art_Hash(63, band, 0) % 3 == 0 ? &art_Slick : &art_RedSand;
+    return art_Ramp_Pick(r, 0.6 + ink + (double)(band & 1) * 0.06, wx, h, 0.3);
+}
+
+// redGround is red sand or slickrock seen from above; a steep slope is a wall, so it wears the wall's strata.
+static Color redGround(ArtSample s, int wx, int wy, double dx, double dy, double lit, double wob) {
+    if (fabs(dy) > 2.2 || fabs(dx) > 3) {
+        return strata(wx, (int)s.H, 0.2);
+    }
+    if (s.Kind == art_KRedSand) {
+        double v = 0.58 + lit * 0.9 + wob + (art_Noise(64, (double)wx / 18, (double)wy / 14) - 0.5) * 0.12;
+        return art_Ramp_Pick(&art_RedSand, v, wx, wy, 0.2);
+    }
+    // smooth domes: broad soft light and faint cross-bedding lines
+    double v = 0.56 + lit * 1.3 + (art_Noise(65, (double)wx / 26, (double)wy / 20) - 0.5) * 0.14;
+    if (art_posmod(wy + (int)(art_Noise(66, (double)wx / 30, (double)wy / 30) * 40), 9) == 0) {
+        v -= 0.06;
+    }
+    return art_Ramp_Pick(&art_Slick, v, wx, wy, 0.15);
+}
+
+Color art_BankColor(ArtKind k, int wx, int f, int span, int h) {
+    if (art_KindRed(k)) {
+        return strata(wx, h, (double)f / (double)span);
+    }
     const ArtRamp *r = &art_Dirt;
     switch (k) {
     case art_KRock:
@@ -31,6 +60,9 @@ Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy) {
     // band edges wander with low-frequency noise instead of a dither grid, so fields read painted
     double wob = (art_Noise(27, (double)wx / 5, (double)wy / 4) - 0.5) * 0.06;
     switch (s.Kind) {
+    case art_KRedSand:
+    case art_KSlick:
+        return redGround(s, wx, wy, dx, dy, lit, wob);
     case art_KSand: {
         double v = 0.62 + lit * 0.6 + wob;
         if (art_Rand01(13, wx, wy) < 0.04) {

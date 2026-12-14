@@ -1,0 +1,11 @@
+# A sandstone arch: a span that thins toward its crown on two bulky weathered legs, rising from slickrock mounds.
+_ring = cyl(21, 5.5, segs=40) | cut(cyl(13.5, 8, segs=40)) | rot(0, 90, 0) | move(0, 0, 20)
+_below = box(40, 80, 30) | move(0, 0, 5)
+_crown = cyl(11.5, 10, segs=40) | rot(0, 90, 0) | move(0, 2, 26.5)
+span = _ring | cut(_below) | cut(_crown)
+leg_l = sphere(1, segs=16) | scale(5, 5.5, 13) | move(0, 17, 10)
+leg_r = sphere(1, segs=16) | scale(4, 4.5, 12) | move(0, 0 - 17.5, 10)
+lump_a = sphere(1, segs=12) | scale(3.5, 4.5, 4.5) | move(0, 15.5, 29)
+lump_b = sphere(1, segs=12) | scale(3, 3.5, 3.5) | move(0, 0 - 13.5, 32)
+mound_l = sphere(1, segs=16) | scale(8, 9, 4) | move(0, 17, 0)
+mound_r = sphere(1, segs=16) | scale(7, 8, 3.5) | move(1, 0 - 17, 0)

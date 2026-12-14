@@ -151,9 +151,12 @@ bool game_same(WorldThing a, WorldThing b) { return a.Kind == b.Kind && a.WX == 
 static const uint8_t hazeRGB[3] = {0xC4, 0xB4, 0xCC};
 
 // hazeOf is how hazy something standing on ground of height h looks from ground at camZ.
-static int hazeOf(double camZ, double h) {
-    return iclamp((int)((camZ - h - hazeFrom) * hazeFull / hazeSpan), 0, hazeFull);
+static int hazeOf(double camZ, double h, int full) {
+    return iclamp((int)((camZ - h - hazeFrom) * full / hazeSpan), 0, full);
 }
+
+// hazeMost is the haze's strength where the walker stands: dry air is clear, so canyon walls keep their colour.
+static int hazeMost(const Game *g) { return (int)(hazeFull * (1 - 0.7 * g->dry)); }
 
 static inline void hazePx(uint8_t *px, int k) {
     for (int c = 0; c < 3; c++) {
@@ -175,6 +178,7 @@ static void hazeBand(void *ctx, int y0, int y1) {
     int W = rect_dx(j->img->rect);
     // in quarter px and whole numbers: this touches every pixel, and nearly all of them only need the one comparison
     int cam4 = (int)(j->g->camZ * 4), from4 = (int)(hazeFrom * 4), span4 = (int)(hazeSpan * 4);
+    int full = hazeMost(j->g);
     for (int y = y0; y < y1; y++) {
         const int32_t *rows = j->d->Row + (size_t)y * (size_t)W;
         uint8_t *px = j->img->pix + (size_t)y * (size_t)j->img->stride;
@@ -182,7 +186,7 @@ static void hazeBand(void *ctx, int y0, int y1) {
         for (int x = 0; x < W; x++) {
             int below4 = line4 - rows[x] * 3; // 3 quarters: a world row is art_Squash of a screen row
             if (below4 > 0) {
-                hazePx(px + x * 4, imin(hazeFull, below4 * hazeFull / span4));
+                hazePx(px + x * 4, imin(full, below4 * full / span4));
             }
         }
     }
@@ -539,7 +543,8 @@ static void terrainBand(void *ctx, int band) {
                     cc = bridgeFace(ch, i, wx, wy, py - y);
                 } else if (water || py <= y + 1) {
                 } else if (span > 8) {
-                    cc = art_BankColor(ch->kind[i], wx, py - y, span); // a tall face: exposed earth
+                    cc = art_BankColor(ch->kind[i], wx, py - y, span,
+                                       (int)ch->surf[i] - (py - y)); // a tall face: exposed earth
                 } else if (span > 2) {
                     // a short face on a mid-steep slope is the same ground turned from the sun; earth here hatched
                     // in stripes
@@ -767,7 +772,7 @@ __attribute__((always_inline)) static inline bool paintCell(const terrainJob *j,
             cc = bridgeFace(ch, i, wx, wy, py - y);
         } else if (water || py <= y + 1) {
         } else if (span > 8) {
-            cc = art_BankColor(ch->kind[i], wx, py - y, span);
+            cc = art_BankColor(ch->kind[i], wx, py - y, span, (int)ch->surf[i] - (py - y));
         } else if (span > 2) {
             cc = art_Darken(c, 0.025 * (double)(py - y) + 0.1);
         }
@@ -1373,7 +1378,7 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     vec_push(&g->ds, wk);
     for (int i = 0; hazy && i < g->ds.len; i++) {
         gameDrawable *e = &g->ds.data[i];
-        e->haze = hazeOf(g->camZ, (double)e->row * art_Squash - (double)(oy + e->y)); // by the ground it stands on
+        e->haze = hazeOf(g->camZ, (double)e->row * art_Squash - (double)(oy + e->y), hazeMost(g)); // by its ground
     }
     stableSort(g->ds.data, g->ds.len);
     size_t nrows = (size_t)W * (size_t)H;

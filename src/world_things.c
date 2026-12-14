@@ -54,6 +54,30 @@ WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, in
         t.Flip = even;
     } else if (depth > 0 || sm.Kind == art_KIce) {
         // Go's two empty arms merged (snow and ice are exclusive kinds), so water and ice never reach the land cases
+    } else if (art_KindRed(sm.Kind)) {
+        // red rock: sage and juniper on the sand, little on bare slickrock, hoodoos in clusters, the odd arch
+        bool sand = sm.Kind == art_KRedSand;
+        if (!sand && r > 0.9993 && th.Dry > 0.8) {
+            t.Kind = world_Archlet;
+        } else if (g > grove - 0.1 && r < (sand ? 0.035 : 0.01)) {
+            t.Kind = world_Juniper;
+        } else if (r < (sand ? 0.1 : 0.02)) {
+            t.Kind = world_Sage;
+            t.Shadow = false;
+        } else if (r > 0.1 && r < 0.104) {
+            t.Kind = world_Boulder;
+        } else if (r > 0.104 && r < 0.112 && f > 0.5) {
+            t.Kind = world_Hoodoo;
+        } else if (r > 0.13 && r < 0.134 && th.High > 0.6) {
+            t.Kind = world_Bighorn;
+            t.Flip = even;
+        } else if (r > 0.134 && r < 0.137) {
+            t.Kind = world_Jackrabbit;
+            t.Flip = even;
+        } else if (r > 0.137 && r < 0.1385) {
+            t.Kind = world_Coyote;
+            t.Flip = even;
+        }
     } else if (sm.Kind == art_KSnow) {
         // under snow only evergreens, the odd stone and hardy animals show
         t.Snowy = true;
@@ -112,6 +136,23 @@ WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, in
         t.Kind = world_Marmot;
         t.Flip = even;
     }
+    if (th.Dry > 0.25 && !art_KindRed(sm.Kind)) {
+        // where red rock fades into green land, its plants come first: no oak or flowers beside a hoodoo
+        switch (t.Kind) {
+        case world_Broadleaf:
+        case world_Conifer:
+            t.Kind = world_Juniper;
+            break;
+        case world_Bush:
+        case world_Flowers:
+        case world_Tuft:
+            t.Kind = world_Sage;
+            t.Shadow = false;
+            break;
+        default:
+            break;
+        }
+    }
     return t;
 }
 
@@ -127,10 +168,13 @@ const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
     case world_Deer:
     case world_Fox:
     case world_Goat:
+    case world_Bighorn:
+    case world_Coyote:
         n[0] = 3;
         return deer;
     case world_Rabbit:
     case world_Hare:
+    case world_Jackrabbit:
         n[0] = 4;
         return rabbit;
     case world_Marmot:
@@ -155,6 +199,11 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     case world_Wreck:
     case world_Gate:
     case world_Hall:
+    case world_Arch:
+    case world_Archlet:
+    case world_Bighorn:
+    case world_Jackrabbit:
+    case world_Coyote:
     case world_Boat:
     case world_Deer:
     case world_Rabbit:
@@ -192,6 +241,12 @@ const char *world_Kind_Creature(WorldKind k) {
         return "squirrel";
     case world_Hare:
         return "hare";
+    case world_Bighorn:
+        return "bighorn";
+    case world_Jackrabbit:
+        return "jackrabbit";
+    case world_Coyote:
+        return "coyote";
     default:
         return NULL;
     }
@@ -210,6 +265,12 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Conifer(t->Var, false);
     case world_Bush:
         return art_Bush(t->Var, leaves);
+    case world_Juniper:
+        return art_Juniper(t->Var);
+    case world_Sage:
+        return art_Sage(t->Var);
+    case world_Hoodoo:
+        return art_Hoodoo(t->Var);
     case world_Flowers:
         return art_Flowers(t->Var);
     case world_Tuft:
@@ -231,7 +292,9 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Den:
     case world_Wreck:
     case world_Gate:
-    case world_Hall: {
+    case world_Hall:
+    case world_Arch:
+    case world_Archlet: {
         int turn = 0;
         const char *model = world_Thing_Model(t, &turn); // own statement: argument order is the compiler's choice
         return art_Turned(model, "rest", turn);
@@ -305,6 +368,13 @@ const char *world_Thing_Model(const WorldThing *self, int *turn) {
     case world_Hall:
         *turn = (int)((self->Var >> 24) % art_Turns);
         return "hall";
+    case world_Arch:
+    case world_Archlet: {
+        // end-on an arch is a lone pillar, so it stands within a few turns of square to the camera
+        int lean = self->Kind == world_Arch ? 0 : (int)((self->Var >> 24) % 9) - 4;
+        *turn = ((int)((self->Var >> 32) % 2) * art_Turns / 2 + lean + art_Turns) % art_Turns;
+        return self->Kind == world_Arch ? "arch" : "archlet";
+    }
     default:
         return NULL;
     }
@@ -326,7 +396,14 @@ static double trunkR(WorldKind k) {
     case world_GiantOak:
         return 8;
     case world_Conifer:
+    case world_Juniper:
         return 1.5;
+    case world_Hoodoo:
+        return 5;
+    case world_Arch:
+        return 4; // each leg: addTrunk sets them either side of the span
+    case world_Archlet:
+        return 3;
     default:
         return 0;
     }
@@ -334,7 +411,17 @@ static double trunkR(WorldKind k) {
 
 static int addTrunk(WorldThing t, double x0, double y0, double x1, double y1, WorldTrunk *out, int n) {
     if (n < world_TrunkMax && trunkR(t.Kind) > 0 && t.WX >= x0 && t.WX <= x1 && t.WY >= y0 && t.WY <= y1) {
-        out[n++] = (WorldTrunk){t.WX, t.WY, trunkR(t.Kind), t.Var};
+        if (t.Kind != world_Arch && t.Kind != world_Archlet) {
+            out[n++] = (WorldTrunk){t.WX, t.WY, trunkR(t.Kind), t.Var};
+            return n;
+        }
+        int turn = 0;
+        world_Thing_Model(&t, &turn);
+        double half = t.Kind == world_Arch ? 17 : 12; // how far each leg stands from the middle of the span
+        double a = turn * 2 * M_PI / art_Turns, lx = half * cos(a), ly = -half * sin(a); // legs lie across its facing
+        for (int s = -1; s <= 1 && n < world_TrunkMax; s += 2) {
+            out[n++] = (WorldTrunk){t.WX + s * lx, t.WY + s * ly, trunkR(t.Kind), t.Var};
+        }
     }
     return n;
 }

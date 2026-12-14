@@ -11,6 +11,7 @@
 typedef struct {
     double Gold, Wood, Autumn, Cold;
     double High; // 0 lowland … 1 on a highland shelf
+    double Dry;  // 0 … 1 deep in red rock: one climate field, so dry land and frozen land never meet
 } WorldTheme;
 
 // WorldBridge carries a trail straight over water too deep to wade, from bank to bank.
@@ -27,7 +28,7 @@ enum { world_BStones, world_BPlank, world_BArch };
 typedef struct {
     uint64_t Seed;
     Map nodes, lms, edges, docks;
-    double corners[4][7];
+    double corners[4][8];
     int lastGX, lastGY;
     bool lastOK;
     WorldBridge br[128]; // the bridges of every trail that can pass the landmark cell last asked about, and nearby
@@ -100,7 +101,15 @@ enum {
     world_FruitTree,
     world_Gate, // a ruin's gateway; a model, like the hall corner
     world_Hall,
-    world_Rail, // a slice of a bridge's side, Var 1 for stone and 2 for a post; placed by bake, not the world
+    world_Rail,    // a slice of a bridge's side, Var 1 for stone and 2 for a post; placed by bake, not the world
+    world_Juniper, // red rock's tree: squat and wind-bent
+    world_Sage,
+    world_Hoodoo,
+    world_Arch,    // a model: its span has a facing; the big one stands at a rare place
+    world_Archlet, // the small arches scattered on slickrock
+    world_Bighorn, // red rock's animals: canyon ledges, open sand, out at night
+    world_Jackrabbit,
+    world_Coyote,
 };
 
 // WorldThing is one scattered object; it is fully described by its cell, so revisits match exactly.
@@ -153,6 +162,7 @@ enum {
     world_LWreck, // lies at FX, FY in the shallows
     world_LOrchard,
     world_LLookout,
+    world_LArch, // deep in red rock: the big arch the signs point to
 };
 
 #define world_LmW 640

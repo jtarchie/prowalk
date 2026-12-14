@@ -69,6 +69,9 @@ static const gameSpecies species[] = {
     [world_Fox] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true},
     [world_Duck] = {50, 0.5, 0.15, 20, 40, 240, 3, anyTime, straight, .file = true, .wet = true, .water = true},
     [world_Goat] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true},
+    [world_Bighorn] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true},
+    [world_Jackrabbit] = {60, 1.3, 0.35, 25, 30, 120, 0, anyTime, zig, .friendly = true},
+    [world_Coyote] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true},
     [world_Marmot] = {55, .burrow = true},
     [world_Heron] = {60, 0.5, 0.1, 15, 25, 600, 0, anyTime, straight, .wet = true, .wade = true},
     [world_Squirrel] = {70, 1.5, 0.5, 20, 25, 90, 0, anyTime, tree, .watch = false},
@@ -436,6 +439,7 @@ const char *game_Actor_Frame(const GameActor *a) {
     switch (a->T.Kind) {
     case world_Rabbit:
     case world_Hare:
+    case world_Jackrabbit:
         return ((int)(a->dist / 6) % 2) ? "idle" : "hop";
     case world_Heron:
         return ((int)(a->dist / 5) % 2) ? "idle" : "step";

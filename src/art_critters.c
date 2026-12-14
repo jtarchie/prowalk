@@ -2,6 +2,7 @@
 #include "art_internal.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +21,17 @@ static const ArtRamp fur_antler = ART_RAMP_OF(fur_antler_);
 static const Color fur_rabbit_[] = {ART_RGB(0x5c4a54), ART_RGB(0x8a7a78), ART_RGB(0xae9e94), ART_RGB(0xccbeb0),
                                     ART_RGB(0xe6dccc)};
 static const ArtRamp fur_rabbit = ART_RAMP_OF(fur_rabbit_);
+static const Color fur_bighorn_[] = {ART_RGB(0x5a3a3a), ART_RGB(0x8a5e48), ART_RGB(0xb08460), ART_RGB(0xcca67c),
+                                     ART_RGB(0xe2c69c)};
+static const ArtRamp fur_bighorn = ART_RAMP_OF(fur_bighorn_);
+static const Color fur_horn_[] = {ART_RGB(0x6a5248), ART_RGB(0x9a8068), ART_RGB(0xc4ae8e), ART_RGB(0xe0d0b0)};
+static const ArtRamp fur_horn = ART_RAMP_OF(fur_horn_);
+static const Color fur_jack_[] = {ART_RGB(0x5a4646), ART_RGB(0x8a7262), ART_RGB(0xb09a80), ART_RGB(0xcebc9e),
+                                  ART_RGB(0xe6d8bc)};
+static const ArtRamp fur_jack = ART_RAMP_OF(fur_jack_);
+static const Color fur_coyote_[] = {ART_RGB(0x4a3a40), ART_RGB(0x76605a), ART_RGB(0xa08670), ART_RGB(0xc2a888),
+                                    ART_RGB(0xdcc8a6)};
+static const ArtRamp fur_coyote = ART_RAMP_OF(fur_coyote_);
 static const Color fur_pink_[] = {ART_RGB(0xa8687a), ART_RGB(0xd4949c), ART_RGB(0xf0bcbc)};
 static const ArtRamp fur_pink = ART_RAMP_OF(fur_pink_);
 static const Color fur_duckG_[] = {ART_RGB(0x1e4040), ART_RGB(0x2a6450), ART_RGB(0x3e8a5e), ART_RGB(0x6ab070)};
@@ -76,7 +88,7 @@ typedef struct {
     bool masonry; // its stone is coursed: joints are drawn on, since a model has only shapes
 } creature;
 
-static creature creatures[24];
+static creature creatures[32];
 static int ncreatures;
 static ArtSprite *nobody;
 
@@ -84,13 +96,14 @@ static ArtSprite *nobody;
 static const struct {
     const char *name;
     const artTurns *t;
-} turned[] = {{"walker", &art_walkerTurns}, {"fox", &art_foxTurns},     {"deer", &art_deerTurns},
-              {"rabbit", &art_rabbitTurns}, {"hare", &art_rabbitTurns}, {"goat", &art_goatTurns},
-              {"marmot", &art_marmotTurns}, {"heron", &art_heronTurns}, {"squirrel", &art_squirrelTurns},
-              {"duck", &art_duckTurns},     {"dog", &art_dogTurns},     {"rowboat", &art_rowboatTurns},
-              {"bench", &art_benchTurns},   {"log", &art_logTurns},     {"signarm", &art_signarmTurns},
-              {"den", &art_denTurns},       {"wreck", &art_wreckTurns}, {"gate", &art_gateTurns},
-              {"hall", &art_hallTurns}};
+} turned[] = {{"walker", &art_walkerTurns},   {"fox", &art_foxTurns},           {"deer", &art_deerTurns},
+              {"rabbit", &art_rabbitTurns},   {"hare", &art_rabbitTurns},       {"goat", &art_goatTurns},
+              {"marmot", &art_marmotTurns},   {"heron", &art_heronTurns},       {"squirrel", &art_squirrelTurns},
+              {"duck", &art_duckTurns},       {"dog", &art_dogTurns},           {"rowboat", &art_rowboatTurns},
+              {"bench", &art_benchTurns},     {"log", &art_logTurns},           {"signarm", &art_signarmTurns},
+              {"den", &art_denTurns},         {"wreck", &art_wreckTurns},       {"gate", &art_gateTurns},
+              {"hall", &art_hallTurns},       {"arch", &art_archTurns},         {"archlet", &art_archletTurns},
+              {"bighorn", &art_bighornTurns}, {"jackrabbit", &art_rabbitTurns}, {"coyote", &art_foxTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -140,6 +153,10 @@ void art_setFrame(const char *name, const char *frame, ArtRows rows) {
 }
 
 static creature *newCreature(const char *name, int shadow) {
+    if (ncreatures == (int)(sizeof creatures / sizeof creatures[0])) {
+        fprintf(stderr, "art: more creatures than the table holds\n");
+        abort();
+    }
     creature *c = &creatures[ncreatures++];
     c->name = name;
     c->shadow = shadow;
@@ -235,6 +252,13 @@ static void defineCreatures(void) {
         s->ramps['f'] = &art_Stone;
         s->ramps['g'] = &art_Leaf;
     }
+    static const char *const arches[2] = {"arch", "archlet"};
+    for (int i = 0; i < 2; i++) {
+        s = newCreature(arches[i], 24); // pale slickrock, so it stands out from the red sand round it
+        s->ramps['a'] = &art_Slick;
+        s->ramps['l'] = &art_Slick;
+        s->ramps['b'] = &art_Slick;
+    }
     s = newCreature("wreck", 0);
     s->ramps['h'] = &wood_wreck;
     s->flat['i'] = "2a2028";
@@ -280,6 +304,31 @@ static void defineCreatures(void) {
     c->ramps['E'] = &fur_rabbit;
     c->ramps['b'] = &fur_rabbit;
     c->ramps['H'] = &fur_antler;
+    c->ramps['s'] = &fur_sock;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+
+    c = newCreature("bighorn", 10);
+    c->ramps['G'] = &fur_bighorn;
+    c->ramps['T'] = &fur_bighorn;
+    c->ramps['C'] = &fur_cream;
+    c->ramps['E'] = &fur_bighorn;
+    c->ramps['H'] = &fur_horn;
+    c->ramps['s'] = &fur_sock;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+
+    c = newCreature("jackrabbit", 6); // the rabbit in desert grey-tan
+    c->ramps['R'] = &fur_jack;
+    c->ramps['P'] = &fur_pink;
+    c->ramps['C'] = &fur_cream;
+    c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+
+    c = newCreature("coyote", 11); // the fox in grey-tawny
+    c->ramps['F'] = &fur_coyote;
+    c->ramps['T'] = &fur_coyote;
+    c->ramps['C'] = &fur_cream;
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
     c->flat['n'] = "2a1e26";

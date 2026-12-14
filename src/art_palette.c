@@ -28,6 +28,12 @@ const ArtRamp art_Stone = ART_RAMP_OF(stone_);
 static const Color sand_[] = {ART_RGB(0x8e7068), ART_RGB(0xb4947c), ART_RGB(0xd4b68e), ART_RGB(0xead4a8),
                               ART_RGB(0xf8ecca)};
 const ArtRamp art_Sand = ART_RAMP_OF(sand_);
+static const Color redSand_[] = {ART_RGB(0x4e2a3a), ART_RGB(0x74343a), ART_RGB(0x9a4a3c), ART_RGB(0xbc6440),
+                                 ART_RGB(0xd2824e), ART_RGB(0xe2a468), ART_RGB(0xf0c890)};
+const ArtRamp art_RedSand = ART_RAMP_OF(redSand_);
+static const Color slick_[] = {ART_RGB(0x5a3446), ART_RGB(0x864a4c), ART_RGB(0xae6a56), ART_RGB(0xcc8e68),
+                               ART_RGB(0xe0b082), ART_RGB(0xeecca0), ART_RGB(0xf8e4c0)};
+const ArtRamp art_Slick = ART_RAMP_OF(slick_);
 static const Color water_[] = {ART_RGB(0x3e4a78), ART_RGB(0x48628e), ART_RGB(0x5a80a8), ART_RGB(0x70a0c0),
                                ART_RGB(0x92c0d0), ART_RGB(0xc2e0de), ART_RGB(0xf2f6ea)};
 const ArtRamp art_Water = ART_RAMP_OF(water_);

@@ -155,11 +155,11 @@ void game_Game_footstep(Game *g, double before) {
         return; // wading is silent: a splash every step was more noise than water
     } else if (s.Kind == art_KSnow) {
         gr = sound_Crunch; // a path under snow still crunches
-    } else if (s.Kind == art_KIce || s.Kind == art_KRock) {
+    } else if (s.Kind == art_KIce || s.Kind == art_KRock || s.Kind == art_KSlick) {
         gr = sound_Stone; // hard ground clacks
     } else if (world_World_PathDist(g->World, p->X, p->Y) < world_World_PathWidth(g->World, p->X, p->Y) + 1) {
         gr = sound_Path;
-    } else if (s.Kind == art_KSand) {
+    } else if (s.Kind == art_KSand || s.Kind == art_KRedSand) {
         gr = sound_Sand;
     }
     vec_push(&g->Steps, gr);

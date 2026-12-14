@@ -54,7 +54,7 @@ Image *art_Upscale(const Image *img, int k); // caller frees with image_free
 // ---------- palette.go ----------
 
 extern const ArtRamp art_Grass, art_GoldGrass, art_Leaf, art_Autumn, art_Pine, art_Bark, art_Dirt, art_Stone, art_Sand,
-    art_Water, art_Snow, art_Ice;
+    art_RedSand, art_Slick, art_Water, art_Snow, art_Ice;
 #define art_Petals_len 5
 extern const char *const art_Petals[art_Petals_len][2];
 
@@ -68,8 +68,12 @@ enum {
     art_KWater,
     art_KRock,
     art_KSnow,
-    art_KIce, // frozen pond: walkable, flat at the water line
+    art_KIce,     // frozen pond: walkable, flat at the water line
+    art_KRedSand, // red rock country: sand between the stone
+    art_KSlick,   // bare sandstone; its steep faces show strata
 };
+
+static inline bool art_KindRed(ArtKind k) { return k == art_KRedSand || k == art_KSlick; }
 
 // ArtSample is one world pixel: ground height, surface material, and water surface height (water if WaterH > H).
 typedef struct {
@@ -84,7 +88,7 @@ typedef struct {
 
 #define art_Squash 0.75 // world depth → screen rows (¾ view)
 
-Color art_BankColor(ArtKind k, int wx, int f, int span);
+Color art_BankColor(ArtKind k, int wx, int f, int span, int h); // h: the face pixel's own height, for strata
 Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy);
 extern const Color art_FrostColor;
 Color art_Frosted(Color c, double k);
@@ -114,6 +118,9 @@ void art_RainStreaks(Image *img, uint64_t seed, int n, double wind);
 ArtSprite *art_Broadleaf(uint64_t seed, ArtRamp leaves);
 ArtSprite *art_GiantTree(uint64_t seed, ArtRamp leaves);
 ArtSprite *art_Bush(uint64_t seed, ArtRamp leaves);
+ArtSprite *art_Juniper(uint64_t seed);
+ArtSprite *art_Sage(uint64_t seed);
+ArtSprite *art_Hoodoo(uint64_t seed);
 ArtSprite *art_Conifer(uint64_t seed, bool snowy);
 ArtSprite *art_SnowCap(const ArtSprite *s);
 
