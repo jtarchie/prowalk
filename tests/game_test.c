@@ -2115,6 +2115,30 @@ static void test_chosen_rest_keeps_shore(void) {
     freeBoth(g, r);
 }
 
+// a rest the player chose never ends by itself, so switching auto on has to stand the walker up
+static void test_auto_on_stands(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Sitting, "E should sit");
+    game_Game_Update(g, (GameInput){.ToggleWander = true});
+    run(g, 60, (GameInput){0});
+    CHECK(g->Wandering && !g->Player.Sitting, "auto on while seated: wandering %d sitting %d", g->Wandering,
+          g->Player.Sitting);
+    game_Game_free(g);
+}
+
+// idling through a chosen rest keeps it, and doesn't claim auto mode while sitting there
+static void test_chosen_rest_not_auto(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    game_Game_Update(g, (GameInput){.Sit = true});
+    run(g, 120 * 60, (GameInput){0});
+    CHECK(g->Player.Sitting && !g->Wandering, "two idle minutes on a chosen rest: sitting %d wandering %d",
+          g->Player.Sitting, g->Wandering);
+    game_Game_free(g);
+}
+
 static Game *benchGame(WorldThing *b);
 
 static void quiet(Game *g, int n) {
@@ -3380,6 +3404,8 @@ int main(void) {
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);
     RUN(test_chosen_rest_keeps_shore);
+    RUN(test_auto_on_stands);
+    RUN(test_chosen_rest_not_auto);
     RUN(test_look_up);
     RUN(test_look_up_holds);
     RUN(test_same_sky);

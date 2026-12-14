@@ -120,12 +120,16 @@ void game_Game_Update(Game *g, GameInput in) {
     if (in.ToggleWander) {
         g->Wandering = !g->Wandering;
         g->idle = 0;
+        if (g->Wandering && g->Player.Sitting) {
+            game_Game_stand(g); // a chosen rest has no end of its own: auto on means walk on
+        }
     } else if (manual) {
         g->Wandering = false;
         g->idle = 0;
     } else {
         g->idle++;
-        if (g->idle > idleToWander && !game_Game_animalComing(g) && !(g->Player.Rowing && g->chose)) {
+        if (g->idle > idleToWander && !game_Game_animalComing(g) &&
+            !((g->Player.Rowing || g->Player.Sitting) && g->chose)) {
             g->Wandering = true;
         }
     }
