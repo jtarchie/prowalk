@@ -203,6 +203,7 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     case world_Wreck:
     case world_Gate:
     case world_Hall:
+    case world_Cabin:
     case world_Arch:
     case world_Archlet:
     case world_Bighorn:
@@ -279,6 +280,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Hoodoo(t->Var);
     case world_RockArt:
         return art_RockArt(t->Var);
+    case world_OreCart:
+        return art_OreCart(t->Var);
     case world_Flowers:
         return art_Flowers(t->Var);
     case world_Tuft:
@@ -301,6 +304,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Wreck:
     case world_Gate:
     case world_Hall:
+    case world_Cabin:
     case world_Arch:
     case world_Archlet: {
         int turn = 0;
@@ -376,6 +380,9 @@ const char *world_Thing_Model(const WorldThing *self, int *turn) {
     case world_Hall:
         *turn = (int)((self->Var >> 24) % art_Turns);
         return "hall";
+    case world_Cabin:
+        *turn = 0; // its door to the camera and the trail
+        return "cabin";
     case world_Arch:
     case world_Archlet: {
         // end-on an arch is a lone pillar, so it stands within a few turns of square to the camera
@@ -411,6 +418,10 @@ static double trunkR(WorldKind k) {
         return 5;
     case world_RockArt:
         return 9;
+    case world_Cabin:
+        return 11; // ponytail: one circle for a box of a house; give it its walls if the walker clips a corner
+    case world_OreCart:
+        return 4;
     case world_Arch:
         return 4; // each leg: addTrunk sets them either side of the span
     case world_Archlet:
@@ -451,7 +462,7 @@ int world_World_Trunks(World *w, double x0, double y0, double x1, double y1, Wor
              lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
             if ((l.Kind != world_LOak && l.Kind != world_LMaples && l.Kind != world_LOrchard && l.Kind != world_LArch &&
-                 l.Kind != world_LRockArt) ||
+                 l.Kind != world_LRockArt && l.Kind != world_LCabin) ||
                 l.X < x0 - 60 || l.X > x1 + 60 || l.Y < y0 - 60 || l.Y > y1 + 60) {
                 continue;
             }

@@ -122,6 +122,7 @@ ArtSprite *art_Juniper(uint64_t seed);
 ArtSprite *art_Sage(uint64_t seed);
 ArtSprite *art_Hoodoo(uint64_t seed);
 ArtSprite *art_RockArt(uint64_t seed);
+ArtSprite *art_OreCart(uint64_t seed);
 ArtSprite *art_Conifer(uint64_t seed, bool snowy);
 ArtSprite *art_SnowCap(const ArtSprite *s);
 

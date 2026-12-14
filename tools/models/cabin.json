@@ -1,0 +1,4 @@
+{"cols": 44, "rows": 44, "below": 14, "elev": 25,
+ "letters": {"wall": "w", "gable": "w", "roof": "r", "door": "d", "window": "k", "pipe": "k", "step": "w"},
+ "detail": {},
+ "poses": [["rest", ["cabin"], {}]]}

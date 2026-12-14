@@ -23,6 +23,9 @@ static const Color fur_rabbit_[] = {ART_RGB(0x5c4a54), ART_RGB(0x8a7a78), ART_RG
 static const ArtRamp fur_rabbit = ART_RAMP_OF(fur_rabbit_);
 static const Color fur_raven_[] = {ART_RGB(0x14121a), ART_RGB(0x1e1c28), ART_RGB(0x2c2a3a), ART_RGB(0x40405a)};
 static const ArtRamp fur_raven = ART_RAMP_OF(fur_raven_);
+static const Color cabinTin_[] = {ART_RGB(0x3e3c48), ART_RGB(0x5e5a66), ART_RGB(0x82808a), ART_RGB(0xa8a4ac),
+                                  ART_RGB(0xc8c4cc)};
+static const ArtRamp cabinTin = ART_RAMP_OF(cabinTin_);
 static const Color fur_bighorn_[] = {ART_RGB(0x5a3a3a), ART_RGB(0x8a5e48), ART_RGB(0xb08460), ART_RGB(0xcca67c),
                                      ART_RGB(0xe2c69c)};
 static const ArtRamp fur_bighorn = ART_RAMP_OF(fur_bighorn_);
@@ -105,7 +108,8 @@ static const struct {
               {"bench", &art_benchTurns},     {"log", &art_logTurns},           {"signarm", &art_signarmTurns},
               {"den", &art_denTurns},         {"wreck", &art_wreckTurns},       {"gate", &art_gateTurns},
               {"hall", &art_hallTurns},       {"arch", &art_archTurns},         {"archlet", &art_archletTurns},
-              {"bighorn", &art_bighornTurns}, {"jackrabbit", &art_rabbitTurns}, {"coyote", &art_foxTurns}};
+              {"bighorn", &art_bighornTurns}, {"jackrabbit", &art_rabbitTurns}, {"coyote", &art_foxTurns},
+              {"cabin", &art_cabinTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -254,6 +258,11 @@ static void defineCreatures(void) {
         s->ramps['f'] = &art_Stone;
         s->ramps['g'] = &art_Leaf;
     }
+    s = newCreature("cabin", 30); // grey weathered boards, a rusted tin roof
+    s->ramps['w'] = &art_Bark;
+    s->ramps['r'] = &cabinTin;
+    s->flat['d'] = "2a1e22";
+    s->flat['k'] = "1e1a22";
     static const char *const arches[2] = {"arch", "archlet"};
     for (int i = 0; i < 2; i++) {
         s = newCreature(arches[i], 24); // pale slickrock, so it stands out from the red sand round it

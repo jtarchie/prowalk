@@ -48,8 +48,11 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
     }
     if (th->Dry > 0.7) {
         // before the rest, so the rotation below, and every other place, stays as it was
-        uint64_t pick = (l->Var >> 52) % 3;
-        l->Kind = pick == 1 ? world_LRockArt : pick == 2 && sm.Kind == art_KSlick ? world_LTracks : world_LArch;
+        uint64_t pick = (l->Var >> 52) % 4;
+        l->Kind = pick == 1                            ? world_LRockArt
+                  : pick == 2 && sm.Kind == art_KSlick ? world_LTracks
+                  : pick == 3                          ? world_LCabin
+                                                       : world_LArch;
         return;
     }
     for (int i = 0; i < 8; i++) {
@@ -170,6 +173,7 @@ double world_Landmark_clearing(const WorldLandmark *l) {
     case world_LArch:
         return 56;
     case world_LRockArt:
+    case world_LCabin:
         return 46;
     }
     return 28;
@@ -243,6 +247,10 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         vec_push(&out, st);
         break;
     }
+    case world_LCabin:
+        vec_push(&out, at(l, world_Cabin, -8, -34, l->Var));
+        vec_push(&out, at(l, world_OreCart, 24, -24, l->Var + 1));
+        break;
     case world_LRockArt:
         vec_push(&out, at(l, world_RockArt, -30, -22, l->Var)); // beside the junction, its face to the trail
         vec_push(&out, at(l, world_Juniper, -52, -30, l->Var + 1));
@@ -316,10 +324,28 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
 }
 
 const char *world_LKind_Name(WorldLKind k) {
-    static const char *const names[] = {
-        "",        "great oak",  "standing stones", "old tower", "hilltop bench", "shrine",        "maple grove",
-        "",        "hollow log", "waterfall",       "ruin",      "hot spring",    "mushroom ring", "lighthouse",
-        "fox den", "wreck",      "orchard",         "lookout",   "arch",          "rock art",      ""};
+    static const char *const names[] = {"",
+                                        "great oak",
+                                        "standing stones",
+                                        "old tower",
+                                        "hilltop bench",
+                                        "shrine",
+                                        "maple grove",
+                                        "",
+                                        "hollow log",
+                                        "waterfall",
+                                        "ruin",
+                                        "hot spring",
+                                        "mushroom ring",
+                                        "lighthouse",
+                                        "fox den",
+                                        "wreck",
+                                        "orchard",
+                                        "lookout",
+                                        "arch",
+                                        "rock art",
+                                        "",
+                                        "miner's cabin"};
     return k < sizeof names / sizeof names[0] ? names[k] : "";
 }
 

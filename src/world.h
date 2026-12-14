@@ -108,6 +108,8 @@ enum {
     world_Arch,    // a model: its span has a facing; the big one stands at a rare place
     world_Archlet, // the small arches scattered on slickrock
     world_RockArt,
+    world_Cabin, // a model: its door faces the trail
+    world_OreCart,
     world_Cottonwood, // the one big green tree of a canyon floor, by its stream
     world_Bighorn,    // red rock's animals: canyon ledges, open sand, out at night
     world_Jackrabbit,
@@ -167,6 +169,7 @@ enum {
     world_LArch, // deep in red rock: the big arch the signs point to
     world_LRockArt,
     world_LTracks, // dinosaur prints in the slickrock: no name, so no sign points to them
+    world_LCabin,
 };
 
 #define world_LmW 640

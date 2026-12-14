@@ -463,3 +463,33 @@ ArtSprite *art_RockArt(uint64_t seed) {
     s->ShadowOX = 3;
     return s;
 }
+
+// OreCart is a miner's rusted ore cart, left on a stub of track by the cabin.
+ArtSprite *art_OreCart(uint64_t seed) {
+    static const Color rust_[] = {ART_RGB(0x3a2224), ART_RGB(0x6a3428), ART_RGB(0x9a4e2e), ART_RGB(0xc07440)};
+    static const ArtRamp rust = ART_RAMP_OF(rust_);
+    ArtSprite *s = art_newSprite(16, 11, 8, 10);
+    for (int y = 1; y <= 7; y++) {
+        int inset = (7 - y) / 3; // the bin flares out toward its rim
+        for (int x = 1 + (2 - inset); x <= 14 - (2 - inset); x++) {
+            double u = (double)(x - 1) / 13;
+            Color c = art_Ramp_Pick(&rust, y == 1 ? 0.9 : 0.7 - u * 0.4, x, y, 0.3);
+            if (y == 1 && x > 3 && x < 12) {
+                c = art_Ramp_Pick(&art_RedSand, 0.4, x, y, 0.3); // a load of ore it never delivered
+            }
+            art_Sprite_set(s, x, y, c);
+        }
+    }
+    for (int k = 0; k < 2; k++) {
+        int cx = k ? 11 : 4;
+        for (int y = 7; y <= 10; y++) {
+            for (int x = cx - 1; x <= cx + 1; x++) {
+                art_Sprite_set(s, x, y, art_Stone.data[x == cx && y == 8 ? 3 : 0]);
+            }
+        }
+    }
+    (void)seed;
+    s->ShadowRX = 8;
+    s->ShadowRY = 2;
+    return s;
+}
