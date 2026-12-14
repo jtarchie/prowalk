@@ -92,6 +92,9 @@ void app_set_fullscreen(App *a, bool supported, bool on);
 const char *app_spoken(const App *a);
 // app_set_calm honours a wish for less motion: view turns and zoom changes cut, and resting doesn't hurry time.
 void app_set_calm(App *a, bool calm);
+// app_set_motion_full is the player's own choice over that wish, from the menu's motion row: the page keeps it.
+void app_set_motion_full(App *a, bool full);
+bool app_motion_full(const App *a);
 
 // app_card and app_compose are exposed for tests and screenshots.
 void app_card(Image *dst, const char *const *lines, int n, int margin, bool bottom, float alpha);

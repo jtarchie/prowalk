@@ -1,5 +1,6 @@
 // Command prowalk is an endless, calm walk through procedurally generated land; this file is the raylib window.
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -178,6 +179,12 @@ EM_JS(void, keep_awake, (int on), {
 })
 EM_JS(int, coarse_pointer, (void), { return matchMedia("(pointer: coarse)").matches ? 1 : 0; })
 EM_JS(int, reduced_motion, (void), { return matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0; })
+EM_JS(int, motion_kept, (void), {
+    try { return localStorage.getItem("prowalk.motion") === "full" ? 1 : 0; } catch (e) { return 0; }
+})
+EM_JS(void, motion_keep, (int full), {
+    try { localStorage.setItem("prowalk.motion", full ? "full" : "calm"); } catch (e) {}
+})
 EM_JS(int, safe_inset, (int side), {
     // the notch and home bar, in device pixels: read from a probe the page pads with env(safe-area-inset-*)
     var p = document.getElementById("safe");
@@ -365,7 +372,7 @@ static void frame(void) {
         }
         ticks++;
         if (app_turning(app)) {
-            acc = 0; // a slow frame mid-turn would otherwise skip through it; the world is still, so nothing is lost
+            acc = fmod(acc, 1.0 / 60); // a slow frame mid-turn drops its backlog, or it would skip through the turn
         }
         PollInputEvents(); // a second tick in one frame sees only presses that arrived since the first
         latch_presses();
@@ -383,6 +390,14 @@ static void frame(void) {
 #ifdef __EMSCRIPTEN__
     // a phone or tablet gets the screen's own shape; a desktop keeps the 480x270 picture
     app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
+    static int motion = -1; // the menu's motion choice as the page last stored it
+    if (motion < 0) {
+        motion = motion_kept();
+        app_set_motion_full(app, motion != 0);
+    } else if (motion != (int)app_motion_full(app)) {
+        motion = app_motion_full(app);
+        motion_keep(motion);
+    }
     app_set_calm(app, reduced_motion() != 0);
     keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep
     audio_watch(t);

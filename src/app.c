@@ -51,7 +51,7 @@ static const char *const touch_hint[] = {
     "sit, then look up   ? more",
 };
 
-enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_ROWS };
+enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_MOTION, T_INFO, T_FULL, T_ROWS };
 enum {
     TOUCH_ROW = 28,
     BUTTON = 30,
@@ -100,7 +100,8 @@ struct App {
     bool first_touch;
     bool finger; // a finger is down right now; touch above means the pointer was last a finger
     bool fs_supported, fs_on;
-    bool fill; // the view takes the screen's shape (phones) instead of the fixed 480x270
+    bool calm_asked, motion_full; // the system asks for less motion; the player chose the full turn anyway
+    bool fill;                    // the view takes the screen's shape (phones) instead of the fixed 480x270
     bool begin_wait, begin_down, begin_wander; // the opening card is up; a pointer is down on it; wandering on hold
     bool mouse_was, mouse_ui;                  // the button was down last tick; this click landed on the look button
     bool ui_press; // this touch landed on the ? button or the card, so the walker doesn't go there
@@ -212,6 +213,13 @@ static int touch_rows(App *a, const char *rows[T_ROWS], const char *vals[T_ROWS]
         case T_SOUND:
             rows[n] = "sound";
             snprintf(b, cap, "%s", sound_word(a));
+            break;
+        case T_MOTION:
+            if (!a->calm_asked) {
+                continue; // only a player whose system asks for less motion has anything to choose
+            }
+            rows[n] = "motion";
+            snprintf(b, cap, "%s", a->motion_full ? "full" : "calm");
             break;
         case T_INFO:
             rows[n] = "info";
@@ -390,6 +398,9 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         break;
     case T_SOUND:
         sound_cycle(a);
+        break;
+    case T_MOTION:
+        app_set_motion_full(a, !a->motion_full);
         break;
     case T_INFO:
         a->hud = !a->hud;
@@ -828,7 +839,17 @@ static void speak_cards(App *a, const char *note, const char *prompt, const char
 
 const char *app_spoken(const App *a) { return a->spoken; }
 
-void app_set_calm(App *a, bool calm) { a->g->Calm = calm; }
+void app_set_calm(App *a, bool calm) {
+    a->calm_asked = calm;
+    a->g->Calm = calm && !a->motion_full;
+}
+
+void app_set_motion_full(App *a, bool full) {
+    a->motion_full = full;
+    app_set_calm(a, a->calm_asked);
+}
+
+bool app_motion_full(const App *a) { return a->motion_full; }
 
 void app_draw(App *a, int sw, int sh) {
     // the view takes the screen's shape at the whole-number scale that brings its short side nearest 270 game pixels

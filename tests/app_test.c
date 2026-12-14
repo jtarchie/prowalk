@@ -152,6 +152,30 @@ static void test_key_notes(void) {
     sound_Synth_free(s);
 }
 
+// test_motion_choice: a system's wish for less motion cuts the turn, until the player picks the full turn themselves.
+static void test_motion_choice(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 0, NULL, NULL, false);
+    AppInput in = {.cx = -100000, .cy = -100000};
+    app_update(a, &in);
+    app_set_calm(a, true);
+    in.pressed[PK_PERIOD] = true;
+    app_update(a, &in);
+    CHECK(!app_turning(a) && g->View == 1, "a calm turn should cut: view %d", g->View);
+    in.pressed[PK_PERIOD] = false;
+    app_update(a, &in);
+    app_set_motion_full(a, true);
+    app_set_calm(a, true); // the page says so every frame, and must not undo the choice
+    in.pressed[PK_PERIOD] = true;
+    app_update(a, &in);
+    CHECK(app_turning(a) && app_motion_full(a), "the chosen full turn should swing: view %d", g->View);
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
 // test_spoken: a screen reader hears notes, and the player's prompts, but not every prompt a wandering walk passes.
 static void test_spoken(void) {
     Game *g = game_New(7);
@@ -233,5 +257,6 @@ int main(void) {
     RUN(test_shot_zoomed);
     RUN(test_look_buttons);
     RUN(test_key_notes);
+    RUN(test_motion_choice);
     return TEST_END();
 }
