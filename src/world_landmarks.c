@@ -48,11 +48,8 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
     }
     if (th->Dry > 0.7) {
         // before the rest, so the rotation below, and every other place, stays as it was
-        uint64_t pick = (l->Var >> 52) % 4;
-        l->Kind = pick == 1                            ? world_LRockArt
-                  : pick == 2 && sm.Kind == art_KSlick ? world_LTracks
-                  : pick == 3                          ? world_LCabin
-                                                       : world_LArch;
+        uint64_t pick = (l->Var >> 52) % 3;
+        l->Kind = pick == 1 ? world_LCabin : pick == 2 && sm.Kind == art_KSlick ? world_LTracks : world_LArch;
         return;
     }
     for (int i = 0; i < 8; i++) {
@@ -172,7 +169,6 @@ double world_Landmark_clearing(const WorldLandmark *l) {
     case world_LRing:
     case world_LArch:
         return 56;
-    case world_LRockArt:
     case world_LCabin:
         return 46;
     }
@@ -250,10 +246,6 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
     case world_LCabin:
         vec_push(&out, at(l, world_Cabin, -8, -34, l->Var));
         vec_push(&out, at(l, world_OreCart, 24, -24, l->Var + 1));
-        break;
-    case world_LRockArt:
-        vec_push(&out, at(l, world_RockArt, -30, -22, l->Var)); // beside the junction, its face to the trail
-        vec_push(&out, at(l, world_Juniper, -52, -30, l->Var + 1));
         break;
     case world_LArch:
         vec_push(&out, at(l, world_Arch, -4, -30, l->Var)); // set back from the junction, so the trail looks through it
@@ -343,7 +335,6 @@ const char *world_LKind_Name(WorldLKind k) {
                                         "orchard",
                                         "lookout",
                                         "arch",
-                                        "rock art",
                                         "",
                                         "miner's cabin"};
     return k < sizeof names / sizeof names[0] ? names[k] : "";

@@ -285,8 +285,6 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Sage(t->Var);
     case world_Hoodoo:
         return art_Hoodoo(t->Var);
-    case world_RockArt:
-        return art_RockArt(t->Var);
     case world_OreCart:
         return art_OreCart(t->Var);
     case world_Flowers:
@@ -425,8 +423,6 @@ static double trunkR(WorldKind k) {
         return 1.5;
     case world_Hoodoo:
         return 5;
-    case world_RockArt:
-        return 9;
     case world_Cabin:
         return 11; // ponytail: one circle for a box of a house; give it its walls if the walker clips a corner
     case world_OreCart:
@@ -471,7 +467,7 @@ int world_World_Trunks(World *w, double x0, double y0, double x1, double y1, Wor
              lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
             if ((l.Kind != world_LOak && l.Kind != world_LMaples && l.Kind != world_LOrchard && l.Kind != world_LArch &&
-                 l.Kind != world_LRockArt && l.Kind != world_LCabin) ||
+                 l.Kind != world_LCabin) ||
                 l.X < x0 - 60 || l.X > x1 + 60 || l.Y < y0 - 60 || l.Y > y1 + 60) {
                 continue;
             }

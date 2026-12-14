@@ -316,7 +316,7 @@ static void test_rare_places(void) {
                     looks[2] += k == world_Hall;
                     own += k == world_Gate || k == world_Hall || k == world_Column || k == world_Steam ||
                            k == world_Shroom || k == world_Lighthouse || k == world_Den || k == world_Wreck ||
-                           k == world_FruitTree || k == world_Arch || k == world_RockArt || k == world_Cabin;
+                           k == world_FruitTree || k == world_Arch || k == world_Cabin;
                 }
                 vec_free(&ts);
                 CHECK(signs == 1, "kind %d at %d,%d has %d signposts", l.Kind, cx, cy, signs);
@@ -354,8 +354,7 @@ static void test_rare_places(void) {
                     CHECK(own == 1, "%d dens", own);
                     break;
                 case world_LArch:
-                case world_LCabin:
-                case world_LRockArt: {
+                case world_LCabin: {
                     CHECK(own == 1 && th.Dry > 0.7, "kind %d on land %.2f dry", l.Kind, th.Dry);
                     WorldTrunk tr[world_TrunkMax];
                     int nt = world_World_Trunks(w, l.X - 50, l.Y - 50, l.X + 50, l.Y + 50, tr);
