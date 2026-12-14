@@ -501,6 +501,7 @@ Game *game_New(uint64_t seed);
 void game_Game_free(Game *g); // C only: stops the bakers and drops every chunk and sprite
 void game_Game_Update(Game *g, GameInput in);
 const char *game_Game_Status(Game *g);
+void game_Game_North(const Game *g, double *x, double *y); // which way north lies on screen, a unit vector
 const char *game_Game_Region(Game *g);
 const char *game_Game_Note(Game *g);
 void game_Game_say(Game *g, const char *s);

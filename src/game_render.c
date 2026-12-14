@@ -904,6 +904,14 @@ void game_Game_settleCamera(Game *g) {
 }
 
 // toView is exact when unturned, so the original view draws just as it always has.
+void game_Game_North(const Game *g, double *x, double *y) {
+    double ax, ay, bx, by;
+    game_Game_toView(g, 0, 0, &ax, &ay);
+    game_Game_toView(g, 0, -1, &bx, &by); // the map's north is up the original view
+    *x = bx - ax;
+    *y = by - ay;
+}
+
 void game_Game_toView(const Game *g, double wx, double wy, double *vx, double *vy) {
     if (g->yaw == 0) {
         *vx = wx;

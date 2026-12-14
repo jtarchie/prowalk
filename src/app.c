@@ -52,7 +52,13 @@ static const char *const touch_hint[] = {
 };
 
 enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_INFO, T_FULL, T_ROWS };
-enum { TOUCH_ROW = 28, BUTTON = 30, UI_MARGIN = 6 }; // touch rows and the ? button are bigger than text, for thumbs
+enum {
+    TOUCH_ROW = 28,
+    BUTTON = 30,
+    UI_MARGIN = 6,
+    PILL_W = 8 * FONT_ADVANCE + 8,
+    COMPASS = 28
+}; // touch rows and the ? button are bigger than text, for thumbs
 
 struct App {
     Game *g;
@@ -179,40 +185,48 @@ static void sound_cycle(App *a) {
 static const char *sound_word(const App *a) { return a->synth->Muted ? "off" : a->synth->MusicOff ? "no music" : "on"; }
 
 // touch_rows are the touch card's lines, each saying what it is now, and acts which of T_* a tap on each one does.
-static int touch_rows(App *a, const char *rows[T_ROWS], int acts[T_ROWS]) {
+// touch_rows names the touch card's rows and their values (row 0 is the note on how to steer, with no value).
+static int touch_rows(App *a, const char *rows[T_ROWS], const char *vals[T_ROWS], int acts[T_ROWS]) {
     const char *on_off[2] = {"off", "on"};
     int n = 0;
     rows[n] = "tap to go   hold to steer";
+    vals[n] = "";
     acts[n++] = 0;
     for (int t = T_WANDER; t < T_ROWS; t++) {
         char *b = a->row_text[t];
         size_t cap = sizeof a->row_text[t];
         switch (t) {
         case T_WANDER:
-            snprintf(b, cap, "%-13s%s", "wander", on_off[a->g->Wandering]);
+            rows[n] = "wander";
+            snprintf(b, cap, "%s", on_off[a->g->Wandering]);
             break;
         case T_TIME:
-            snprintf(b, cap, "%-13s%.0fx", "time", a->g->Sky->Speed);
+            rows[n] = "time";
+            snprintf(b, cap, "%.0fx", a->g->Sky->Speed);
             break;
         case T_WEATHER:
-            snprintf(b, cap, "%-13s%s", "weather", game_weathers[a->g->Sky->Target].Name);
+            rows[n] = "weather";
+            snprintf(b, cap, "%s", game_weathers[a->g->Sky->Target].Name);
             break;
         case T_SOUND:
-            snprintf(b, cap, "%-13s%s", "sound", sound_word(a));
+            rows[n] = "sound";
+            snprintf(b, cap, "%s", sound_word(a));
             break;
         case T_INFO:
-            snprintf(b, cap, "%-13s%s", "info", on_off[a->hud]);
+            rows[n] = "info";
+            snprintf(b, cap, "%s", on_off[a->hud]);
             break;
         case T_FULL:
             if (!a->fs_supported) {
                 continue; // iPhones have no full screen for pages; a row that does nothing is worse than none
             }
-            snprintf(b, cap, "%-13s%s", "full screen", on_off[a->fs_on]);
+            rows[n] = "full screen";
+            snprintf(b, cap, "%s", on_off[a->fs_on]);
             break;
         default:
             break;
         }
-        rows[n] = b;
+        vals[n] = b;
         acts[n++] = t;
     }
     return n;
@@ -237,7 +251,7 @@ static Rect help_button(const App *a) {
 
 // turn_button is one of the two view-turning boxes, low on the left where the other thumb rests: -1 is <, +1 is >.
 // They sit a row up, clear of the action button, which is centred and on an upright phone reaches this far left.
-static const char *const turn_pad = "    "; // drawn as the panel's text, so the box that answers is the box drawn
+static const char *const turn_pad = "    "; // the width of a turn button: four characters' worth
 
 static Rect turn_button(const App *a, int dir) {
     int w = card_w(&turn_pad, 1);
@@ -246,10 +260,14 @@ static Rect turn_button(const App *a, int dir) {
     return rect(x0, y1 - BUTTON, x0 + w, y1);
 }
 
-// touch_card is where the touch card of n rows sits: opening upward from the ? button.
+// touch_card is where the touch card of n rows sits: opening upward from the ? button. Row 0 is the steering note;
+// the rest are a name and room for the widest value.
 static Rect touch_card(const App *a, const char *const *rows, int n) {
     Rect b = help_button(a);
-    int w = card_w(rows, n), h = n * TOUCH_ROW + 6;
+    int w = imax(card_w(rows, 1), card_w(rows + 1, n - 1) + PILL_W + 8), h = n * TOUCH_ROW + 6;
+    if (b.min.y - 4 - h < UI_MARGIN + a->ui_inset[IN_TOP]) { // too short a screen (sideways): beside the button
+        return rect(b.min.x - 4 - w, b.max.y - h, b.min.x - 4, b.max.y);
+    }
     return rect(b.max.x - w, b.min.y - 4 - h, b.max.x, b.min.y - 4);
 }
 
@@ -258,9 +276,9 @@ static int touch_act_at(App *a, int ux, int uy) {
     if (!a->help || !a->touch_seen) {
         return -1;
     }
-    const char *rows[T_ROWS];
+    const char *rows[T_ROWS], *vals[T_ROWS];
     int acts[T_ROWS];
-    int n = touch_rows(a, rows, acts);
+    int n = touch_rows(a, rows, vals, acts);
     Rect c = touch_card(a, rows, n);
     int row = (uy - c.min.y - 3) / TOUCH_ROW;
     if (!pt_in(pt(ux, uy), c) || row < 0 || row >= n) {
@@ -319,8 +337,7 @@ static const char *look_button(App *a, Rect *at) {
     if (st == 1 && touch_action(a, &act)) {
         x = act.min.x - 4 - w;
     } else if (st == 2) {
-        y1 -= BUTTON + 6; // a row up, over the walker's head, and clear of the turn buttons on a narrow screen
-        x = imax(x, turn_button(a, 1).max.x + 4);
+        x = imax(x, turn_button(a, 1).max.x + 4); // on the bottom row, under the sky, and never on a turn button
     }
     at[0] = rect(x, y1 - h, x + w, y1);
     return label;
@@ -337,7 +354,7 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
         a->hint_t = 0;
         return true;
     }
-    for (int dir = -1; dir <= 1; dir += 2) {
+    for (int dir = -1; dir <= 1 && !a->help; dir += 2) { // under the open card, the card answers
         if (pt_in(pt(ux, uy), turn_button(a, dir))) {
             gi->Turn = dir;
             return true;
@@ -623,23 +640,20 @@ static void text(Image *dst, const char *s, int x, int y, Color ink) {
     }
 }
 
-enum { WORDMARK_W = 46, WORDMARK_H = 16 };
-// the name as a pixel grid: # is a letter, - the worn trail under it
+enum { WORDMARK_W = 46, WORDMARK_H = 11 };
+// the name as a pixel grid: # is a letter
 static const char *const wordmark_rows[WORDMARK_H] = {
     "....................................##..##....", "....................................##..##....",
     "....................................##..##....", "#####..##.##..####..##....##..####..##..##..##",
     "##..##.#####.##..##.##....##.....##.##..##.##.", "##..##.###...##..##.##.##.##..#####.##..####..",
     "##..##.##....##..##.##.##.##.##..##.##..####..", "##..##.##....##..##.########.##..##.##..##.##.",
     "#####..##.....####...##..##...#####..##.##..##", "##............................................",
-    "##............................................", "..............................................",
-    "..............................................", "............................--..--..--........",
-    ".....................-..--..............--..--", "............--..--..-.........................",
+    "##............................................",
 };
 
 // wordmark draws the name at k screen pixels per grid pixel, over a plum shadow one grid pixel down and right.
 static void wordmark(Image *dst, int x, int y, int k, float alpha) {
     const Color ink = premul((Color){0xfa, 0xec, 0xcc, 0xff}, alpha);
-    const Color trail = premul((Color){0xd9, 0xae, 0x72, 0xff}, alpha);
     const Color shade = premul((Color){0x2e, 0x26, 0x32, 0xff}, alpha);
     for (int pass = 0; pass < 2; pass++) { // every shadow first, so no letter is dimmed by its neighbour's
         for (int gy = 0; gy < WORDMARK_H; gy++) {
@@ -648,7 +662,7 @@ static void wordmark(Image *dst, int x, int y, int k, float alpha) {
                 if (c == '.') {
                     continue;
                 }
-                Color col = pass == 0 ? shade : c == '#' ? ink : trail;
+                Color col = pass == 0 ? shade : ink;
                 int ox = x + gx * k + (pass == 0 ? k : 0), oy = y + gy * k + (pass == 0 ? k : 0);
                 for (int d = 0; d < k * k; d++) {
                     over(dst, ox + d % k, oy + d / k, col, 255);
@@ -658,8 +672,8 @@ static void wordmark(Image *dst, int x, int y, int k, float alpha) {
     }
 }
 
-// card is a soft plum panel of cream text, one line per row of row px, at (x, y).
-static void card(Image *dst, const char *const *lines, int n, int x, int y, int row, float alpha) {
+// card_dim is a soft plum panel of cream text, one line per row of row px, at (x, y); lines from dim on are faint.
+static void card_dim(Image *dst, const char *const *lines, int n, int x, int y, int row, float alpha, int dim) {
     const Color ink = {0xfa, 0xec, 0xcc, 0xff};
     const Color panel = {0x2e, 0x26, 0x32, 0xc8};
     int w = card_w(lines, n), h = n * row + 6;
@@ -671,10 +685,78 @@ static void card(Image *dst, const char *const *lines, int n, int x, int y, int 
             over(dst, px, py, bg, 255);
         }
     }
-    Color in = premul(ink, alpha);
     for (int i = 0; i < n; i++) {
-        text(dst, lines[i], x + 6, y + 3 + i * row + (row - 14) / 2, in);
+        text(dst, lines[i], x + 6, y + 3 + i * row + (row - 14) / 2, premul(ink, i < dim ? alpha : 0.6f * alpha));
     }
+}
+
+static void card(Image *dst, const char *const *lines, int n, int x, int y, int row, float alpha) {
+    card_dim(dst, lines, n, x, y, row, alpha, n);
+}
+
+// touch_menu draws the touch card: the steering note dimmed and ruled off, then each setting's name with its value as
+// a cream pill against the right edge, so a long name never runs into its value.
+static void touch_menu(Image *dst, Rect c, const char *const *rows, const char *const *vals, int n) {
+    const Color bg = premul((Color){0x2e, 0x26, 0x32, 0xff}, 0xc8 / 255.0f); // as card's panel
+    for (int y = c.min.y; y < c.max.y; y++) {
+        for (int x = c.min.x; x < c.max.x; x++) {
+            over(dst, x, y, bg, 255);
+        }
+    }
+    const Color ink = {0xfa, 0xec, 0xcc, 0xff}, plum = {0x2e, 0x26, 0x32, 0xff};
+    for (int i = 0; i < n; i++) {
+        int y = c.min.y + 3 + i * TOUCH_ROW, ty = y + (TOUCH_ROW - 14) / 2;
+        if (i == 0) {
+            text(dst, rows[0], c.min.x + 6, ty, premul(ink, 0.65f));
+            for (int x = c.min.x + 4; x < c.max.x - 4; x++) {
+                over(dst, x, y + TOUCH_ROW - 1, premul(ink, 0.3f), 255);
+            }
+            continue;
+        }
+        text(dst, rows[i], c.min.x + 6, ty, ink);
+        int pw = (int)strlen(vals[i]) * FONT_ADVANCE + 8, px = c.max.x - 6 - pw;
+        for (int py = ty - 2; py < ty + 16; py++) {
+            for (int x = px; x < px + pw; x++) {
+                over(dst, x, py, ink, 255);
+            }
+        }
+        text(dst, vals[i], px + 4, ty, plum);
+    }
+}
+
+// framed is a touch button's panel: nearly opaque, with a light rim, so it holds up over dark trees.
+static void framed(Image *dst, Rect b, float alpha) {
+    const Color panel = premul((Color){0x2e, 0x26, 0x32, 0xff}, 0.92f * alpha);
+    const Color rim = premul((Color){0xfa, 0xec, 0xcc, 0xff}, 0.75f * alpha);
+    for (int y = b.min.y; y < b.max.y; y++) {
+        for (int x = b.min.x; x < b.max.x; x++) {
+            bool edge = x == b.min.x || y == b.min.y || x == b.max.x - 1 || y == b.max.y - 1;
+            over(dst, x, y, edge ? rim : panel, 255);
+        }
+    }
+}
+
+// chevron draws a < (dir -1) or > (dir +1) two pixels thick, centred on (cx, cy).
+static void chevron(Image *dst, int cx, int cy, int dir, Color ink) {
+    for (int dy = -5; dy <= 5; dy++) {
+        int x = cx + dir * (3 - abs(dy));
+        over(dst, x, cy + dy, ink, 255);
+        over(dst, x - dir, cy + dy, ink, 255);
+    }
+}
+
+// compass is a small box with an N toward north and a needle trailing away from it, for once the view has turned.
+static void compass(Image *dst, Rect b, double nx, double ny) {
+    framed(dst, b, 1);
+    double cx = (b.min.x + b.max.x - 1) / 2.0, cy = (b.min.y + b.max.y - 1) / 2.0, r = rect_dx(b) / 2.0 - 3;
+    const Color cream = {0xfa, 0xec, 0xcc, 0xff}, honey = {0xe0, 0xa0, 0x40, 0xff};
+    for (int i = 0; i <= (int)(r * 4); i++) {
+        double t = -i / 4.0;
+        int x = (int)lround(cx + nx * t), y = (int)lround(cy + ny * t);
+        over(dst, x, y, honey, 255);
+        over(dst, x + (fabs(ny) >= fabs(nx)), y + (fabs(ny) < fabs(nx)), honey, 255); // two pixels across the needle
+    }
+    text(dst, "N", (int)lround(cx + nx * (r - 3)) - FONT_WIDTH / 2, (int)lround(cy + ny * (r - 3)) - 6, cream);
 }
 
 // app_card is a card of text rows; bottom centres it above the lower edge, otherwise it sits top-left.
@@ -748,14 +830,11 @@ const char *app_spoken(const App *a) { return a->spoken; }
 void app_set_calm(App *a, bool calm) { a->g->Calm = calm; }
 
 void app_draw(App *a, int sw, int sh) {
-    int k = imax(1, imin(sw / APP_W, sh / APP_H)); // whole-number scale only, so every art pixel stays the same size
-    int vw = APP_W, vh = APP_H;
-    if (a->fill) {
-        // the screen's own shape at the art's usual size: the short side stays near 270 game pixels
-        k = imax(1, imin(sw, sh) / APP_H);
-        vw = imax(APP_H, sw / k);
-        vh = imax(APP_H, sh / k);
-    }
+    // the view takes the screen's shape at the whole-number scale that brings its short side nearest 270 game pixels
+    // (closer on a touch screen, so the walker and its buttons are big enough for a thumb): every art pixel stays
+    // square
+    int k = imax(1, (int)lround((double)imin(sw, sh) / (a->fill ? APP_TOUCH : APP_H)));
+    int vw = imax(1, sw / k), vh = imax(1, sh / k);
     if (rect_dx(a->r->Img->rect) != vw || rect_dy(a->r->Img->rect) != vh) {
         game_Renderer_free(a->r);
         a->r = game_NewRenderer(vw, vh);
@@ -812,11 +891,10 @@ void app_draw(App *a, int sw, int sh) {
     int left = UI_MARGIN + a->ui_inset[IN_LEFT], top = UI_MARGIN + a->ui_inset[IN_TOP];
     int low = 8 + a->ui_inset[IN_BOTTOM];
     if (a->help && a->touch_seen) {
-        const char *rows[T_ROWS];
+        const char *rows[T_ROWS], *vals[T_ROWS];
         int acts[T_ROWS];
-        int n = touch_rows(a, rows, acts);
-        Rect c = touch_card(a, rows, n);
-        card(a->ui, rows, n, c.min.x, c.min.y, TOUCH_ROW, 1);
+        int n = touch_rows(a, rows, vals, acts);
+        touch_menu(a->ui, touch_card(a, rows, n), rows, vals, n);
     }
     if (a->help && !a->touch_seen) {
         card(a->ui, hint, 4, left, top, 14, 1);
@@ -828,7 +906,7 @@ void app_draw(App *a, int sw, int sh) {
                 lines[n++] = a->frame_text; // of the 16.7 ms a 60 fps frame has; how a phone is really doing
             }
         }
-        card(a->ui, lines, n, left, top, 14, 1);
+        card_dim(a->ui, lines, n, left, top, 14, 1, imin(n, 3)); // the seed and what follows are for bug reports
     } else if (a->hint_t > 0 && !a->help && !a->begin_wait) {
         float alpha = fminf(1, (float)a->hint_t / 60);
         if (a->touch_seen) {
@@ -842,24 +920,31 @@ void app_draw(App *a, int sw, int sh) {
         int y = rect_dy(a->ui->rect) * 18 / 100; // the top fifth: the walker, who stands in the middle, stays in view
         wordmark(a->ui, (uw - WORDMARK_W * mk) / 2, y, mk, begin);
         const char *tag = "an endless, calm walk";
-        int tx = (uw - (int)strlen(tag) * FONT_ADVANCE) / 2, ty = y + WORDMARK_H * mk + 6;
-        text(a->ui, tag, tx + 1, ty + 1, premul((Color){0x2e, 0x26, 0x32, 0xff}, begin));
-        text(a->ui, tag, tx, ty, premul((Color){0xfa, 0xec, 0xcc, 0xff}, begin));
+        int ty = y + WORDMARK_H * mk + 6;
+        card(a->ui, &tag, 1, (uw - card_w(&tag, 1)) / 2, ty, 14, begin); // on a card: readable over any trees
         const char *prompt = a->fill || a->touch_seen ? "tap to begin" : "click or press a key";
         card(a->ui, &prompt, 1, (uw - card_w(&prompt, 1)) / 2, rect_dy(a->ui->rect) * 74 / 100, 14, begin);
     }
     if (a->touch_seen) {
-        const char *q = "    "; // BUTTON wide, so the box drawn is the box that answers
+        const Color cream = {0xfa, 0xec, 0xcc, 0xff};
         Rect b = help_button(a);
-        card(a->ui, &q, 1, b.min.x, b.min.y, BUTTON - 6, a->help ? 1.0f : 0.7f);
-        text(a->ui, "?", b.min.x + (BUTTON - FONT_ADVANCE) / 2, b.min.y + (BUTTON - 14) / 2 + 1,
-             (Color){0xfa, 0xec, 0xcc, 0xff});
-        for (int dir = -1; dir <= 1; dir += 2) {
+        framed(a->ui, b, 1);
+        text(a->ui, "?", b.min.x + (BUTTON - FONT_ADVANCE) / 2, b.min.y + (BUTTON - 14) / 2 + 1, cream);
+        for (int dir = -1; dir <= 1 && !a->help; dir += 2) { // on a narrow screen the open card reaches over them
             Rect t = turn_button(a, dir);
-            card(a->ui, &turn_pad, 1, t.min.x, t.min.y, BUTTON - 6, 0.7f);
-            text(a->ui, dir < 0 ? "<" : ">", t.min.x + (rect_dx(t) - FONT_ADVANCE) / 2, t.min.y + (BUTTON - 14) / 2 + 1,
-                 (Color){0xfa, 0xec, 0xcc, 0xff});
+            framed(a->ui, t, 1);
+            chevron(a->ui, (t.min.x + t.max.x) / 2, (t.min.y + t.max.y) / 2, dir, cream);
         }
+    }
+    if (a->g->yaw != 0 && !a->begin_wait &&
+        !(a->help && a->touch_seen)) { // facing north the land needs no compass; turned, it says which way is
+        int x0 = UI_MARGIN + a->ui_inset[IN_LEFT], y1 = rect_dy(a->ui->rect) - 8 - a->ui_inset[IN_BOTTOM];
+        if (a->touch_seen) {
+            y1 = turn_button(a, -1).min.y - 4; // above the turn buttons
+        }
+        double nx, ny;
+        game_Game_North(a->g, &nx, &ny);
+        compass(a->ui, rect(x0, y1 - COMPASS, x0 + COMPASS, y1), nx, ny);
     }
     const char *note = game_Game_Note(a->g);
     const char *prompt = game_Game_Prompt(a->g);

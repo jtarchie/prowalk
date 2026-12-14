@@ -5,7 +5,7 @@
 #include "app.h"
 #include "test.h"
 
-// ink counts pixels of the trail under the name on the card layer: no card or hint shares that colour.
+// ink counts pixels of the name's opaque plum shadow on the card layer: cards and hints are see-through plum.
 static int ink(App *a, int sw, int sh) {
     app_draw(a, sw, sh);
     bool dirty;
@@ -14,7 +14,7 @@ static int ink(App *a, int sw, int sh) {
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             const uint8_t *p = ui->pix + image_off(ui, x, y);
-            n += p[0] == 0xd9 && p[1] == 0xae && p[2] == 0x72 && p[3] == 0xff;
+            n += p[0] == 0x2e && p[1] == 0x26 && p[2] == 0x32 && p[3] == 0xff;
         }
     }
     return n;
@@ -95,7 +95,7 @@ static void test_look_buttons(void) {
     in = none;
     in.touch = true; // a finger on the look down button, which a note must not hide
     in.tx = 480;
-    in.ty = 494 - 72;
+    in.ty = 494;
     app_update(a, &in);
     in.touch = false;
     for (int i = 0; i < 80; i++) {
@@ -202,7 +202,32 @@ static void test_shot_zoomed(void) {
     sound_Synth_free(s);
 }
 
+// test_view_sizes: the view fills the window at the whole step nearest 270 game pixels on its short side, closer on a
+// touch screen; a window at a whole multiple of 480 x 270 still gets exactly that.
+static void test_view_sizes(void) {
+    Game *g = game_New(7);
+    SoundSynth *s = sound_New(7);
+    App *a = app_new(g, s, 0, NULL, NULL, false);
+    struct {
+        bool touch;
+        int sw, sh, w, h;
+    } cases[] = {{false, 960, 540, 480, 270},  {false, 2880, 1620, 480, 270}, {false, 900, 520, 450, 260},
+                 {false, 1280, 800, 426, 266}, {true, 1170, 2532, 234, 506},  {true, 2532, 1170, 506, 234}};
+    for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
+        app_set_view(a, cases[i].touch, 0, 0, 0, 0);
+        app_draw(a, cases[i].sw, cases[i].sh);
+        bool d;
+        const Image *img = app_texture(a, TEX_GAME, &d);
+        CHECK(rect_dx(img->rect) == cases[i].w && rect_dy(img->rect) == cases[i].h, "%dx%d drew %dx%d, want %dx%d",
+              cases[i].sw, cases[i].sh, rect_dx(img->rect), rect_dy(img->rect), cases[i].w, cases[i].h);
+    }
+    app_free(a);
+    game_Game_free(g);
+    sound_Synth_free(s);
+}
+
 int main(void) {
+    RUN(test_view_sizes);
     RUN(test_title);
     RUN(test_spoken);
     RUN(test_shot_zoomed);

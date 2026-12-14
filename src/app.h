@@ -6,7 +6,7 @@
 #include "game.h"
 #include "sound.h"
 
-enum { APP_W = 480, APP_H = 270 };
+enum { APP_W = 480, APP_H = 270, APP_TOUCH = 234 }; // APP_TOUCH: a touch screen's short side, in game pixels
 
 typedef enum {
     PK_LEFT,

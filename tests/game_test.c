@@ -433,6 +433,20 @@ static void test_calm(void) {
     game_Game_free(g);
 }
 
+// test_north: the compass points up the original view, and a quarter turn swings it to one side.
+static void test_north(void) {
+    Game *g = game_New(7);
+    double x, y;
+    game_Game_North(g, &x, &y);
+    CHECK(x == 0 && y == -1, "north at the start is (%g, %g)", x, y);
+    g->Wandering = false;
+    game_Game_Update(g, (GameInput){.Turn = 1});
+    run(g, 40, (GameInput){0});
+    game_Game_North(g, &x, &y);
+    CHECK(near(fabs(x), 1, 1e-9) && near(y, 0, 1e-9), "after a turn north is (%g, %g)", x, y);
+    game_Game_free(g);
+}
+
 static void test_turn_holds(void) {
     CHECK(game_Turn(1, 0, -1) == 8, "walking right should be turn 8, got %d", game_Turn(1, 0, -1));
     GamePlayer p = {0};
@@ -3270,6 +3284,7 @@ int main(void) {
     RUN(test_step_out_slides);
     RUN(test_turn_keeps_presses);
     RUN(test_calm);
+    RUN(test_north);
     RUN(test_dog_keeps_up_hurrying);
     RUN(test_choices_are_play);
     RUN(test_weather_key);
