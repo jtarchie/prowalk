@@ -5,8 +5,9 @@
 #include <string.h>
 
 enum {
-    holdToSteer = 30, // ticks a still press waits before it becomes steering; moving the pointer steers sooner
-    dragToSteer = 6,  // px the pointer moves while pressed before a click becomes steering
+    holdToSteer = 30,  // ticks a still press waits before it becomes steering; moving the pointer steers sooner
+    dragToSteer = 6,   // px the pointer moves while pressed before a click becomes steering
+    dragOffThing = 12, // a press on a bench or boat forgives more: a finger wobbles that far on a phone
     goalGiveUp = 8 *
         60, // no closer for this long and a click target is dropped; long enough to walk a detour round a pond
     routeGiveUp = 60 * 60, // a tap's walk, however long its way round, ends after this
@@ -225,6 +226,9 @@ static void towardGoal(Game *g, GameInput *in) {
     if (gl->hasThing) {
         reach = actReach;
     }
+    if (gl->hasThing && gl->thing.Kind == world_Boat && !pt->steering && game_Game_reachableBoat(g, NULL)) {
+        d = 0; // a moored boat floats past wading depth: in reach to step aboard is there
+    }
     if (d < reach && !pt->routed) {
         if (gl->hasThing && !g->ptr.steering) {
             in->Sit = true; // arrived: do what E would do here
@@ -254,7 +258,7 @@ static void towardGoal(Game *g, GameInput *in) {
 // usePointer turns the pointer into this tick's input: a direction toward the goal, or E on arrival.
 void game_Game_usePointer(Game *g, GameInput *in) {
     gamePointer *pt = &g->ptr;
-    if (in->PX != pt->x || in->PY != pt->y || !in->Pointer) {
+    if (in->PX != pt->x || in->PY != pt->y || !in->Pointer || in->Down) { // a press wakes a faded cursor's hover
         pt->still = 0;
     } else {
         pt->still++;
@@ -298,7 +302,8 @@ void game_Game_usePointer(Game *g, GameInput *in) {
     } else {
         pt->held++;
         int dx = pt->x - pt->press.x, dy = pt->y - pt->press.y;
-        if (dx * dx + dy * dy >= dragToSteer * dragToSteer) {
+        int drag = pt->hasClicked && pt->clicked.hasThing ? dragOffThing : dragToSteer;
+        if (dx * dx + dy * dy >= drag * drag) {
             pt->moved = true;
         }
         if ((pt->held > holdToSteer || pt->moved) && !keys) {

@@ -1989,6 +1989,84 @@ static void test_slow_click(void) {
     freeBoth(g, r);
 }
 
+// reading the prompt outlasts the cursor's fade; the click still means the bench, not the ground beside it
+static void test_click_after_rest(void) {
+    GameRenderer *r;
+    int bx, by;
+    Game *g = benchView(&r, &bx, &by);
+    idle(g, r, bx, by, game_cursorRest + 10);
+    press(g, r, bx, by, 1, (GameInput){0});
+    idle(g, r, bx, by, 6 * 60);
+    CHECK(g->Player.Sitting && g->Player.Lift == 4, "a click after a still cursor faded should sit: sitting %d lift %d",
+          g->Player.Sitting, g->Player.Lift);
+    freeBoth(g, r);
+}
+
+// a finger wobbles a few pixels while it taps; a tap on a bench is still a tap
+static void test_press_drifts_on_bench(void) {
+    GameRenderer *r;
+    int bx, by;
+    Game *g = benchView(&r, &bx, &by);
+    idle(g, r, bx, by, 1);
+    for (int i = 0; i < 4; i++) {
+        press(g, r, bx + i * 2, by, 1, (GameInput){0});
+    }
+    idle(g, r, bx + 6, by, 6 * 60);
+    CHECK(g->Player.Sitting && g->Player.Lift == 4, "a tap that drifted 6 px should sit: sitting %d lift %d",
+          g->Player.Sitting, g->Player.Lift);
+    freeBoth(g, r);
+}
+
+// hoverThing points the cursor at each of a kind's pixels until the game offers it, and says where
+static bool hoverThing(Game *g, GameRenderer *r, WorldKind kind, int *x, int *y) {
+    for (int i = 0; i < g->view.hits.len; i++) {
+        gameHit h = g->view.hits.data[i];
+        const ArtSprite *s = h.e.s;
+        for (int sy = 0; h.thing.Kind == kind && sy < rect_dy(s->Img->rect); sy += 2) {
+            for (int sx = 0; sx < rect_dx(s->Img->rect); sx += 2) {
+                if (image_at(s->Img, sx, sy).a == 0) {
+                    continue;
+                }
+                x[0] = h.e.x + (h.e.flip ? s->AX - sx : sx - s->AX);
+                y[0] = h.e.y + sy - s->AY;
+                idle(g, r, x[0], y[0], 1);
+                if (g->ptr.hovering && g->ptr.hover.thing.Kind == kind) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// a moored boat floats past wading depth, so the walk there never comes within a few px of it
+static void test_click_moored_boat(void) {
+    WorldThing dk, bt;
+    Game *g = dockGame(&dk, &bt);
+    for (int a = 0; a < 16; a++) { // the first dry spot 70 px off
+        g->Player.X = cos(a * M_PI / 8) * 70 + bt.WX;
+        g->Player.Y = sin(a * M_PI / 8) * 70 + bt.WY;
+        if (world_World_Depth(g->World, g->Player.X, g->Player.Y) <= 0) {
+            break;
+        }
+    }
+    g->camX = g->Player.X;
+    g->camY = g->Player.Y;
+    g->camZ = world_World_Surface(g->World, g->Player.X, g->Player.Y);
+    CHECK(world_World_Depth(g->World, g->Player.X, g->Player.Y) <= 0, "should start on dry land");
+    GameRenderer *r = game_NewRenderer(480, 270);
+    game_Game_Draw(g, r);
+    int x, y;
+    CHECK(hoverThing(g, r, world_Boat, &x, &y), "the boat should be offered under the cursor");
+    press(g, r, x, y, 1, (GameInput){0});
+    for (int i = 0; i < 20 * 60 && !g->Player.Rowing; i++) {
+        idle(g, r, x, y, 1);
+    }
+    CHECK(g->Player.Rowing, "one click on the boat should board it: ended %.0f px from it",
+          hypot(g->Player.X - bt.WX, g->Player.Y - bt.WY));
+    freeBoth(g, r);
+}
+
 static void test_parked_cursor_says_nothing(void) {
     GameRenderer *r;
     Game *g = pointerGame(&r);
@@ -3296,6 +3374,9 @@ int main(void) {
     RUN(test_click_walker_sits);
     RUN(test_click_bench);
     RUN(test_slow_click);
+    RUN(test_click_after_rest);
+    RUN(test_press_drifts_on_bench);
+    RUN(test_click_moored_boat);
     RUN(test_parked_cursor_says_nothing);
     RUN(test_click_walker_by_dock_sits);
     RUN(test_chosen_rest_keeps_shore);
