@@ -1023,6 +1023,8 @@ int app_draws(const App *a, const AppDraw **draws) {
 
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
 
+bool app_turning(const App *a) { return a->g->spinT > 0; }
+
 void app_set_sound_note(App *a, const char *note) { snprintf(a->sound_text, sizeof a->sound_text, "%s", note); }
 
 void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }

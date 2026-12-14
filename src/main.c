@@ -364,6 +364,9 @@ static void frame(void) {
             acc = 0;
         }
         ticks++;
+        if (app_turning(app)) {
+            acc = 0; // a slow frame mid-turn would otherwise skip through it; the world is still, so nothing is lost
+        }
         PollInputEvents(); // a second tick in one frame sees only presses that arrived since the first
         latch_presses();
     }

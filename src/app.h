@@ -74,6 +74,8 @@ extern const Color app_letterbox;
 const Image *app_texture(App *a, int tex, bool *dirty);
 int app_draws(const App *a, const AppDraw **draws);
 bool app_cursor_hidden(const App *a);
+// app_turning says the view is mid-turn, when the world stands still and every step of the turn should be seen.
+bool app_turning(const App *a);
 // app_watching is whether the player may be watching with their hands off: looking at the sky, or the walker wandering.
 bool app_watching(const App *a);
 bool app_take_fullscreen_toggle(App *a);
