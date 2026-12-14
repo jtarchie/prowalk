@@ -479,6 +479,12 @@ static void test_red_rock(void) {
         }
     }
     CHECK(cotton > 5 && dryRoots == 0, "%d cottonwoods, %d far from water", cotton, dryRoots);
+    WorldBridge bs[8];
+    int nb = world_World_Bridges(w7, -2800, -19850, -2650, -19700, bs, 8), natural = 0;
+    for (int i = 0; i < nb; i++) {
+        natural += bs[i].Style == world_BNatural;
+    }
+    CHECK(natural > 0, "a trail over a red rock stream should cross on a span of rock");
     world_World_free(w);
 }
 

@@ -317,6 +317,9 @@ static Color deckColor(int style, double along, double across, double w, int wx,
     if (style == world_BStones) {
         return art_Ramp_Pick(&art_Stone, 0.7 - e * 0.25, wx, wy, 0.15);
     }
+    if (style == world_BNatural) {
+        return art_Ramp_Pick(&art_Slick, 0.7 - e * 0.3, wx, wy, 0.25); // worn smooth: no joints
+    }
     if (style == world_BArch) {
         bool joint = fmod(along + (fmod(floor(across + 10), 2) > 0.5 ? 2.5 : 0), 5) < 1 || fmod(across + 20, 3) < 0.6;
         return art_Ramp_Pick(&art_Stone, 0.66 - e * 0.12 - (joint ? 0.18 : 0), wx, wy, 0.15);
@@ -358,8 +361,8 @@ static void decks(World *w, gameChunk *ch, int x0, int y0) {
                 ch->col[i] = deckColor(br->Style, along, across, br->W, x0 + x, y0 + y);
             }
         }
-        if (br->Style == world_BStones) {
-            continue;
+        if (br->Style == world_BStones || br->Style == world_BNatural) {
+            continue; // stepping stones and a rock span have no rails
         }
         // a 2 px slice every 1.6 px leaves no gap at any angle with half the things a 1 px one needs; posts every 6 px
         // and at the far end

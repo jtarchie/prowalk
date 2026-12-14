@@ -21,8 +21,8 @@ typedef struct {
     double BankA, BankB;   // the ground's height at each end, which the deck meets
     int Style;
 } WorldBridge;
-enum { world_BStones, world_BPlank, world_BArch };
-#define world_BridgesMax 8 // most bridges near one spot, and in one chunk
+enum { world_BStones, world_BPlank, world_BArch, world_BNatural }; // natural: a span of the red rock itself
+#define world_BridgesMax 8                                         // most bridges near one spot, and in one chunk
 
 // World memoises pure functions of its seed; one World per thread, never shared, since queries mutate its caches.
 typedef struct {

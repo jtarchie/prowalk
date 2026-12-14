@@ -422,7 +422,7 @@ void world_World_freeEdges(World *w) {
 #define bridgeMax 120.0 // longest crossing a bridge spans; wider water stops a trail
 #define bridgeEnd 4.0   // how far a deck runs onto each bank
 
-static const double bridgeW[] = {[world_BStones] = 4, [world_BPlank] = 6, [world_BArch] = 7};
+static const double bridgeW[] = {[world_BStones] = 4, [world_BPlank] = 6, [world_BArch] = 7, [world_BNatural] = 8};
 
 // bridges spans each run of a trail through water a step would sink into with a straight deck from bank to bank; false
 // if some run too deep to wade is too long to span, which drops the trail as deep water always has.
@@ -464,7 +464,10 @@ static bool bridges(World *w, WorldEdgeData *e) {
                                  .BY = y + uy * bridgeEnd,
                                  .L = l + 2 * bridgeEnd};
                 // ponytail: log (woods) and rope (cold) bridges from board 24 wait; plank stands in for both
-                b.Style = l < 16 ? world_BStones : th.Gold > 0.5 ? world_BArch : world_BPlank;
+                b.Style = l < 16          ? world_BStones
+                          : th.Dry > 0.5  ? world_BNatural
+                          : th.Gold > 0.5 ? world_BArch
+                                          : world_BPlank;
                 b.W = bridgeW[b.Style];
                 b.BankA = fmax(0, world_rawSurface(w, b.AX, b.AY));
                 b.BankB = fmax(0, world_rawSurface(w, b.BX, b.BY));
@@ -498,7 +501,7 @@ bool world_Bridge_Hit(const WorldBridge *b, double x, double y, double *deck, do
     double c = 1.2, hump = sin(M_PI * t);
     if (b->Style == world_BPlank) {
         c = 2.6 * k + fmin(2, b->L * 0.03) * hump;
-    } else if (b->Style == world_BArch) {
+    } else if (b->Style == world_BArch || b->Style == world_BNatural) {
         c = 3 * k + fmin(9, b->L * 0.14) * hump;
     }
     deck[0] = fmax(b->BankA + (b->BankB - b->BankA) * t, c);

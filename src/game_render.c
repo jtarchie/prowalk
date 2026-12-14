@@ -442,6 +442,13 @@ static Color bridgeFace(const gameChunk *ch, int i, int wx, int wy, int d) {
     if (b->Style == world_BStones) {
         return art_Stone.data[d <= 1 ? 1 : 0];
     }
+    if (b->Style == world_BNatural) {
+        double u = a / b->L, r = 1 - sqrt(fmax(0, 1 - (2 * u - 1) * (2 * u - 1)));
+        if ((double)d > 3 + r * (deck - 2) && u > 0.06 && u < 0.94) {
+            return under; // one wide opening, worn by the stream
+        }
+        return art_Ramp_Pick(d <= 2 ? &art_Slick : &art_RedSand, d <= 2 ? 0.6 : 0.45 - d * 0.02, wx, wy, 0.25);
+    }
     if (b->Style == world_BArch) {
         int n = imax(1, (int)lround(b->L / 18));
         double seg = b->L / n, u = fmod(a, seg) / seg;
