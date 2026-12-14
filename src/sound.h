@@ -8,9 +8,8 @@
 
 // SoundParams is the state of the world as the ear cares about it; all values 0..1.
 typedef struct {
-    double Wind, Rain, Night, Water;
+    double Wind, Rain, Night;
     double Snow;            // falling snow: hushes everything a little
-    double WaterPan;        // -1 water to the left … +1 to the right
     double Falls, FallsPan; // a waterfall's nearness and side
     double Fire;            // a lit torch's nearness
     double Cold, Wood;      // how snowy, how wooded the land underfoot is: the music's voicing follows
@@ -71,8 +70,6 @@ typedef struct {
     double wl, wr; // wind filters
     double wl2;
     double rainLP;
-    double waterA;
-    double waterB;
     VEC(soundVoice) voices;
     soundCricket crickets[3];
     double foot;

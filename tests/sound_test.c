@@ -35,8 +35,9 @@ static void test_levels(void) {
         SoundParams p;
         double lo, hi;
     } cases[] = {
-        {"calm day", {.Wind = 0.1}, 0.01, 0.12},        {"windy", {.Wind = 1}, 0.05, 0.35},
-        {"rain", {.Wind = 0.3, .Rain = 1}, 0.03, 0.35}, {"river", {.Wind = 0.1, .Water = 1}, 0.03, 0.3},
+        {"calm day", {.Wind = 0.1}, 0.01, 0.12},
+        {"windy", {.Wind = 1}, 0.05, 0.35},
+        {"rain", {.Wind = 0.3, .Rain = 1}, 0.03, 0.35},
         {"night", {.Night = 1}, 0.005, 0.12},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -145,7 +146,7 @@ static void test_oar_audible(void) {
 // ReadF32 must be the same stream as Read, so the raylib path inherits the byte-exact golden.
 static void test_read_f32_matches_read(void) {
     SoundSynth *a = sound_New(11), *b = sound_New(11);
-    SoundParams p = {.Wind = 0.4, .Rain = 0.5, .Water = 0.6, .Fire = 0.5};
+    SoundParams p = {.Wind = 0.4, .Rain = 0.5, .Fire = 0.5};
     sound_Synth_Set(a, p);
     sound_Synth_Set(b, p);
     sound_Synth_Step(a, sound_Path);

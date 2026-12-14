@@ -1032,20 +1032,6 @@ static void test_step_ashore(void) {
     game_Game_free(g);
 }
 
-// test_water_pans_with_the_view: turned half round, the water heard on the left is heard on the right.
-static void test_water_pans_with_the_view(void) {
-    WorldThing dk, bt;
-    Game *g = dockGame(&dk, &bt);
-    g->Tick = 0;
-    SoundParams a = game_Game_Audio(g);
-    g->View = 2;
-    g->yaw = M_PI;
-    SoundParams b = game_Game_Audio(g);
-    CHECK(fabs(a.WaterPan) > 0.1 && near(b.WaterPan, -a.WaterPan, 1e-6), "pan %.2f, turned %.2f", a.WaterPan,
-          b.WaterPan);
-    game_Game_free(g);
-}
-
 // test_step_out_slides: stepping ashore is drawn as a step, not a jump.
 static void test_step_out_slides(void) {
     WorldThing dk, bt;
@@ -3280,7 +3266,6 @@ int main(void) {
     RUN(test_dog_remembers);
     RUN(test_boat_is_yours);
     RUN(test_step_ashore);
-    RUN(test_water_pans_with_the_view);
     RUN(test_step_out_slides);
     RUN(test_turn_keeps_presses);
     RUN(test_calm);

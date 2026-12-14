@@ -287,19 +287,6 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         }
     }
 
-    // water: band-passed noise, its loudness bubbling on a few uneven wobbles
-    if (c.Water > 0.01) {
-        double n = noise(s);
-        s->waterA += (n - s->waterA) * 0.12;
-        s->waterB += (s->waterA - s->waterB) * 0.03;
-        double bp = s->waterA - s->waterB;
-        double bub = fabs(osc(s->t * 5.3 / (2 * M_PI)) + osc((s->t * 7.9 + 2) / (2 * M_PI)) +
-                          osc((s->t * 3.1 + 4) / (2 * M_PI)));
-        double w = bp * c.Water * (0.25 + 0.25 * bub);
-        l = l + w * (1 - 0.6 * c.WaterPan);
-        r = r + w * (1 + 0.6 * c.WaterPan);
-    }
-
     // birds sing by day when it's dry
     if (c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && synth_rand(s) < (1 - c.Night) / (sound_Rate * 2.5)) {
         voice_push(s, bird(s));
@@ -491,9 +478,7 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Wind += (want->Wind - s->cur.Wind) * k;
     s->cur.Rain += (want->Rain - s->cur.Rain) * k;
     s->cur.Night += (want->Night - s->cur.Night) * k;
-    s->cur.Water += (want->Water - s->cur.Water) * k;
     s->cur.Snow += (want->Snow - s->cur.Snow) * k;
-    s->cur.WaterPan += (want->WaterPan - s->cur.WaterPan) * k;
     s->cur.Falls += (want->Falls - s->cur.Falls) * k;
     s->cur.FallsPan += (want->FallsPan - s->cur.FallsPan) * k;
     s->cur.Fire += (want->Fire - s->cur.Fire) * k;

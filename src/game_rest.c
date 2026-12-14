@@ -170,21 +170,6 @@ SoundParams game_Game_Audio(Game *g) {
     double night;
     game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
     if (g->Tick % 10 == 0) {
-        // how much of a small ring around the walker is water
-        int n = 0;
-        double side = 0.0;
-        for (int ai = 0; (double)ai * (M_PI / 6) < 2 * M_PI; ai++) {
-            double a = (double)ai * (M_PI / 6);
-            static const double rs[2] = {20, 50};
-            for (int i = 0; i < 2; i++) {
-                if (world_World_Depth(g->World, cos(a) * rs[i] + g->Player.X, sin(a) * rs[i] + g->Player.Y) > 0) {
-                    n++;
-                    side += cos(a - g->yaw); // left and right on screen, however the view is turned
-                }
-            }
-        }
-        g->water = (double)n / 24;
-        g->waterPan = side / fmax(1, (double)n);
         g->falls = 0;
         g->fallsPan = 0;
         g->fire = 0;
@@ -203,9 +188,7 @@ SoundParams game_Game_Audio(Game *g) {
     return (SoundParams){.Wind = fmin(1, game_Sky_Wind(g->Sky) / 2),
                          .Rain = g->Sky->Now.Rain - sn,
                          .Night = night,
-                         .Water = g->water,
                          .Snow = sn,
-                         .WaterPan = g->waterPan,
                          .Falls = g->falls,
                          .FallsPan = g->fallsPan,
                          .Fire = g->fire,

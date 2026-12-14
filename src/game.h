@@ -462,8 +462,6 @@ typedef struct {
     double dawn; // dawn frost strength this frame
     double wet;  // how full the puddles are
     VEC(gameSplash) splashes;
-    double water;
-    double waterPan;
     double wood; // how wooded it is there, for the music
     double falls;
     double fallsPan;
