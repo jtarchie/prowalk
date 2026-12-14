@@ -108,7 +108,8 @@ enum {
     world_Arch,    // a model: its span has a facing; the big one stands at a rare place
     world_Archlet, // the small arches scattered on slickrock
     world_RockArt,
-    world_Bighorn, // red rock's animals: canyon ledges, open sand, out at night
+    world_Cottonwood, // the one big green tree of a canyon floor, by its stream
+    world_Bighorn,    // red rock's animals: canyon ledges, open sand, out at night
     world_Jackrabbit,
     world_Coyote,
 };

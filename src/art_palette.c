@@ -13,6 +13,12 @@ const ArtRamp art_Leaf = ART_RAMP_OF(leaf_);
 static const Color autumn_[] = {ART_RGB(0x4a2a3e), ART_RGB(0x7a3a3e), ART_RGB(0xb0583e),
                                 ART_RGB(0xd8823e), ART_RGB(0xeeb058), ART_RGB(0xf8d88a)};
 const ArtRamp art_Autumn = ART_RAMP_OF(autumn_);
+static const Color cottonwood_[] = {ART_RGB(0x2e3a34), ART_RGB(0x46583a), ART_RGB(0x667a40),
+                                    ART_RGB(0x8ea04c), ART_RGB(0xb4c060), ART_RGB(0xd8dc8a)};
+const ArtRamp art_Cottonwood = ART_RAMP_OF(cottonwood_); // paler and yellower than an oak: a desert tree's leaves
+static const Color cottonwoodGold_[] = {ART_RGB(0x4a3a2e), ART_RGB(0x8a6a2e), ART_RGB(0xc09a2e),
+                                        ART_RGB(0xe0c040), ART_RGB(0xf2dc68), ART_RGB(0xfaf0a8)};
+const ArtRamp art_Cottonwood_Gold = ART_RAMP_OF(cottonwoodGold_);
 static const Color pine_[] = {ART_RGB(0x332c44), ART_RGB(0x3c4248), ART_RGB(0x48594e),
                               ART_RGB(0x5c7454), ART_RGB(0x7a9060), ART_RGB(0xa2ae74)};
 const ArtRamp art_Pine = ART_RAMP_OF(pine_);

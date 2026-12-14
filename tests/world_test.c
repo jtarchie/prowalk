@@ -1,4 +1,5 @@
 #include "world_internal.h"
+#include <math.h>
 
 #include "test.h"
 
@@ -448,15 +449,37 @@ static void test_red_rock(void) {
     CHECK(cold == 0, "%d deep red rock samples were cold, snowy or frozen", cold);
     CHECK(canyons > 0, "no dry highland sample reached a canyon floor");
     CHECK(starts == 6, "%d of 6 walks started in red rock", 6 - starts);
-    World *w = world_New(7);
+    World *w = world_New(7), *w7 = w;
     WorldPuddles ps = world_World_Puddles(w, 600, -18200, 1200, -17600); // bare slickrock in seed 7
     int holes = 0;
     for (int i = 0; i < ps.len; i++) {
         holes += world_World_AtF(w, ps.data[i].X, ps.data[i].Y, NULL).Kind == art_KSlick;
     }
     vec_free(&ps);
-    world_World_free(w);
     CHECK(holes > 3, "only %d potholes on a stretch of slickrock", holes);
+    int cotton = 0, dryRoots = 0;
+    for (int cy = -460; cy < -360; cy++) { // a red rock river in seed 7
+        for (int cx = 540; cx < 640; cx++) {
+            WorldThing t = world_World_Cell(w7, cx, cy);
+            if (t.Kind != world_Cottonwood) {
+                continue;
+            }
+            cotton++;
+            double wet = 0;
+            for (int d = 0; d < 4; d++) {
+                wet = fmax(wet, world_World_WaterDepth(w7,
+                                                       t.WX + (d == 0   ? 12
+                                                               : d == 1 ? -12
+                                                                        : 0),
+                                                       t.WY + (d == 2   ? 12
+                                                               : d == 3 ? -12
+                                                                        : 0)));
+            }
+            dryRoots += wet <= 0;
+        }
+    }
+    CHECK(cotton > 5 && dryRoots == 0, "%d cottonwoods, %d far from water", cotton, dryRoots);
+    world_World_free(w);
 }
 
 int main(void) {

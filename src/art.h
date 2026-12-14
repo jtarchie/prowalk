@@ -54,7 +54,7 @@ Image *art_Upscale(const Image *img, int k); // caller frees with image_free
 // ---------- palette.go ----------
 
 extern const ArtRamp art_Grass, art_GoldGrass, art_Leaf, art_Autumn, art_Pine, art_Bark, art_Dirt, art_Stone, art_Sand,
-    art_RedSand, art_Slick, art_Water, art_Snow, art_Ice;
+    art_RedSand, art_Slick, art_Water, art_Snow, art_Ice, art_Cottonwood, art_Cottonwood_Gold;
 #define art_Petals_len 5
 extern const char *const art_Petals[art_Petals_len][2];
 

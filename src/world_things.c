@@ -57,7 +57,11 @@ WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, in
     } else if (art_KindRed(sm.Kind)) {
         // red rock: sage and juniper on the sand, little on bare slickrock, hoodoos in clusters, the odd arch
         bool sand = sm.Kind == art_KRedSand;
-        if (!sand && r > 0.9993 && th.Dry > 0.8) {
+        if (sand && r > 0.2 && r < 0.23 &&
+            (world_World_WaterDepth(w, wx + 12, wy) > 0 || world_World_WaterDepth(w, wx - 12, wy) > 0 ||
+             world_World_WaterDepth(w, wx, wy + 12) > 0 || world_World_WaterDepth(w, wx, wy - 12) > 0)) {
+            t.Kind = world_Cottonwood;
+        } else if (!sand && r > 0.9993 && th.Dry > 0.8) {
             t.Kind = world_Archlet;
         } else if (g > grove - 0.1 && r < (sand ? 0.035 : 0.01)) {
             t.Kind = world_Juniper;
@@ -267,6 +271,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Bush(t->Var, leaves);
     case world_Juniper:
         return art_Juniper(t->Var);
+    case world_Cottonwood:
+        return art_Broadleaf(t->Var, t->Autumn ? art_Cottonwood_Gold : art_Cottonwood);
     case world_Sage:
         return art_Sage(t->Var);
     case world_Hoodoo:
@@ -392,6 +398,7 @@ bool world_Thing_Seat(const WorldThing *self) {
 static double trunkR(WorldKind k) {
     switch (k) {
     case world_Broadleaf:
+    case world_Cottonwood:
     case world_Maple:
     case world_FruitTree:
         return 6;
