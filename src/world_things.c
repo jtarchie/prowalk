@@ -271,6 +271,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Sage(t->Var);
     case world_Hoodoo:
         return art_Hoodoo(t->Var);
+    case world_RockArt:
+        return art_RockArt(t->Var);
     case world_Flowers:
         return art_Flowers(t->Var);
     case world_Tuft:
@@ -400,6 +402,8 @@ static double trunkR(WorldKind k) {
         return 1.5;
     case world_Hoodoo:
         return 5;
+    case world_RockArt:
+        return 9;
     case world_Arch:
         return 4; // each leg: addTrunk sets them either side of the span
     case world_Archlet:
@@ -439,8 +443,9 @@ int world_World_Trunks(World *w, double x0, double y0, double x1, double y1, Wor
         for (int lx = floor_div((int)floor(x0) - 60, world_LmW); lx <= floor_div((int)floor(x1) + 60, world_LmW);
              lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
-            if ((l.Kind != world_LOak && l.Kind != world_LMaples && l.Kind != world_LOrchard) || l.X < x0 - 60 ||
-                l.X > x1 + 60 || l.Y < y0 - 60 || l.Y > y1 + 60) {
+            if ((l.Kind != world_LOak && l.Kind != world_LMaples && l.Kind != world_LOrchard && l.Kind != world_LArch &&
+                 l.Kind != world_LRockArt) ||
+                l.X < x0 - 60 || l.X > x1 + 60 || l.Y < y0 - 60 || l.Y > y1 + 60) {
                 continue;
             }
             WorldThings ts = world_Landmark_Things(&l);

@@ -47,7 +47,8 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
         return;
     }
     if (th->Dry > 0.7) {
-        l->Kind = world_LArch; // before the rest, so the rotation below, and every other place, stays as it was
+        // before the rest, so the rotation below, and every other place, stays as it was
+        l->Kind = (l->Var >> 52) % 3 == 1 ? world_LRockArt : world_LArch;
         return;
     }
     for (int i = 0; i < 8; i++) {
@@ -167,6 +168,8 @@ double world_Landmark_clearing(const WorldLandmark *l) {
     case world_LRing:
     case world_LArch:
         return 56;
+    case world_LRockArt:
+        return 46;
     }
     return 28;
 }
@@ -239,6 +242,10 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         vec_push(&out, st);
         break;
     }
+    case world_LRockArt:
+        vec_push(&out, at(l, world_RockArt, -30, -22, l->Var)); // beside the junction, its face to the trail
+        vec_push(&out, at(l, world_Juniper, -52, -30, l->Var + 1));
+        break;
     case world_LArch:
         vec_push(&out, at(l, world_Arch, -4, -30, l->Var)); // set back from the junction, so the trail looks through it
         vec_push(&out, at(l, world_Hoodoo, -44, -18, l->Var + 1));
@@ -311,7 +318,7 @@ const char *world_LKind_Name(WorldLKind k) {
     static const char *const names[] = {
         "",        "great oak",  "standing stones", "old tower", "hilltop bench", "shrine",        "maple grove",
         "",        "hollow log", "waterfall",       "ruin",      "hot spring",    "mushroom ring", "lighthouse",
-        "fox den", "wreck",      "orchard",         "lookout",   "arch"};
+        "fox den", "wreck",      "orchard",         "lookout",   "arch",          "rock art"};
     return k < sizeof names / sizeof names[0] ? names[k] : "";
 }
 

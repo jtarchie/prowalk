@@ -291,7 +291,7 @@ static void test_signs_point_at_places(void) {
 
 // test_rare_places: each rare place turns up, on land that suits it, and stays rarer than the ordinary landmarks.
 static void test_rare_places(void) {
-    int n[world_LArch + 1] = {0}, plain = 0, rare = 0, looks[3] = {0};
+    int n[world_LRockArt + 1] = {0}, plain = 0, rare = 0, looks[3] = {0};
     for (uint64_t seed = 7; seed <= 9; seed++) {
         World *w = world_New(seed);
         for (int cy = -20; cy < 20; cy++) {
@@ -315,7 +315,7 @@ static void test_rare_places(void) {
                     looks[2] += k == world_Hall;
                     own += k == world_Gate || k == world_Hall || k == world_Column || k == world_Steam ||
                            k == world_Shroom || k == world_Lighthouse || k == world_Den || k == world_Wreck ||
-                           k == world_FruitTree || k == world_Arch;
+                           k == world_FruitTree || k == world_Arch || k == world_RockArt;
                 }
                 vec_free(&ts);
                 CHECK(signs == 1, "kind %d at %d,%d has %d signposts", l.Kind, cx, cy, signs);
@@ -352,8 +352,14 @@ static void test_rare_places(void) {
                     CHECK(own == 1, "%d dens", own);
                     break;
                 case world_LArch:
-                    CHECK(own == 1 && th.Dry > 0.7, "an arch on land %.2f dry", th.Dry);
+                case world_LRockArt: {
+                    CHECK(own == 1 && th.Dry > 0.7, "kind %d on land %.2f dry", l.Kind, th.Dry);
+                    WorldTrunk tr[world_TrunkMax];
+                    int nt = world_World_Trunks(w, l.X - 50, l.Y - 50, l.X + 50, l.Y + 50, tr);
+                    CHECK(nt >= (l.Kind == world_LArch ? 2 : 1),
+                          "the walker would pass through kind %d's rock: %d keep-outs", l.Kind, nt);
                     break;
+                }
                 default:
                     CHECK(own == 0, "kind %d holds a rare place's things", l.Kind);
                 }
@@ -365,7 +371,7 @@ static void test_rare_places(void) {
         CHECK(home.Kind < world_LRuin, "seed %llu wakes beside rare place %d", (unsigned long long)seed, home.Kind);
         world_World_free(w);
     }
-    for (int k = world_LRuin; k <= world_LArch; k++) {
+    for (int k = world_LRuin; k <= world_LRockArt; k++) {
         CHECK(n[k] > 0, "no %s in three worlds", world_LKind_Name((WorldLKind)k));
         CHECK(n[k] < plain / 5, "%d of %s to %d ordinary landmarks", n[k], world_LKind_Name((WorldLKind)k), plain);
     }

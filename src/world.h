@@ -107,6 +107,7 @@ enum {
     world_Hoodoo,
     world_Arch,    // a model: its span has a facing; the big one stands at a rare place
     world_Archlet, // the small arches scattered on slickrock
+    world_RockArt,
     world_Bighorn, // red rock's animals: canyon ledges, open sand, out at night
     world_Jackrabbit,
     world_Coyote,
@@ -163,6 +164,7 @@ enum {
     world_LOrchard,
     world_LLookout,
     world_LArch, // deep in red rock: the big arch the signs point to
+    world_LRockArt,
 };
 
 #define world_LmW 640

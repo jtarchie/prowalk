@@ -408,3 +408,58 @@ ArtSprite *art_Hoodoo(uint64_t seed) {
     s->ShadowOX = 3;
     return s;
 }
+
+static const Color varnish_[] = {ART_RGB(0x2e1e22), ART_RGB(0x42282a), ART_RGB(0x5a3630), ART_RGB(0x744634)};
+static const ArtRamp varnish = ART_RAMP_OF(varnish_);
+
+// rockGlyph pecks one figure through the varnish: X is a pecked pixel, anything else is left dark
+static void rockGlyph(ArtSprite *s, int x0, int y0, const char *const *rows, int n, Color c) {
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; rows[y][x]; x++) {
+            if (rows[y][x] == 'X' && image_at(s->Img, x0 + x, y0 + y).a) {
+                art_Sprite_set(s, x0 + x, y0 + y, c);
+            }
+        }
+    }
+}
+
+// RockArt is a rounded sandstone boulder whose face is dark with desert varnish, figures pecked through it to the
+// pale rock: bighorns, a figure with raised arms, a spiral, a row of dots.
+ArtSprite *art_RockArt(uint64_t seed) {
+    enum { W = 34, H = 24 };
+    ArtSprite *s = art_newSprite(W, H, W / 2, H - 2);
+    double rx = 15.5, ry = 10.5, cx = (double)W / 2, cy = (double)(H - 2) - ry * 0.85;
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            double u = (x + 0.5 - cx) / rx, v = (y + 0.5 - cy) / ry;
+            double lump = (art_Noise(seed, x / 4.0, y / 4.0) - 0.5) * 0.25;
+            if (u * u + (v < 0 ? v * v : v * v * 0.2) > 1 + lump || y > H - 2) {
+                continue;
+            }
+            double top = -sqrt(fmax(0, 1 + lump - u * u)); // the outline's height above the middle at this column
+            Color c = art_Ramp_Pick(&art_RedSand, 0.78 - u * 0.3 - (v - top) * 0.2, x, y, 0.2);
+            if (v < top + 0.25) {
+                c = art_Ramp_Pick(&art_Slick, 0.75 - u * 0.2, x, y, 0.2); // the sunlit crown
+            } else if (fabs(u + 0.05) < 0.58 && v < 0.45 + (double)(art_Hash(seed, x, 7) % 5) * 0.1) {
+                c = art_Ramp_Pick(&varnish, 0.3 + (v - top) * 0.25, x, y, 0.25); // the varnished panel, drips below
+            }
+            art_Sprite_set(s, x, y, c);
+        }
+    }
+    Color peck = ART_RGB(0xdcae82);
+    static const char *const sheep[] = {"XX...", "X.XXX", ".XXXX", ".X.X."};
+    static const char *const man[] = {"X.X.X", ".XXX.", "..X..", ".X.X."};
+    static const char *const spiral[] = {"XXXX", "X..X", "X.XX", "X..."};
+    int flip = (int)(seed % 2) * 12; // two layouts, so the panels are not all alike
+    rockGlyph(s, 6 + flip, 9, sheep, 4, peck);
+    rockGlyph(s, 12 - flip / 2, 11, sheep, 4, peck);
+    rockGlyph(s, 19 - flip, 8, man, 4, peck);
+    rockGlyph(s, 8 + flip / 2, 15, spiral, 4, peck);
+    for (int i = 0; i < 4; i++) {
+        art_Sprite_set(s, 15 + i * 2 - flip / 2, 17, peck); // a row of dots, a count nobody can read now
+    }
+    s->ShadowRX = 15;
+    s->ShadowRY = 3;
+    s->ShadowOX = 3;
+    return s;
+}
