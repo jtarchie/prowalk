@@ -167,7 +167,8 @@ static void test_oar_audible(void) {
     sound_Synth_free(s);
 }
 
-// test_canyon_wren: by a canyon wall by day the wren's song joins the birds, softly; with no wall the sound is unchanged.
+// test_canyon_wren: by a canyon wall by day the wren's song joins the birds, softly; with no wall the sound is
+// unchanged.
 static void test_canyon_wren(void) {
     enum { N = 60 * sound_Rate };
     static float out[2][N * 2];

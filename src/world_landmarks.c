@@ -48,7 +48,8 @@ static void rarePlace(World *w, WorldLandmark *l, ArtSample sm, const WorldTheme
     }
     if (th->Dry > 0.7) {
         // before the rest, so the rotation below, and every other place, stays as it was
-        l->Kind = (l->Var >> 52) % 3 == 1 ? world_LRockArt : world_LArch;
+        uint64_t pick = (l->Var >> 52) % 3;
+        l->Kind = pick == 1 ? world_LRockArt : pick == 2 && sm.Kind == art_KSlick ? world_LTracks : world_LArch;
         return;
     }
     for (int i = 0; i < 8; i++) {
@@ -318,7 +319,7 @@ const char *world_LKind_Name(WorldLKind k) {
     static const char *const names[] = {
         "",        "great oak",  "standing stones", "old tower", "hilltop bench", "shrine",        "maple grove",
         "",        "hollow log", "waterfall",       "ruin",      "hot spring",    "mushroom ring", "lighthouse",
-        "fox den", "wreck",      "orchard",         "lookout",   "arch",          "rock art"};
+        "fox den", "wreck",      "orchard",         "lookout",   "arch",          "rock art",      ""};
     return k < sizeof names / sizeof names[0] ? names[k] : "";
 }
 

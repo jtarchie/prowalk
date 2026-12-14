@@ -165,6 +165,7 @@ enum {
     world_LLookout,
     world_LArch, // deep in red rock: the big arch the signs point to
     world_LRockArt,
+    world_LTracks, // dinosaur prints in the slickrock: no name, so no sign points to them
 };
 
 #define world_LmW 640

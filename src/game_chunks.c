@@ -238,10 +238,48 @@ int game_Chunks_Len(const GameChunks *c) { return (int)c->m.len; }
 
 static int wrap(int a, int b) { return (a % b + b) % b; }
 
+// tracksHeading turns the dinosaur prints the way furthest from every trail, so no path wears them away.
+static double tracksHeading(World *w, const WorldLandmark *l) {
+    WorldSegs segs = world_World_Segments(w, l->X - 180, l->Y - 180, l->X + 180, l->Y + 180);
+    double best = -1, heading = 0;
+    for (int i = 0; i < 16; i++) {
+        double a = (i + (double)(l->Var >> 20 & 15) / 16) * M_PI / 8, near = 1e9;
+        for (int d = 30; d <= 160; d += 26) {
+            near = fmin(near, world_SegDist(segs.data, segs.len, l->X + cos(a) * d, l->Y + sin(a) * d));
+        }
+        if (near > best) {
+            best = near;
+            heading = a;
+        }
+    }
+    vec_free(&segs);
+    return heading;
+}
+
 // placeFloor is the ground a rare place lays down: a ruin's paving, a hot spring's pool. Painted like a trail, so it
 // turns with the view and the walker stands on it.
-static bool placeFloor(const WorldLandmark *l, int wx, int wy, Color *c) {
+static bool placeFloor(const WorldLandmark *l, int wx, int wy, ArtKind kind, Color *c) {
     double dx = (double)wx - l->X, dy = (double)wy - l->Y;
+    if (l->Kind == world_LTracks) {
+        if (kind != art_KSlick) {
+            return false; // pressed into mud that turned to stone: never across sand, water or a trail
+        }
+        // a line of three-toed prints walking off from the junction, left and right feet in turn
+        double ux = cos(l->FX), uy = sin(l->FX); // bake set FX to the heading
+        double along = dx * ux + dy * uy, across = -dx * uy + dy * ux;
+        int k = (int)floor((along - 18) / 20);
+        if (k < 0 || k > 8) {
+            return false;
+        }
+        double pa = along - 18 - k * 20 - 9, pc = across - (k % 2 ? 4 : -4); // this print's own frame
+        bool heel = pa > -4 && pa < 0.5 && fabs(pc) < 2.2;
+        bool toe = pa >= 0 && pa < 8.5 && (fabs(pc) < 1.1 || fabs(pc - pa * 0.65) < 1.1 || fabs(pc + pa * 0.65) < 1.1);
+        if (!heel && !toe) {
+            return false;
+        }
+        c[0] = art_Darken(c[0], pa > 6 || pa < -3 ? 0.3 : 0.45); // deepest where the foot pressed hardest
+        return true;
+    }
     if (l->Kind == world_LSpring) {
         static const Color pool[4] = {
             {0x3f, 0x8f, 0x98, 255}, {0x5c, 0xb8, 0xb4, 255}, {0x8e, 0xdc, 0xcc, 255}, {0xd2, 0xf4, 0xe8, 255}};
@@ -376,11 +414,14 @@ gameChunk *game_bake(World *w, int cx, int cy) {
     gameChunk *ch = xcalloc(1, sizeof *ch);
     WorldLandmark floors[4];
     int nfloors = 0;
-    for (int ly = floor_div(y0 - 48, world_LmH); ly <= floor_div(y0 + CS + 48, world_LmH); ly++) {
-        for (int lx = floor_div(x0 - 48, world_LmW); lx <= floor_div(x0 + CS + 48, world_LmW); lx++) {
+    for (int ly = floor_div(y0 - 180, world_LmH); ly <= floor_div(y0 + CS + 180, world_LmH); ly++) {
+        for (int lx = floor_div(x0 - 180, world_LmW); lx <= floor_div(x0 + CS + 180, world_LmW); lx++) {
             WorldLandmark l = world_World_Landmark(w, lx, ly);
-            if ((l.Kind == world_LSpring || l.Kind == world_LRuin) && nfloors < 4 && l.X > x0 - 48 &&
-                l.X < x0 + CS + 48 && l.Y > y0 - 48 && l.Y < y0 + CS + 48) {
+            if ((l.Kind == world_LSpring || l.Kind == world_LRuin || l.Kind == world_LTracks) && nfloors < 4 &&
+                l.X > x0 - 180 && l.X < x0 + CS + 180 && l.Y > y0 - 180 && l.Y < y0 + CS + 180) {
+                if (l.Kind == world_LTracks) {
+                    l.FX = tracksHeading(w, &l);
+                }
                 floors[nfloors++] = l;
             }
         }
@@ -415,7 +456,7 @@ gameChunk *game_bake(World *w, int cx, int cy) {
                     }
                 }
                 for (int f = 0; f < nfloors; f++) {
-                    placeFloor(&floors[f], x0 + x, y0 + y, &ch->col[i]);
+                    placeFloor(&floors[f], x0 + x, y0 + y, s.Kind, &ch->col[i]);
                 }
             }
         }

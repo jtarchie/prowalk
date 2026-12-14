@@ -382,14 +382,14 @@ static void defineCreatures(void) {
     c = newCreature("raven", 0); // broader than a songbird, all black, a wedge of a tail
     c->ramps['B'] = &fur_raven;
     art_setFrame("raven", "up",
-                 art_rows(ART_LIST("BB.........BB", ".BBB.....BBB.", "..BBBB.BBBB..", "....BBBBB....",
-                                   ".....BBB.....", "......B......")));
+                 art_rows(ART_LIST("BB.........BB", ".BBB.....BBB.", "..BBBB.BBBB..", "....BBBBB....", ".....BBB.....",
+                                   "......B......")));
     art_setFrame("raven", "down",
-                 art_rows(ART_LIST(".............", ".....BBB.....", "...BBBBBBB...", ".BBBB.B.BBBB.",
-                                   "BB...BBB...BB", "......B......")));
+                 art_rows(ART_LIST(".............", ".....BBB.....", "...BBBBBBB...", ".BBBB.B.BBBB.", "BB...BBB...BB",
+                                   "......B......")));
     art_setFrame("raven", "roll",
-                 art_rows(ART_LIST("......B......", ".....BBB.....", "BB...BBB...BB", ".BBBB.B.BBBB.",
-                                   "...BBBBBBB...", ".............")));
+                 art_rows(ART_LIST("......B......", ".....BBB.....", "BB...BBB...BB", ".BBBB.B.BBBB.", "...BBBBBBB...",
+                                   ".............")));
 
     c = newCreature("dog", 9);
     c->ramps['D'] = &fur_dog;
