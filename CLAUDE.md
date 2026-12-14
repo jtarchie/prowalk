@@ -18,6 +18,8 @@ where phones matter most. README.md has setup, controls and the full list of mak
 - `make bench` times the drawing paths, with each part of a frame apart; `make bench-web` is the same as wasm under
   node. Run them only when asked.
 - `build/shot SEED FRAMES out.png` (after `make shot`) screenshots with no window: useful for a before/after.
+- Deploying: `make site`, then publish to the Top Banana site `tinytools` (game at `/prowalk/play`). Once the new build
+  is verified live, always delete the older hashed `assets/prowalk-*.{js,wasm}` pairs; no need to ask first.
 
 ## Where things are
 
