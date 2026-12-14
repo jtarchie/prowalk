@@ -841,6 +841,29 @@ WorldPuddles world_World_Puddles(World *w, double x0, double y0, double x1, doub
         vec_push(&out, p);
     }
     vec_free(&segs);
+    // potholes: basins worn into bare slickrock, in clusters, off the trails; they fill and dry like the puddles
+    enum { step = 20 };
+    for (int gy = floor_div((int)floor(y0) - 8, step); gy <= floor_div((int)floor(y1) + 8, step); gy++) {
+        for (int gx = floor_div((int)floor(x0) - 8, step); gx <= floor_div((int)floor(x1) + 8, step); gx++) {
+            uint64_t h = art_Hash(w->Seed + 35, gx, gy);
+            if (h % 100 >= 14 || art_Noise(w->Seed + 36, gx / 9.0, gy / 9.0) < 0.55) {
+                continue;
+            }
+            WorldPuddle p = {.X = gx * step + (double)((h >> 8) % step),
+                             .Y = gy * step + (double)((h >> 16) % step),
+                             .RX = 3 + (double)((h >> 24) % 5),
+                             .RY = 2 + (double)((h >> 32) % 3)};
+            if (p.X < x0 || p.X > x1 || p.Y < y0 || p.Y > y1) {
+                continue;
+            }
+            ArtSample smp = world_World_AtF(w, p.X, p.Y, NULL);
+            if (smp.Kind == art_KSlick && smp.WaterH <= smp.H &&
+                fabs(world_rawSurface(w, p.X + 6, p.Y) - world_rawSurface(w, p.X - 6, p.Y)) < 2.5 &&
+                fabs(world_rawSurface(w, p.X, p.Y + 6) - world_rawSurface(w, p.X, p.Y - 6)) < 2.5) { // water lies flat
+                vec_push(&out, p);
+            }
+        }
+    }
     return out;
 }
 

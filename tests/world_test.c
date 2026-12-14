@@ -447,6 +447,15 @@ static void test_red_rock(void) {
     CHECK(cold == 0, "%d deep red rock samples were cold, snowy or frozen", cold);
     CHECK(canyons > 0, "no dry highland sample reached a canyon floor");
     CHECK(starts == 6, "%d of 6 walks started in red rock", 6 - starts);
+    World *w = world_New(7);
+    WorldPuddles ps = world_World_Puddles(w, 600, -18200, 1200, -17600); // bare slickrock in seed 7
+    int holes = 0;
+    for (int i = 0; i < ps.len; i++) {
+        holes += world_World_AtF(w, ps.data[i].X, ps.data[i].Y, NULL).Kind == art_KSlick;
+    }
+    vec_free(&ps);
+    world_World_free(w);
+    CHECK(holes > 3, "only %d potholes on a stretch of slickrock", holes);
 }
 
 int main(void) {
