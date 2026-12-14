@@ -1,0 +1,23 @@
+# The ringtail: a slim cat-like body, big ears and eyes, a long bushy tail ringed black and white.
+# The tool sets ang first: the stride angle in degrees, 0 to stand.
+leg_fl = cyl(0.7, 2.6, segs=8) | move(0, 0, 0 - 1.3) | rot(0, 0 - ang, 0) | move(2.6, 1.1, 2.6)
+leg_fr = cyl(0.7, 2.6, segs=8) | move(0, 0, 0 - 1.3) | rot(0, ang, 0) | move(2.2, 0 - 1.1, 2.6)
+leg_bl = cyl(0.7, 2.6, segs=8) | move(0, 0, 0 - 1.3) | rot(0, ang, 0) | move(0 - 2.4, 1.1, 2.6)
+leg_br = cyl(0.7, 2.6, segs=8) | move(0, 0, 0 - 1.3) | rot(0, 0 - ang, 0) | move(0 - 2.8, 0 - 1.1, 2.6)
+body = sphere(1, segs=14) | scale(3.8, 1.8, 1.7) | move(0, 0, 3.6)
+belly = sphere(1, segs=10) | scale(2.6, 1.5, 0.9) | move(0.3, 0, 2.8)
+head = sphere(1, segs=14) | scale(1.8, 1.7, 1.6) | move(4.2, 0, 4.9)
+muzzle = sphere(1, segs=10) | scale(1.2, 0.9, 0.8) | move(5.6, 0, 4.5)
+nose = sphere(0.5, segs=8) | move(6.6, 0, 4.6)
+eye_l = box(0.6, 0.9, 1.0) | move(5.0, 1.2, 5.4)
+eye_r = box(0.6, 0.9, 1.0) | move(5.0, 0 - 1.2, 5.4)
+ear_l = cone(0.9, 0.3, 1.6, segs=8) | move(3.6, 1.1, 6.8)
+ear_r = cone(0.9, 0.3, 1.6, segs=8) | move(3.6, 0 - 1.1, 6.8)
+# the tail sweeps up and back in a curve, so head-on its rings stack above the body instead of reading as a post
+ring_a = cyl(1.4, 1.5, segs=10) | rot(0, 60, 0) | move(0 - 4.2, 0, 4.6)
+band_a = cyl(1.55, 1.5, segs=10) | rot(0, 50, 0) | move(0 - 5.2, 0, 5.9)
+ring_b = cyl(1.65, 1.5, segs=10) | rot(0, 40, 0) | move(0 - 6.0, 0, 7.3)
+band_b = cyl(1.7, 1.5, segs=10) | rot(0, 30, 0) | move(0 - 6.6, 0, 8.8)
+ring_c = cyl(1.65, 1.5, segs=10) | rot(0, 20, 0) | move(0 - 6.9, 0, 10.3)
+band_c = cyl(1.5, 1.5, segs=10) | rot(0, 10, 0) | move(0 - 7.0, 0, 11.8)
+ring_d = cyl(1.25, 1.5, segs=10) | rot(0, 0, 0) | move(0 - 6.9, 0, 13.2)

@@ -61,6 +61,9 @@ WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, in
             (world_World_WaterDepth(w, wx + 12, wy) > 0 || world_World_WaterDepth(w, wx - 12, wy) > 0 ||
              world_World_WaterDepth(w, wx, wy + 12) > 0 || world_World_WaterDepth(w, wx, wy - 12) > 0)) {
             t.Kind = world_Cottonwood;
+        } else if (sand && r > 0.143 && r < 0.145) {
+            t.Kind = world_Ringtail;
+            t.Flip = even;
         } else if (!sand && r > 0.9993 && th.Dry > 0.8) {
             t.Kind = world_Archlet;
         } else if (g > grove - 0.1 && r < (sand ? 0.035 : 0.01)) {
@@ -188,6 +191,7 @@ const char *const *world_Thing_Frames(const WorldThing *self, int *n) {
         n[0] = 3;
         return heron;
     case world_Squirrel:
+    case world_Ringtail:
         n[0] = 3;
         return squirrel;
     }
@@ -209,6 +213,7 @@ bool world_Thing_SpriteShared(const WorldThing *self) {
     case world_Bighorn:
     case world_Jackrabbit:
     case world_Coyote:
+    case world_Ringtail:
     case world_Boat:
     case world_Deer:
     case world_Rabbit:
@@ -252,6 +257,8 @@ const char *world_Kind_Creature(WorldKind k) {
         return "jackrabbit";
     case world_Coyote:
         return "coyote";
+    case world_Ringtail:
+        return "ringtail";
     default:
         return NULL;
     }

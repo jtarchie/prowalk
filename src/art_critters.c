@@ -23,6 +23,9 @@ static const Color fur_rabbit_[] = {ART_RGB(0x5c4a54), ART_RGB(0x8a7a78), ART_RG
 static const ArtRamp fur_rabbit = ART_RAMP_OF(fur_rabbit_);
 static const Color fur_raven_[] = {ART_RGB(0x14121a), ART_RGB(0x1e1c28), ART_RGB(0x2c2a3a), ART_RGB(0x40405a)};
 static const ArtRamp fur_raven = ART_RAMP_OF(fur_raven_);
+static const Color fur_ringtail_[] = {ART_RGB(0x4a3e3e), ART_RGB(0x76665a), ART_RGB(0xa08c74), ART_RGB(0xc4b092),
+                                      ART_RGB(0xdccaa8)};
+static const ArtRamp fur_ringtail = ART_RAMP_OF(fur_ringtail_);
 static const Color cabinTin_[] = {ART_RGB(0x3e3c48), ART_RGB(0x5e5a66), ART_RGB(0x82808a), ART_RGB(0xa8a4ac),
                                   ART_RGB(0xc8c4cc)};
 static const ArtRamp cabinTin = ART_RAMP_OF(cabinTin_);
@@ -109,7 +112,7 @@ static const struct {
               {"den", &art_denTurns},         {"wreck", &art_wreckTurns},       {"gate", &art_gateTurns},
               {"hall", &art_hallTurns},       {"arch", &art_archTurns},         {"archlet", &art_archletTurns},
               {"bighorn", &art_bighornTurns}, {"jackrabbit", &art_rabbitTurns}, {"coyote", &art_foxTurns},
-              {"cabin", &art_cabinTurns}};
+              {"cabin", &art_cabinTurns},     {"ringtail", &art_ringtailTurns}};
 #define NTURNED ((int)(sizeof turned / sizeof turned[0]))
 static ArtSprite **turnedSprites[sizeof turned / sizeof turned[0]];
 
@@ -327,6 +330,14 @@ static void defineCreatures(void) {
     c->ramps['H'] = &fur_horn;
     c->ramps['s'] = &fur_sock;
     c->flat['e'] = "2a1e26";
+    c->flat['n'] = "2a1e26";
+
+    c = newCreature("ringtail", 6); // buff and grey, pale round the eyes, the tail ringed black and white
+    c->ramps['Q'] = &fur_ringtail;
+    c->ramps['C'] = &fur_cream;
+    c->ramps['T'] = &fur_raven;
+    c->ramps['W'] = &fur_cream;
+    c->flat['e'] = "0e0c10";
     c->flat['n'] = "2a1e26";
 
     c = newCreature("jackrabbit", 6); // the rabbit in desert grey-tan

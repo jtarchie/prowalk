@@ -1,0 +1,4 @@
+{"cols": 32, "rows": 24, "below": 6, "elev": 20.0,
+ "letters": {"leg": "Q", "body": "Q", "belly": "C", "head": "Q", "muzzle": "C", "nose": "n", "eye": "e", "ear": "Q", "ring": "T", "band": "W"},
+ "detail": {"e": 4, "n": 3},
+ "poses": [["idle", ["ringtail"], {"ang": 0}], ["run", ["ringtail"], {"ang": 30}]]}

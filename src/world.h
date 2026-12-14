@@ -114,6 +114,7 @@ enum {
     world_Bighorn,    // red rock's animals: canyon ledges, open sand, out at night
     world_Jackrabbit,
     world_Coyote,
+    world_Ringtail, // out at night in canyon country, dashing for cover
 };
 
 // WorldThing is one scattered object; it is fully described by its cell, so revisits match exactly.

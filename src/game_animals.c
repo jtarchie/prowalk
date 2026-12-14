@@ -75,6 +75,7 @@ static const gameSpecies species[] = {
     [world_Marmot] = {55, .burrow = true},
     [world_Heron] = {60, 0.5, 0.1, 15, 25, 600, 0, anyTime, straight, .wet = true, .wade = true},
     [world_Squirrel] = {70, 1.5, 0.5, 20, 25, 90, 0, anyTime, tree, .watch = false},
+    [world_Ringtail] = {70, 1.5, 0.5, 30, 40, 120, 0, atNight, tree, .watch = true}, // juniper is its cover
     [world_Hare] = {35, 1.6, 0.3, 120, 40, 300, 0, anyTime, zig, .watch = false},
 };
 
@@ -444,6 +445,7 @@ const char *game_Actor_Frame(const GameActor *a) {
     case world_Heron:
         return ((int)(a->dist / 5) % 2) ? "idle" : "step";
     case world_Squirrel:
+    case world_Ringtail:
         return "run";
     case world_Duck:
         return "idle";
@@ -471,7 +473,10 @@ static void wake(Game *g, const gameChunk *ch, WorldThing t, gameKey lead, int s
     for (int i = 0; kindOf(t.Kind)->how == tree && i < ch->things.len; i++) {
         WorldThing c = ch->things.data[i];
         double cd = hypot((double)(c.WX - t.WX), (double)(c.WY - t.WY));
-        if ((c.Kind == world_Broadleaf || c.Kind == world_Conifer) && cd < best) {
+        bool cover = c.Kind == world_Broadleaf || c.Kind == world_Conifer ||
+                     (t.Kind == world_Ringtail && (c.Kind == world_Juniper || c.Kind == world_Hoodoo ||
+                                                   c.Kind == world_Boulder)); // in a canyon, rock is cover too
+        if (cover && cd < best) {
             best = cd;
             a->hasCover = true;
             a->coverX = c.WX;

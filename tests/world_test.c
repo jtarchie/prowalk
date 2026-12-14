@@ -458,10 +458,11 @@ static void test_red_rock(void) {
     }
     vec_free(&ps);
     CHECK(holes > 3, "only %d potholes on a stretch of slickrock", holes);
-    int cotton = 0, dryRoots = 0;
+    int cotton = 0, dryRoots = 0, ringtails = 0;
     for (int cy = -460; cy < -360; cy++) { // a red rock river in seed 7
         for (int cx = 540; cx < 640; cx++) {
             WorldThing t = world_World_Cell(w7, cx, cy);
+            ringtails += t.Kind == world_Ringtail;
             if (t.Kind != world_Cottonwood) {
                 continue;
             }
@@ -480,6 +481,7 @@ static void test_red_rock(void) {
         }
     }
     CHECK(cotton > 5 && dryRoots == 0, "%d cottonwoods, %d far from water", cotton, dryRoots);
+    CHECK(ringtails > 0, "no ringtails on red sand");
     WorldBridge bs[8];
     int nb = world_World_Bridges(w7, -2800, -19850, -2650, -19700, bs, 8), natural = 0;
     for (int i = 0; i < nb; i++) {
