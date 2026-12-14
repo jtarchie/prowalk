@@ -107,6 +107,7 @@ struct App {
     bool dirty[TEX_COUNT];
     char version[48];
     char frame_text[48]; // the last full window, for the info card
+    char sound_text[48]; // how long the sound took to start, for a bug report from a phone with no console
     char act_text[64];
     char spoken[192]; // what the cards say, for a screen reader
     char row_text[T_ROWS][32];
@@ -905,6 +906,9 @@ void app_draw(App *a, int sw, int sh) {
             if (a->frame_text[0]) {
                 lines[n++] = a->frame_text; // of the 16.7 ms a 60 fps frame has; how a phone is really doing
             }
+            if (a->sound_text[0] && n < 16) {
+                lines[n++] = a->sound_text;
+            }
         }
         card_dim(a->ui, lines, n, left, top, 14, 1, imin(n, 3)); // the seed and what follows are for bug reports
     } else if (a->hint_t > 0 && !a->help && !a->begin_wait) {
@@ -1018,6 +1022,8 @@ int app_draws(const App *a, const AppDraw **draws) {
 }
 
 bool app_cursor_hidden(const App *a) { return a->cursor_hidden; }
+
+void app_set_sound_note(App *a, const char *note) { snprintf(a->sound_text, sizeof a->sound_text, "%s", note); }
 
 void app_set_version(App *a, const char *version) { snprintf(a->version, sizeof a->version, "build %s", version); }
 

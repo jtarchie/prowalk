@@ -59,6 +59,8 @@ App *app_new(Game *g, SoundSynth *synth, int max_frames, const char *shot, const
 void app_free(App *a);
 // app_set_version names the build on the info card, so a stale cached page can be told from a fresh one.
 void app_set_version(App *a, const char *version);
+// app_set_sound_note adds a line to the info card: how long the sound took to start after the first tap.
+void app_set_sound_note(App *a, const char *note);
 // app_set_begin opens on the title, which swallows the first tap or key: a browser's sound waits on one.
 void app_set_begin(App *a);
 // app_update is one 60 Hz tick; false means quit (closing, or a smoke test is done).

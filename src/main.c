@@ -148,6 +148,12 @@ EM_JS(int, audio_kick, (void), {
     return running;
 })
 EM_JS(void, audio_ok, (void), { for (const c of (window.__audioContexts || [])) c.__logged = undefined; })
+EM_JS(double, since_tap, (void), { return window.__tapAt ? performance.now() - window.__tapAt : -1; })
+EM_JS(double, tap_to_running, (void), { return window.__runAt ? window.__runAt - window.__tapAt : -1; })
+EM_JS(double, output_latency, (void), {
+    const c = (window.__audioContexts || [])[0];
+    return c ? ((c.baseLatency || 0) + (c.outputLatency || 0)) * 1000 : 0;
+})
 EM_JS(int, page_w, (void), { return Math.round(window.innerWidth * (window.devicePixelRatio || 1)); })
 EM_JS(int, page_h, (void), { return Math.round(window.innerHeight * (window.devicePixelRatio || 1)); })
 EM_JS(int, fullscreen_supported, (void), { return (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? 1 : 0; })
@@ -188,6 +194,30 @@ EM_JS(void, fit_canvas_css, (void), {
 // clang-format on
 
 // a browser that stops asking for sound while nobody taps would leave the walk silent for good, so look each second
+// sound_start notes how long after the first tap the synth was first asked for sound, which a phone shows in its info
+// card
+static void sound_start(void) {
+    static bool noted, armed;
+    static uint32_t at;
+    double ms = since_tap();
+    if (noted || ms < 0) {
+        return;
+    }
+    if (!armed) {
+        armed = true;
+        at = synth->Reads;
+        return;
+    }
+    if (synth->Reads == at) {
+        return;
+    }
+    noted = true;
+    char note[48];
+    snprintf(note, sizeof note, "sound %.0f run %.0f out %.0f ms", ms, tap_to_running(), output_latency());
+    app_set_sound_note(app, note);
+    printf("prowalk: %s\n", note);
+}
+
 static void audio_watch(double t) {
     static double at, rebuilt;
     static uint32_t seen;
@@ -353,6 +383,7 @@ static void frame(void) {
     app_set_calm(app, reduced_motion() != 0);
     keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep
     audio_watch(t);
+    sound_start();
 #endif
     app_draw(app, sw, sh);
 #ifdef __EMSCRIPTEN__

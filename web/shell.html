@@ -68,7 +68,10 @@ addEventListener("touchend", e => {
 // iPhones mute "ambient" web audio with the silent switch; this is a game people chose to hear
 if (navigator.audioSession) navigator.audioSession.type = "playback";
 const AC = window.AudioContext || window.webkitAudioContext;
-if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this); } };
+if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); (window.__audioContexts ||= []).push(this);
+  this.addEventListener("statechange", () => { if (this.state === "running" && window.__tapAt && !window.__runAt) window.__runAt = performance.now(); }); } };
+// the first gesture is the tap that starts the walk and its sound: the game reports how long the sound took after it
+["touchend", "pointerup", "keydown", "click"].forEach(e => addEventListener(e, () => { window.__tapAt ||= performance.now(); }, { passive: true }));
 </script>
 {{{ SCRIPT }}}
 </body>
