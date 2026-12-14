@@ -145,6 +145,7 @@ ArtSprite *art_Lighthouse(uint64_t seed);
 extern const Point art_LighthouseLamp; // its lamp room, from the sprite's anchor
 ArtSprite *art_FruitTree(uint64_t seed);
 ArtSprite *art_Cairn(uint64_t seed);
+ArtSprite *art_RouteCairn(uint64_t seed); // three stones, smaller than a junction's cairn
 // Rail is a two-pixel slice of a bridge's side: a dot of handrail or a post up to it, or a stone parapet.
 ArtSprite *art_Rail(bool stone, bool post);
 

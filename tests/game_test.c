@@ -335,6 +335,28 @@ static void test_marmot_ducks_into_its_burrow(void) {
     world_World_free(w);
 }
 
+// test_route_cairns: a trail over bare slickrock is marked by little cairns beside it, never on it and never off rock.
+static void test_route_cairns(void) {
+    World *w = world_New(7);
+    int n = 0, bad = 0;
+    for (int cy = -17880 / game_CS - 3; cy < -17880 / game_CS + 3; cy++) {
+        for (int cx = 900 / game_CS - 3; cx < 900 / game_CS + 3; cx++) {
+            gameChunk *ch = game_bake(w, cx, cy);
+            for (int i = 0; i < ch->things.len; i++) {
+                WorldThing t = ch->things.data[i];
+                if (t.Kind == world_RouteCairn) {
+                    n++;
+                    bad += world_World_AtF(w, t.WX, t.WY, NULL).Kind != art_KSlick ||
+                           world_World_PathDist(w, t.WX, t.WY) > 9;
+                }
+            }
+            game_chunk_free(ch);
+        }
+    }
+    CHECK(n > 4 && bad == 0, "%d route cairns, %d off the rock or away from the trail", n, bad);
+    world_World_free(w);
+}
+
 // test_wander_follows_trails: the idle walker spends most of its time on a trail, and never comes back to a landmark
 // it passed in the last quarter hour.
 // ponytail: an escape after a stall walks by open ground, not memory, and can still pass a recent landmark (about one
@@ -3370,6 +3392,7 @@ int main(void) {
     RUN(test_far_goal_hurries);
     RUN(test_long_walk_memory_bounded);
     RUN(test_wander_never_stuck);
+    RUN(test_route_cairns);
     RUN(test_wander_follows_trails);
     RUN(test_marmot_ducks_into_its_burrow);
     RUN(test_walker_faces_travel_direction);

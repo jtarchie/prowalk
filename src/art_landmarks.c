@@ -199,3 +199,28 @@ ArtSprite *art_Cairn(uint64_t seed) {
     s->ShadowOX = 1;
     return s;
 }
+
+ArtSprite *art_RouteCairn(uint64_t seed) {
+    ArtSprite *s = art_newSprite(8, 8, 4, 7);
+    static const int widths[3] = {6, 4, 3};
+    int y = 7;
+    for (int i = 0; i < 3; i++) {
+        int w = widths[i], h = 2;
+        int x0 = (8 - w) / 2 + (i ? (int)(art_Hash(seed, i, 0) % 3) - 1 : 0);
+        for (int yy = y - h + 1; yy <= y; yy++) {
+            for (int x = x0; x < x0 + w; x++) {
+                double u = (double)(x - x0) / (double)imax(1, w - 1);
+                Color c = art_Ramp_Pick(&art_Slick, 0.8 - u * 0.4, x, yy, 0.3); // stacked from the rock they stand on
+                if (yy == y || x == x0 + w - 1) {
+                    c = art_Slick.data[1];
+                }
+                art_Sprite_set(s, x, yy, c);
+            }
+        }
+        y -= h;
+    }
+    s->ShadowRX = 3;
+    s->ShadowRY = 1;
+    s->ShadowOX = 1;
+    return s;
+}

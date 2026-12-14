@@ -338,6 +338,8 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
         return art_Turned("dog", "lie", art_Turns / 4);
     case world_Cairn:
         return art_Cairn(t->Var);
+    case world_RouteCairn:
+        return art_RouteCairn(t->Var);
     case world_Dock:
         return art_Dock(t->Var, (int)(t->Var % 4));
     case world_Boat:

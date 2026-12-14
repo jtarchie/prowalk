@@ -512,6 +512,25 @@ gameChunk *game_bake(World *w, int cx, int cy) {
             }
         }
     }
+    // over bare slickrock a trail wears no path, so little cairns mark it, each in sight of the next, as in canyon
+    // country; the junction's own cairn is bigger
+    for (int i = 0; i < segs.len; i++) {
+        WorldSeg sg = segs.data[i];
+        uint64_t h = art_Hash(w->Seed + 37, (int)sg.AX, (int)sg.AY); // from the point, so every chunk agrees
+        double len = hypot(sg.BX - sg.AX, sg.BY - sg.AY);
+        if (h % 5 >= 2 || len < 1) {
+            continue;
+        }
+        double side = h & 8 ? 6 : -6;
+        WorldThing t = {.Kind = world_RouteCairn,
+                        .Var = h,
+                        .WX = (int)(sg.AX - (sg.BY - sg.AY) / len * side),
+                        .WY = (int)(sg.AY + (sg.BX - sg.AX) / len * side),
+                        .Shadow = true};
+        if (INSIDE(t) && world_World_AtF(w, t.WX, t.WY, NULL).Kind == art_KSlick) {
+            vec_push(&ch->things, t);
+        }
+    }
 #undef INSIDE
     vec_free(&segs);
     decks(w, ch, x0, y0);
