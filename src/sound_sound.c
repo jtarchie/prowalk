@@ -340,6 +340,27 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         voice_push(s, v);
     }
 
+    // a canyon wren: clear notes falling down the scale and slowing, then the wall gives a faint one back
+    if (c.Wall > 0.2 && c.Night < 0.4 && c.Rain < 0.3 && synth_rand(s) < c.Wall / (sound_Rate * 12.0)) {
+        soundVoice v = {.kind = vBird,
+                        .gain = sound_GBirds,
+                        .song = 4,
+                        .dur = 0.07,
+                        .f0 = 3600 + synth_rand(s) * 500,
+                        .gap = 0.035,
+                        .vib = 0,
+                        .vd = 0,
+                        .amp = 0.045};
+        v.f1 = v.f0 * 0.96;
+        v.notes = 8 + (int)(synth_rand(s) * 4);
+        v.pan = 0.25 + synth_rand(s) * 0.5;
+        voice_push(s, v);
+        v.amp *= 0.3;
+        v.pan = 1 - v.pan;
+        v.t = -0.22; // the echo off the far wall
+        voice_push(s, v);
+    }
+
     if (!s->MusicOff) {
         music(s, &l, &r);
     }
@@ -454,6 +475,13 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
             }
             v.notes--;
             v.t = -v.gap; // rest before the next note of the phrase
+            if (v.song == 4) {
+                v.f0 *= 0.92; // each note lower, longer and further from the last
+                v.f1 = v.f0 * 0.96;
+                v.dur *= 1.06;
+                v.t = -v.gap * 1.0;
+                v.gap *= 1.12;
+            }
             if (v.song == 2) {
                 double f0 = v.f1 * (0.9 + 0.25 * synth_rand(s));
                 v.f1 = v.f0;
@@ -505,6 +533,7 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Fire += (want->Fire - s->cur.Fire) * k;
     s->cur.Cold += (want->Cold - s->cur.Cold) * k;
     s->cur.Wood += (want->Wood - s->cur.Wood) * k;
+    s->cur.Wall += (want->Wall - s->cur.Wall) * k;
     double l, r;
     sample(s, &l, &r);
     s->t += dt;

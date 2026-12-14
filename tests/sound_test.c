@@ -167,6 +167,26 @@ static void test_oar_audible(void) {
     sound_Synth_free(s);
 }
 
+// test_canyon_wren: by a canyon wall by day the wren's song joins the birds, softly; with no wall the sound is unchanged.
+static void test_canyon_wren(void) {
+    enum { N = 60 * sound_Rate };
+    static float out[2][N * 2];
+    for (int k = 0; k < 2; k++) {
+        SoundSynth *s = sound_New(5);
+        s->MusicOff = true;
+        sound_Synth_Set(s, (SoundParams){.Wall = k});
+        sound_Synth_ReadF32(s, out[k], N);
+        sound_Synth_free(s);
+    }
+    double diff = 0, peak = 0;
+    for (int i = 0; i < N * 2; i++) {
+        diff = fmax(diff, fabs((double)out[1][i] - (double)out[0][i]));
+        peak = fmax(peak, fabs((double)out[1][i]));
+    }
+    fprintf(stderr, "  wren adds up to %.3f, peak %.3f\n", diff, peak);
+    CHECK(diff > 0.02 && peak <= 0.6, "a canyon wall should bring a soft wren song");
+}
+
 // ReadF32 must be the same stream as Read, so the raylib path inherits the byte-exact golden.
 static void test_read_f32_matches_read(void) {
     SoundSynth *a = sound_New(11), *b = sound_New(11);
@@ -214,6 +234,7 @@ int main(void) {
     RUN(test_seeds_differ);
     RUN(test_music_follows_the_world);
     RUN(test_oar_audible);
+    RUN(test_canyon_wren);
     RUN(test_read_f32_matches_read);
     return TEST_END();
 }

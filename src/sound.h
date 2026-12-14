@@ -13,6 +13,7 @@ typedef struct {
     double Falls, FallsPan; // a waterfall's nearness and side
     double Fire;            // a lit torch's nearness
     double Cold, Wood;      // how snowy, how wooded the land underfoot is: the music's voicing follows
+    double Wall;            // a tall wall of dry rock close by: where a canyon wren sings
 } SoundParams;
 
 // SoundGround is what a footstep lands on.
@@ -38,7 +39,7 @@ typedef struct {
     double gap;
     double phase;
     double lp;
-    uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl
+    uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl, 4 canyon wren
     uint8_t gain;   // which of the synth's Gain scales it
     double vib, vd; // bird vibrato rate (Hz) and depth (fraction of pitch)
 } soundVoice;

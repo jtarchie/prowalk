@@ -198,6 +198,12 @@ void game_Game_Update(Game *g, GameInput in) {
         g->cold = th.Cold;
         g->wood = th.Wood;
         g->dry = th.Dry;
+        double here = world_World_Surface(g->World, g->Player.X, g->Player.Y), rise = 0;
+        for (int k = 0; k < 8 && g->dry > 0.3; k++) {
+            double a = k * M_PI / 4;
+            rise = fmax(rise, world_World_Surface(g->World, g->Player.X + cos(a) * 40, g->Player.Y + sin(a) * 40) - here);
+        }
+        g->wall = g->dry * fmax(0, fmin(1, (rise - 25) / 40)); // a canyon wall, not a slope
         game_Game_prunePrints(g, 0);
     }
     game_Game_updateWet(g);

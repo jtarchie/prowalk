@@ -461,6 +461,7 @@ typedef struct {
     VEC(gameFootprint) prints;
     double cold; // how cold it is where the walker stands
     double dry;  // how dry: thins the haze over land far below
+    double wall; // how near a tall wall of dry rock is: the canyon wren sings there
     double dawn; // dawn frost strength this frame
     double wet;  // how full the puddles are
     VEC(gameSplash) splashes;
