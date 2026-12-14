@@ -23,7 +23,9 @@ static double osc(double turns) { return (double)sinf((float)(2 * M_PI * (turns 
 SoundSynth *sound_New(uint64_t seed) {
     SoundSynth *s = xcalloc(1, sizeof *s);
     s->mu = mutex_new();
-    s->rng = seed | 1;
+    uint64_t z = seed * 0x9E3779B97F4A7C15ULL; // seed | 1 alone gave neighbouring seeds the same music
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    s->rng = (z ^ (z >> 31)) | 1;
     s->lead = 4;                                  // the melody starts mid-scale with room to wander either way
     s->playBars = 60 + (int)(synth_rand(s) * 30); // a walk opens with music
     for (int i = 0; i < 3; i++) {
@@ -217,6 +219,9 @@ static void music_eighth(SoundSynth *s, int n) {
 
 // music is quiet lofi under the ambience: pad chords, soft keys, a sparse melody and a bass, on worn tape.
 static void music(SoundSynth *s, double *lo, double *ro) {
+    if (s->t > s->nextEighth + 1) {
+        s->nextEighth = s->t; // back from "no music": start on the next beat, not every missed one in one clang
+    }
     if (s->t >= s->nextEighth + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
         music_eighth(s, s->eighth++);
         s->nextEighth += eighthS * (1 + 0.15 * s->cur.Night); // 80 bpm by day, about 70 at night

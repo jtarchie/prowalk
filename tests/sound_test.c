@@ -98,6 +98,30 @@ static void test_music_rests(void) {
     sound_Synth_free(bare);
 }
 
+// test_music_back_on: a minute of "no music" then music again comes in on a beat, not every missed beat at once
+static void test_music_back_on(void) {
+    SoundSynth *s = sound_New(3);
+    double r, pk;
+    rms(s, 2, &r, &pk);
+    s->MusicOff = true;
+    rms(s, 60, &r, &pk);
+    s->MusicOff = false;
+    rms(s, 0.05, &r, &pk);
+    int live = 0;
+    for (int i = 0; i < sound_Notes; i++) {
+        live += s->notes[i].live;
+    }
+    CHECK(live < 12, "music back on should not sound every missed note at once: %d live", live);
+    sound_Synth_free(s);
+}
+
+static void test_seeds_differ(void) {
+    SoundSynth *a = sound_New(2), *b = sound_New(3);
+    CHECK(a->rng != b->rng, "neighbouring seeds should not share their music");
+    sound_Synth_free(a);
+    sound_Synth_free(b);
+}
+
 // test_music_follows_the_world: night music is quieter and sparer; snow silences the crickets.
 static void test_music_follows_the_world(void) {
     double m[2];
@@ -125,7 +149,7 @@ static void test_music_follows_the_world(void) {
         s->cur = p;
         sound_Synth_Set(s, p);
         double pk;
-        rms(s, 6, &c[cold], &pk);
+        rms(s, 20, &c[cold], &pk);
         sound_Synth_free(s);
     }
     CHECK(c[1] < c[0] * 0.8, "no crickets in the snow: %.3f against %.3f", c[1], c[0]);
@@ -186,6 +210,8 @@ int main(void) {
     RUN(test_levels);
     RUN(test_music_plays);
     RUN(test_music_rests);
+    RUN(test_music_back_on);
+    RUN(test_seeds_differ);
     RUN(test_music_follows_the_world);
     RUN(test_oar_audible);
     RUN(test_read_f32_matches_read);
