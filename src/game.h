@@ -249,19 +249,23 @@ typedef struct {
     int slot;         // its place in the herd, 0 for the leader
     bool hasCover;    // a squirrel's tree
     double coverX, coverY;
-    uint8_t act;          // what it is doing while it stands or hunts: a gameAct, picking its pose
-    int actT;             // ticks left of that
-    int hunt;             // ticks into a chase, 0 when not chasing
-    int quarryX, quarryY; // home of the animal it chases
-    int rest;             // ticks before it may chase again
-    int alarm;            // ticks left frozen by a marmot's whistle
-    bool whistled;        // a marmot that just dived: the game plays its whistle
-    bool drink;           // heading for the water's edge
-    int bout;             // a ram's clash: ticks into it, 0 when not
-    bool clacked;         // two rams' heads just met: the game plays the crack
-    double lift;          // height off the ground: a fox in mid-pounce
-    bool fled;            // fleeing last tick: only the sound reads it, for a call at the start of a fright
-    int hush;             // ticks before a fright makes it call again: one snort, not one per flinch
+    uint8_t act;           // what it is doing while it stands or hunts: a gameAct, picking its pose
+    int actT;              // ticks left of that
+    int hunt;              // ticks into a chase, 0 when not chasing
+    int quarryX, quarryY;  // home of the animal it chases
+    int rest;              // ticks before it may chase again
+    int alarm;             // ticks left frozen by a marmot's whistle
+    bool whistled;         // a marmot that just dived: the game plays its whistle
+    bool drink;            // heading for the water's edge
+    int bout;              // a ram's clash: ticks into it, 0 when not
+    bool clacked;          // two rams' heads just met: the game plays the crack
+    double lift;           // height off the ground: a fox in mid-pounce
+    bool fled;             // fleeing last tick: only the sound reads it, for a call at the start of a fright
+    int hush;              // ticks before a fright makes it call again: one snort, not one per flinch
+    WorldLKind place;      // the rare place it lives at (a den's fox, an orchard's deer), set once as it wakes
+    double placeX, placeY; // that place's middle: a den's mouth, the orchard's trees
+    bool trust;            // the game says the place's hour and the walker's nearness let it trust a still walker
+    int tame;              // ticks left of that trust after the walker moves on: it drifts home rather than bolting
 } GameActor;
 
 void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,

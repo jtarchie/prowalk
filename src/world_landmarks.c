@@ -274,6 +274,14 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         break;
     case world_LWreck:
         vec_push(&out, ((WorldThing){.Kind = world_Wreck, .Var = l->Var, .WX = (int)l->FX, .WY = (int)l->FY}));
+        for (int i = 0; i < 3; i++) { // herons fishing round it; the game wakes them only at dawn
+            static const int hx[3] = {-26, 24, 6}, hy[3] = {4, 0, 12};
+            vec_push(&out, ((WorldThing){.Kind = world_Heron,
+                                         .Var = art_Hash(l->Var, i, 5),
+                                         .WX = (int)l->FX + hx[i],
+                                         .WY = (int)l->FY + hy[i],
+                                         .Shadow = true}));
+        }
         break;
     case world_LOrchard:
         for (int i = 0; i < 6; i++) { // planted in rows, which no wild wood is; the trail runs between two of them

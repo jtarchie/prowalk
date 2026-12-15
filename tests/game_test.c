@@ -3657,8 +3657,75 @@ static void test_wander_through_places(void) {
     }
 }
 
+// placeAnimals counts the animals living at a rare place of this kind, and how near the nearest is to the walker.
+static int placeAnimals(Game *g, WorldLKind place, double *nearest, bool *fleeing) {
+    int n = 0;
+    *nearest = 1e9;
+    for (size_t i = 0; i < g->actors.cap; i++) {
+        if (!map_used(&g->actors, i)) {
+            continue;
+        }
+        const GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
+        if (a->place == place) {
+            n++;
+            *nearest = fmin(*nearest, hypot(a->X - g->Player.X, a->Y - g->Player.Y));
+            *fleeing = *fleeing || a->fleeing;
+        }
+    }
+    return n;
+}
+
+// lingerAt stands the walker still by a place at an hour for some ticks, then reports its animals.
+static int lingerAt(WorldLKind kind, double day, double dx, double dy, int ticks, bool walk, double *nearest) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark l = findPlace(g, kind);
+    bool shore = kind == world_LWreck;
+    standAt(g, (shore ? l.FX : l.X) + dx, (shore ? l.FY : l.Y) + dy);
+    g->Sky->Day = day;
+    g->Sky->Speed = 0;
+    game_Game_Warm(g, 480, 270);
+    bool fled = false;
+    for (int i = 0; i < ticks; i++) {
+        double side = (i / 40) % 2 ? 1 : -1; // pacing to and fro, never still for long
+        game_Game_Update(g, (GameInput){.DX = walk ? side : 0});
+    }
+    int n = placeAnimals(g, kind, nearest, &fled);
+    CHECK(!fled || walk, "a %s animal fled from a still walker", world_LKind_Name(kind));
+    if (!walk && kind != world_LWreck) {
+        fled = false;
+        for (int i = 0; i < 90; i++) { // moving off: it drifts home, it does not bolt
+            game_Game_Update(g, (GameInput){.DX = 1});
+            double d;
+            placeAnimals(g, kind, &d, &fled);
+        }
+        CHECK(!fled || *nearest > 40, "a %s animal bolted as the walker it sat by moved off", world_LKind_Name(kind));
+    }
+    game_Game_free(g);
+    return n;
+}
+
+// test_rare_place_animals: den foxes come to a still walker from dusk to dawn only, the orchard's deer at any hour but
+// only to a still one, and herons fish at the wreck only at dawn.
+static void test_rare_place_animals(void) {
+    double d;
+    int n = lingerAt(world_LDen, 3.9, -32, 10, 900, false, &d);
+    CHECK(n >= 1 && d < 34, "%d den foxes, the nearest %.0f px from a walker still at night", n, d);
+    n = lingerAt(world_LDen, 3.5, -32, 10, 900, false, &d);
+    CHECK(n >= 1 && d > 40, "%d den foxes, the nearest %.0f px from a walker still at noon", n, d);
+    n = lingerAt(world_LOrchard, 3.5, -15, -15, 900, false, &d);
+    CHECK(n >= 1 && d < 34, "%d orchard deer, the nearest %.0f px from a still walker", n, d);
+    n = lingerAt(world_LOrchard, 3.5, -15, -15, 900, true, &d);
+    CHECK(n >= 1 && d > 30, "%d orchard deer, the nearest %.0f px from a walker who keeps moving", n, d);
+    n = lingerAt(world_LWreck, 3.2, 0, -110, 10, false, &d);
+    CHECK(n == 3, "%d herons at the wreck at dawn", n);
+    n = lingerAt(world_LWreck, 3.6, 0, -110, 10, false, &d);
+    CHECK(n == 0, "%d herons at the wreck in the afternoon", n);
+}
+
 int main(void) {
     RUN(test_pace);
+    RUN(test_rare_place_animals);
     RUN(test_bake_independent_of_order);
     RUN(test_warm_kept_worlds);
     RUN(test_single_threaded_chunks);

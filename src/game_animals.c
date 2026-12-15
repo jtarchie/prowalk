@@ -299,6 +299,14 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
             a->alarm = 150;
         }
     }
+    bool settling = a->trust && c->still > 300;
+    if (settling || a->tame > 0) { // at its own place a still walker is no threat, nor one just moving off
+        c->shy = fmin(c->shy, 10);
+        c->reach = fmin(c->reach, 20);
+    }
+    if (!settling && a->tame > 0) {
+        a->tame--;
+    }
     c->ran = a->startled;
     a->startled = false;
     a->fleeing = c->d > 0.1 && (c->d < c->shy || (a->fleeing && c->d < c->reach));
@@ -567,6 +575,30 @@ static double decide(GameActor *a, const gameSenses *c) {
         }
         return -1;
     }
+    if (a->trust && c->still > 300 && !c->hunted && d > 1) { // at home it comes to keep a still walker company
+        // ponytail: beside means across world x, so a turned view may see it settle in front; use the view if it does
+        double near = 20 + 8 * a->slot, side = c->dx >= 0 ? 1 : -1, sx = side * near + c->px, sy = c->py + 3;
+        a->tame = 120; // and once the walker moves on it lingers that long, drifting home
+        a->hunt = 0;
+        if (hypot(sx - a->X, sy - a->Y) < (a->moving ? 3 : 8)) { // beside the walker, never hidden behind them
+            a->moving = false;
+            a->act = a->T.Kind == world_Fox ? actCrouch : actGraze;
+            a->HX = -c->dx / d;
+            a->HY = -c->dy / d;
+            return -1;
+        }
+        a->act = actNone;
+        a->tx = sx;
+        a->ty = sy;
+        return s->stroll * 0.7;
+    }
+    if (a->tame > 0 && !(a->trust && c->still > 300)) { // the walker moved on: back home, unhurried
+        a->act = actNone;
+        a->tx = c->hx;
+        a->ty = c->hy;
+        a->wait = 0;
+        return s->stroll;
+    }
     double busy = clash(a, c);
     if (busy > -2) {
         return busy;
@@ -802,13 +834,81 @@ bool game_Actor_Call(GameActor *a, int tick, double night, uint8_t *kind) {
     }
 }
 
-// wake brings one animal to life if it is not already; lead is the home of the one it keeps company with.
-static void wake(Game *g, const gameChunk *ch, WorldThing t, gameKey lead, int slot) {
+// placeOf finds the rare place whose own animal this is, by its exact home: the hollow log's fox is not the den's.
+static WorldLKind placeOf(World *w, WorldThing t, double *x, double *y) {
+    if (t.Kind != world_Fox && t.Kind != world_Deer && t.Kind != world_Heron) {
+        return world_LNone;
+    }
+    int cx = floor_div(t.WX, world_LmW), cy = floor_div(t.WY, world_LmH);
+    for (int j = cy - 1; j <= cy + 1; j++) {
+        for (int i = cx - 1; i <= cx + 1; i++) {
+            WorldLandmark l = world_World_Landmark(w, i, j);
+            if (l.Kind != world_LDen && l.Kind != world_LOrchard && l.Kind != world_LWreck) {
+                continue;
+            }
+            WorldThings ts = world_Landmark_Things(&l);
+            bool mine = false;
+            for (int n = 0; n < ts.len && !mine; n++) {
+                mine = world_Thing_Eq(&ts.data[n], &t);
+            }
+            vec_free(&ts);
+            if (mine) {
+                x[0] = l.Kind == world_LDen ? l.X - 32 : l.Kind == world_LOrchard ? l.X - 15 : l.FX;
+                y[0] = l.Kind == world_LDen ? l.Y - 22 : l.Kind == world_LOrchard ? l.Y - 15 : l.FY;
+                return l.Kind;
+            }
+        }
+    }
+    return world_LNone;
+}
+
+// trusts says whether a rare place's animal may come to a still walker: den foxes from dusk to dawn, within a few
+// steps of the den; orchard deer at any hour, among the trees.
+static bool trusts(const GameActor *a, double tod, double px, double py) {
+    double d = hypot(px - a->placeX, py - a->placeY);
+    switch (a->place) {
+    case world_LDen:
+        return (tod > 0.78 || tod < 0.12) && d < 60;
+    case world_LOrchard:
+        return d < 70;
+    default:
+        return false;
+    }
+}
+
+// wreckHerons: herons gather at a wreck for the dawn fishing only.
+static bool wreckHerons(double tod) { return tod >= 0.15 && tod < 0.30; }
+
+// wake brings one animal to life if it is not already; lead is the home of the one it keeps company with, and home its
+// thing, which says what place the herd belongs to.
+static void wake(Game *g, const gameChunk *ch, WorldThing t, gameKey lead, int slot, WorldThing home) {
     gameKey k = {t.WX, t.WY};
     if (map_get(&g->actors, &k) != NULL || (slot > 0 && !canStand(g->World, t.Kind, t.WX, t.WY))) {
         return;
     }
+    double plx = 0, ply = 0;
+    WorldLKind place = placeOf(g->World, home, &plx, &ply);
+    double sx = t.WX, sy = t.WY;
+    if (place == world_LWreck) {
+        bool ok = wreckHerons(game_Sky_TimeOfDay(g->Sky)) && canStand(g->World, t.Kind, sx, sy);
+        for (int r = 4; r <= 40 && !ok && wreckHerons(game_Sky_TimeOfDay(g->Sky)); r += 4) {
+            for (int q = 0; q < 12 && !ok; q++) { // its own spot is dry or deep here: the nearest shallows instead
+                double ang = (double)q * M_PI / 6 + (double)(t.Var % 7);
+                sx = t.WX + cos(ang) * r;
+                sy = t.WY + sin(ang) * r * 0.7;
+                ok = canStand(g->World, t.Kind, sx, sy);
+            }
+        }
+        if (!ok) {
+            return;
+        }
+    }
     GameActor *a = game_newActor(t);
+    a->X = a->tx = sx;
+    a->Y = a->ty = sy;
+    a->place = place;
+    a->placeX = plx;
+    a->placeY = ply;
     a->leadX = lead.x;
     a->leadY = lead.y;
     a->slot = slot;
@@ -848,7 +948,7 @@ void game_Game_updateCharacters(Game *g) {
                     continue;
                 }
                 gameKey lead = {t.WX, t.WY};
-                wake(g, ch, t, lead, 0);
+                wake(g, ch, t, lead, 0, t);
                 // company is made here, not in the world, so the scatter of things stays as it was
                 int n = (int)(art_Hash(t.Var, 3, 0) % (uint64_t)(kindOf(t.Kind)->herd + 1));
                 for (int c = 1; c <= n; c++) {
@@ -856,22 +956,26 @@ void game_Game_updateCharacters(Game *g) {
                     m.WX += off[c - 1][0];
                     m.WY += off[c - 1][1];
                     m.Var = art_Hash(t.Var, c, 1);
-                    wake(g, ch, m, lead, c);
+                    wake(g, ch, m, lead, c, t);
                 }
             }
         }
     }
     VEC(gameKey) gone = {0};
     VEC(GameActor *) live = {0};
+    double tod = game_Sky_TimeOfDay(g->Sky);
     for (size_t i = 0; i < g->actors.cap; i++) {
         if (!map_used(&g->actors, i)) {
             continue;
         }
         GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
-        if (hypot((double)a->leadX - px, (double)a->leadY - py) > (double)r + 80) {
+        // ponytail: wreck herons leave once out of sight after dawn, not on the wing; fly them off if it is missed
+        bool flown = a->place == world_LWreck && !wreckHerons(tod) && hypot(a->X - px, a->Y - py) > 300;
+        if (flown || hypot((double)a->leadX - px, (double)a->leadY - py) > (double)r + 80) {
             vec_push(&gone, ((const gameKey *)map_key(&g->actors, i))[0]);
             continue;
         }
+        a->trust = trusts(a, tod, px, py);
         vec_push(&live, a);
     }
     double night;
@@ -985,7 +1089,7 @@ bool game_Game_animalComing(Game *g) {
         }
         const GameActor *a = ((GameActor **)map_val(&g->actors, i))[0];
         const gameSpecies *sp = kindOf(a->T.Kind); // the same distance it starts its approach from
-        if (sp->friendly && a->moving && g->still > 300 &&
+        if ((sp->friendly || a->trust) && a->moving && g->still > 300 &&
             hypot(a->X - g->Player.X, a->Y - g->Player.Y) < sp->shy + sp->bolt + 60) {
             return true;
         }
