@@ -875,7 +875,7 @@ static void test_fox_chases_but_never_catches(void) {
     CHECK(chased >= 4, "only %d of 6 foxes went after a rabbit 60 px off at night", chased);
     CHECK(rushed >= 3 && fled >= 3, "a chase should end in a rush the rabbit runs from: %d rushes, %d fled", rushed,
           fled);
-    CHECK(closest >= 11, "a fox came within %.1f px of its rabbit: that reads as a catch", closest);
+    CHECK(closest >= 13, "a fox came within %.1f px of its rabbit: that reads as a catch", closest);
     CHECK(done == chased, "%d of %d chases never ended", chased - done, chased);
     world_World_free(w);
 }

@@ -389,9 +389,9 @@ static double chase(GameActor *a, const gameSenses *c) {
     }
     a->hunt++;
     double qd = hypot(q->X - a->X, q->Y - a->Y);
-    // too far, too long, off its own ground, or so close that one more stride would be a catch: let it go
-    if (qd > 130 || q->hiding || a->hunt > 900 || hypot(q->X - c->hx, q->Y - c->hy) > leash ||
-        (a->act == actRush && (qd < 14 || ++a->actT > (s->stalk ? 110 : 240)))) {
+    // too far, too long, off its own ground, or so close that both strides this tick could close it: let it go
+    if (qd > 130 || q->hiding || a->hunt > 900 || hypot(q->X - c->hx, q->Y - c->hy) > leash || (s->stalk && qd < 17) ||
+        (a->act == actRush && (qd < 12 || ++a->actT > (s->stalk ? 110 : 240)))) {
         return giveUp(a, q);
     }
     if (a->act == actCrouch && qd < 40) {
