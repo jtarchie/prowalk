@@ -57,8 +57,7 @@ struct gameLook {
     float *cloud, *slope, *cir, *colS, *colC;
     float *dens;   // this frame: how thick the land's cloud is over each pixel's spot on the cloud base
     uint16_t *hit; // and the row of the heap seen there: its own for an underside, one below for a side or a top
-    double *lim;   // per row, the tangent of the height a heap's top reaches; then each row's own tangent
-    int *stk;
+    double *lim;   // per row, the tangent of each row's own height (its first half is spare)
     int *pcol;
     int mw, mh;
     double cirYaw, cirHz; // the view the cloud grids were last worked out for
@@ -78,7 +77,6 @@ void game_look_free(struct gameLook *l) {
     free(l->dens);
     free(l->hit);
     free(l->lim);
-    free(l->stk);
     free(l->colS);
     free(l->colC);
     free(l->pcol);
@@ -588,6 +586,146 @@ static void shootingStar(Game *g, Image *img, const struct gameLook *l, int rows
     glint(img, l->mask, W, rows, (int)lround(hx), (int)lround(hy), head, fade);
 }
 
+// skyJob is one frame's sky worked out up front, so its rows and columns can be painted on every core at once.
+typedef struct {
+    Game *g;
+    Image *img;
+    struct gameLook *l;
+    int W, gw, gh, g0, had, shift, rows;
+    bool clouds, shade;
+    double horizon, th, sx, sy, bite, fog, grey, fogl, greyl, lr, lg, lb, low, day, dawn, tw, below, starA, litLo,
+        litHi, under, tmax, sunRise;
+    const double *L, *sunH, *pole, *zc, *hc, *far, *sunLo, *sunHi, *amb, *rtan;
+    const double *glow1, *glow2, *silver, *veil, *haze, *aT, *aHot, *aYel, *aSh, *aPk, *heaps;
+} skyJob;
+
+// the low cloud's grid rows: how thick the land's cloud is, and how it thickens toward the sun
+static void skyLowRows(void *ctx, int r0, int r1) {
+    const skyJob *j = ctx;
+    Game *g = j->g;
+    struct gameLook *l = j->l;
+    int gw = j->gw, had = j->had;
+    double horizon = j->horizon, th = j->th, sx = j->sx, sy = j->sy, bite = j->bite;
+    bool shade = j->shade;
+    for (int gy = j->g0 + r0; gy < j->g0 + r1; gy++) {
+        if (gy >= had && gy % 3 != l->cirTurn % 3) {
+            continue;
+        }
+        double salt, calt, talt;
+        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
+        for (int gx = 0; gx < gw; gx++) {
+            float n = 0, dn = 0;
+            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
+            if (d[2] > lookMinAlt) {
+                double dist = lookCloudH / d[2], x = l->px + d[0] * dist - g->Sky->WindX,
+                       y = l->py + d[1] * dist - g->Sky->WindY;
+                double v = art_FBM(g->World->Seed + 40, x / 240, y / 180, 3);
+                if (shade && v > th - 0.06) { // thicker toward the sun means this side is in its shade
+                    dn = (float)(art_FBM(g->World->Seed + 40, (x + sx) / 240, (y + sy) / 180, 3) - v);
+                }
+                if (v > th - 0.09) { // finer billows bite the edge; the cover stays the land's on average
+                    v += bite * (art_FBM(g->World->Seed + 45, x / 52, y / 46, 2) - 0.5);
+                }
+                n = (float)v;
+            }
+            l->cloud[(size_t)gy * (size_t)gw + (size_t)gx] = n;
+            l->slope[(size_t)gy * (size_t)gw + (size_t)gx] = dn;
+        }
+    }
+}
+
+// the high cloud's grid rows: streaks here, ripples there
+static void skyHighRows(void *ctx, int r0, int r1) {
+    const skyJob *j = ctx;
+    Game *g = j->g;
+    struct gameLook *l = j->l;
+    int gw = j->gw, had = j->had;
+    double horizon = j->horizon;
+    for (int gy = j->g0 + r0; gy < j->g0 + r1; gy++) {
+        if (gy >= had && gy % 12 != l->cirTurn) {
+            continue; // the high cloud drifts slower still: a twelfth of its rows a frame keeps up
+        }
+        double salt, calt, talt;
+        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
+        for (int gx = 0; gx < gw; gx++) {
+            float n = 0;
+            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
+            if (d[2] > 0.02) {
+                double dist = lookHighH / d[2]; // a flat sheet: no rule of its own to pull it into streaks overhead
+                double wx = l->px + d[0] * dist - g->Sky->WindX * 0.3, wy = l->py + d[1] * dist - g->Sky->WindY * 0.3;
+                double kind = clamp01((art_FBM(g->World->Seed + 42, wx / 5200, wy / 5200, 2) - 0.44) /
+                                      0.12); // streaks here, ripples there
+                double streak = 0, pf = 0;
+                if (kind > 0) {
+                    double bend = (art_FBM(g->World->Seed + 43, wx / 4200, wy / 4200, 2) - 0.5) *
+                                  5200; // so streaks curve and never all point one way
+                    streak = art_FBM(g->World->Seed + 41, (wx + bend * 0.4) / 2400, (wy + bend) / 800, 3) - 0.07;
+                }
+                if (kind < 1) {
+                    pf = art_FBM(g->World->Seed + 44, wx / 300, wy / 250, 3) - 0.05;
+                }
+                n = (float)(streak * kind + pf * (1 - kind));
+            }
+            l->cir[(size_t)gy * (size_t)gw + (size_t)gx] = n;
+        }
+    }
+}
+
+// each pixel's cloud thickness on the cloud base, and each row's height
+static void skyDensRows(void *ctx, int y0, int y1) {
+    const skyJob *j = ctx;
+    struct gameLook *l = j->l;
+    int W = j->W, gw = j->gw;
+    double *rtan = l->lim + rect_dy(j->img->rect);
+    for (int y = y0; y < y1; y++) {
+        int ys = y + j->shift, gy = ys / lookGrid;
+        double salt, calt, fy = (double)(ys % lookGrid) / (double)lookGrid;
+        rowOf(l, j->horizon, ys, &salt, &calt, &rtan[y]);
+        const float *c0 = l->cloud + (size_t)gy * (size_t)gw, *c1 = c0 + gw;
+        float *dn = l->dens + (size_t)y * (size_t)W;
+        for (int x = 0; j->clouds && x < W; x++) {
+            double fx = (double)(x % lookGrid) / (double)lookGrid;
+            dn[x] = salt > lookMinAlt ? (float)(grid4(c0, c1, x / lookGrid, fx, fy) - j->th) : -1;
+        }
+    }
+}
+
+// a band keeps its own stack and limits: they are scratch for one column's sweep, so bands can't share them
+static void skyHeapCols(void *ctx, int x0, int x1) {
+    const skyJob *j = ctx;
+    struct gameLook *l = j->l;
+    int W = j->W, rows = j->rows;
+    const double *rtan = j->rtan, *heaps = j->heaps;
+    double *lim = xmalloc(sizeof(double) * (size_t)imax(1, rows));
+    int *stk = xmalloc(sizeof(int) * (size_t)imax(1, rows));
+    for (int x = x0; x < x1; x++) {
+        int n = 0;
+        for (int y = rows - 1; y >= 0; y--) {
+            double d = (double)l->dens[(size_t)y * (size_t)W + (size_t)x], t = rtan[y];
+            uint16_t *h = &l->hit[(size_t)y * (size_t)W + (size_t)x];
+            if (d <= 0) {
+                while (n > 0 && lim[stk[n - 1]] < t) {
+                    n--; // too low to reach this row, and so every row above it
+                }
+                h[0] = n > 0 ? (uint16_t)stk[n - 1] : lookNone;
+                continue;
+            }
+            h[0] = (uint16_t)y;                             // its own flat underside
+            lim[y] = t * (1 + heap(heaps, d) / lookCloudH); // the tangent of the height its top is seen at
+            while (n > 0 && lim[stk[n - 1]] <= lim[y]) {
+                n--; // farther and no taller: never seen past this one
+            }
+            stk[n++] = y;
+        }
+    }
+    free(lim);
+    free(stk);
+}
+
+static void skyPixelRows(void *ctx, int y0, int y1);
+static void skyFinish(Game *g, Image *img, struct gameLook *l, int shift, int rows, double horizon, double deg,
+                      double grey, double fog, double starA, double low, double ch, double sh, const double *L);
+
 // only rows shift..shift+rows-1 of the sky view are painted, at the frame's top: the tilt shows the rest as land
 static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows, double up) {
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
@@ -602,7 +740,6 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
         l->dens = xrealloc(l->dens, sizeof(float) * (size_t)W * (size_t)H);
         l->hit = xrealloc(l->hit, sizeof(uint16_t) * (size_t)W * (size_t)H);
         l->lim = xrealloc(l->lim, sizeof(double) * (size_t)H * 2);
-        l->stk = xrealloc(l->stk, sizeof(int) * (size_t)H);
         l->cir = xrealloc(l->cir, cells);
         l->cirHz = -1; // a new frame size: work the clouds out afresh
         l->colS = xrealloc(l->colS, sizeof(float) * (size_t)(W + 2 * lookGrid));
@@ -689,58 +826,28 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
     l->cirHz = horizon;
     l->cirTurn = (l->cirTurn + 1) % 12;
     l->cirFrom = imin(had, g0);
-    for (int gy = g0; clouds && gy <= gh; gy++) {
-        if (gy >= had && gy % 3 != l->cirTurn % 3) {
-            continue;
-        }
-        double salt, calt, talt;
-        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
-        for (int gx = 0; gx < gw; gx++) {
-            float n = 0, dn = 0;
-            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
-            if (d[2] > lookMinAlt) {
-                double dist = lookCloudH / d[2], x = l->px + d[0] * dist - g->Sky->WindX,
-                       y = l->py + d[1] * dist - g->Sky->WindY;
-                double v = art_FBM(g->World->Seed + 40, x / 240, y / 180, 3);
-                if (shade && v > th - 0.06) { // thicker toward the sun means this side is in its shade
-                    dn = (float)(art_FBM(g->World->Seed + 40, (x + sx) / 240, (y + sy) / 180, 3) - v);
-                }
-                if (v > th - 0.09) { // finer billows bite the edge; the cover stays the land's on average
-                    v += bite * (art_FBM(g->World->Seed + 45, x / 52, y / 46, 2) - 0.5);
-                }
-                n = (float)v;
-            }
-            l->cloud[(size_t)gy * (size_t)gw + (size_t)gx] = n;
-            l->slope[(size_t)gy * (size_t)gw + (size_t)gx] = dn;
-        }
+    skyJob j = {.g = g,
+                .img = img,
+                .l = l,
+                .W = W,
+                .gw = gw,
+                .gh = gh,
+                .g0 = g0,
+                .had = had,
+                .shift = shift,
+                .rows = rows,
+                .clouds = clouds,
+                .shade = shade,
+                .horizon = horizon,
+                .th = th,
+                .sx = sx,
+                .sy = sy,
+                .bite = bite};
+    if (clouds && gh >= g0) {
+        game_inRows(gh + 1 - g0, skyLowRows, &j);
     }
-    for (int gy = g0; gy <= gh; gy++) {
-        if (gy >= had && gy % 12 != l->cirTurn) {
-            continue; // the high cloud drifts slower still: a twelfth of its rows a frame keeps up
-        }
-        double salt, calt, talt;
-        rowOf(l, horizon, gy * lookGrid, &salt, &calt, &talt);
-        for (int gx = 0; gx < gw; gx++) {
-            float n = 0;
-            double d[3] = {calt * (double)l->colS[gx * lookGrid], -calt * (double)l->colC[gx * lookGrid], salt};
-            if (d[2] > 0.02) {
-                double dist = lookHighH / d[2]; // a flat sheet: no rule of its own to pull it into streaks overhead
-                double wx = l->px + d[0] * dist - g->Sky->WindX * 0.3, wy = l->py + d[1] * dist - g->Sky->WindY * 0.3;
-                double kind = clamp01((art_FBM(g->World->Seed + 42, wx / 5200, wy / 5200, 2) - 0.44) /
-                                      0.12); // streaks here, ripples there
-                double streak = 0, pf = 0;
-                if (kind > 0) {
-                    double bend = (art_FBM(g->World->Seed + 43, wx / 4200, wy / 4200, 2) - 0.5) *
-                                  5200; // so streaks curve and never all point one way
-                    streak = art_FBM(g->World->Seed + 41, (wx + bend * 0.4) / 2400, (wy + bend) / 800, 3) - 0.07;
-                }
-                if (kind < 1) {
-                    pf = art_FBM(g->World->Seed + 44, wx / 300, wy / 250, 3) - 0.05;
-                }
-                n = (float)(streak * kind + pf * (1 - kind));
-            }
-            l->cir[(size_t)gy * (size_t)gw + (size_t)gx] = n;
-        }
+    if (gh >= g0) {
+        game_inRows(gh + 1 - g0, skyHighRows, &j);
     }
     double fogl = 60 + 150 * day, greyl = 50 + 105 * day;
     double dark = 1 - 0.08 * cover * (1 - night) - 0.32 * now->Rain * (1 - 0.7 * night); // as the land's own grade
@@ -754,40 +861,74 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
     // the heaps: how thick the cloud is over every pixel's spot on the cloud base, then one sweep up each column.
     // A column is one bearing, so what a ray meets as it climbs through the cloud layer lies in the rows under it:
     // the nearest heap below whose top stands this high is the one seen. Nearer and taller hides farther and lower.
-    double *rtan = l->lim + H, *lim = l->lim;
-    for (int y = 0; y < rows; y++) {
-        int ys = y + shift, gy = ys / lookGrid;
-        double salt, calt, fy = (double)(ys % lookGrid) / (double)lookGrid;
-        rowOf(l, horizon, ys, &salt, &calt, &rtan[y]);
-        const float *c0 = l->cloud + (size_t)gy * (size_t)gw, *c1 = c0 + gw;
-        float *dn = l->dens + (size_t)y * (size_t)W;
-        for (int x = 0; clouds && x < W; x++) {
-            double fx = (double)(x % lookGrid) / (double)lookGrid;
-            dn[x] = salt > lookMinAlt ? (float)(grid4(c0, c1, x / lookGrid, fx, fy) - th) : -1;
-        }
+    double *rtan = l->lim + H;
+    j.rtan = rtan;
+    j.heaps = heaps;
+    if (rows > 0) {
+        game_inRows(rows, skyDensRows, &j);
     }
-    for (int x = 0; clouds && x < W; x++) {
-        int n = 0;
-        for (int y = rows - 1; y >= 0; y--) {
-            double d = (double)l->dens[(size_t)y * (size_t)W + (size_t)x], t = rtan[y];
-            uint16_t *h = &l->hit[(size_t)y * (size_t)W + (size_t)x];
-            if (d <= 0) {
-                while (n > 0 && lim[l->stk[n - 1]] < t) {
-                    n--; // too low to reach this row, and so every row above it
-                }
-                h[0] = n > 0 ? (uint16_t)l->stk[n - 1] : lookNone;
-                continue;
-            }
-            h[0] = (uint16_t)y;                             // its own flat underside
-            lim[y] = t * (1 + heap(heaps, d) / lookCloudH); // the tangent of the height its top is seen at
-            while (n > 0 && lim[l->stk[n - 1]] <= lim[y]) {
-                n--; // farther and no taller: never seen past this one
-            }
-            l->stk[n++] = y;
-        }
+    if (clouds && rows > 0) {
+        game_inRows(W, skyHeapCols, &j);
     }
     double sunRise = 70 * L[2] / sl; // how far a ray to the sun climbs over the step the slope was taken across
-    for (int y = 0; y < rows; y++) {
+    j.fog = fog;
+    j.grey = grey;
+    j.fogl = fogl;
+    j.greyl = greyl;
+    j.lr = lr;
+    j.lg = lg;
+    j.lb = lb;
+    j.low = low;
+    j.day = day;
+    j.dawn = dawn;
+    j.tw = tw;
+    j.below = below;
+    j.starA = starA;
+    j.litLo = litLo;
+    j.litHi = litHi;
+    j.under = under;
+    j.tmax = tmax;
+    j.sunRise = sunRise;
+    j.L = L;
+    j.sunH = sunH;
+    j.pole = pole;
+    j.zc = zc;
+    j.hc = hc;
+    j.far = far;
+    j.sunLo = sunLo;
+    j.sunHi = sunHi;
+    j.amb = amb;
+    j.glow1 = glow1;
+    j.glow2 = glow2;
+    j.silver = silver;
+    j.veil = veil;
+    j.haze = haze;
+    j.aT = aT;
+    j.aHot = aHot;
+    j.aYel = aYel;
+    j.aSh = aSh;
+    j.aPk = aPk;
+    if (rows > 0) {
+        game_inRows(rows, skyPixelRows, &j);
+    }
+    skyFinish(g, img, l, shift, rows, horizon, deg, grey, fog, starA, low, ch, sh, L);
+}
+
+// the sky's colour, cloud and land over every pixel of rows y0..y1
+static void skyPixelRows(void *ctx, int y0, int y1) {
+    const skyJob *j = ctx;
+    struct gameLook *l = j->l;
+    Image *img = j->img;
+    int W = j->W, gw = j->gw, shift = j->shift;
+    bool clouds = j->clouds;
+    double horizon = j->horizon, fog = j->fog, grey = j->grey, fogl = j->fogl, greyl = j->greyl, lr = j->lr, lg = j->lg,
+           lb = j->lb, low = j->low, day = j->day, dawn = j->dawn, tw = j->tw, below = j->below, starA = j->starA,
+           litLo = j->litLo, litHi = j->litHi, under = j->under, tmax = j->tmax, sunRise = j->sunRise;
+    const double *L = j->L, *sunH = j->sunH, *pole = j->pole, *zc = j->zc, *hc = j->hc, *far = j->far;
+    const double *sunLo = j->sunLo, *sunHi = j->sunHi, *amb = j->amb, *rtan = j->rtan;
+    const double *glow1 = j->glow1, *glow2 = j->glow2, *silver = j->silver, *veil = j->veil, *haze = j->haze;
+    const double *aT = j->aT, *aHot = j->aHot, *aYel = j->aYel, *aSh = j->aSh, *aPk = j->aPk, *heaps = j->heaps;
+    for (int y = y0; y < y1; y++) {
         int ys = y + shift, gy = ys / lookGrid;
         double salt, calt, talt;
         rowOf(l, horizon, ys, &salt, &calt, &talt);
@@ -907,6 +1048,12 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
             put(o, R + (fogl - R) * fog, G + (fogl - G) * fog, B + (fogl + 6 - B) * fog);
         }
     }
+}
+
+// what lies over the painted sky: the aurora, the stars, a shooting star, the sun
+static void skyFinish(Game *g, Image *img, struct gameLook *l, int shift, int rows, double horizon, double deg,
+                      double grey, double fog, double starA, double low, double ch, double sh, const double *L) {
+    int W = rect_dx(img->rect);
     if (g->Moments.aurora > 0) {
         aurora(g, img, l, horizon, shift, rows, g->Moments.aurora * clamp01((-deg - 8) / 6) * (1 - grey) * (1 - fog));
     }
