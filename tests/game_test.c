@@ -951,6 +951,31 @@ static void test_animal_calls(void) {
         snorts += game_Actor_Call(deer, t, 0, &k) && k == sound_Snort;
     }
     CHECK(snorts == 1, "a deer startled once snorted %d times", snorts);
+    // a walker strolling past and circling: a fright or two, not a snort every time it flinches
+    GameActor *d2 = animal(world_Deer, x, y, 6);
+    snorts = 0;
+    for (int t = 0; t < 6000; t++) {
+        double a = t * 0.004, px = t < 1000 ? x - 400 + t * 0.4 : x + cos(a) * 70,
+               py = t < 1000 ? y + 40 : y + sin(a) * 70;
+        game_actorsStep(&d2, 1, w, px, py, 0, 0, 0);
+        uint8_t k;
+        snorts += game_Actor_Call(d2, t, 0, &k) && k == sound_Snort;
+    }
+    fprintf(stderr, "  snorts from a deer walked past and circled: %d\n", snorts);
+    CHECK(snorts >= 1 && snorts <= 6, "a deer circled for 100 s snorted %d times", snorts);
+    free(d2);
+    GameActor *heron = animal(world_Heron, x, y, 7), *duck = animal(world_Duck, x, y, 8);
+    heron->fleeing = true;
+    uint8_t hk = 0, dk = 0;
+    int quacks = 0;
+    CHECK(game_Actor_Call(heron, 0, 0, &hk) && hk == sound_Croak && !game_Actor_Call(heron, 1, 0, &hk),
+          "a heron put up should croak, once");
+    for (int t = 0; t < 60 * 60 * 30; t++) {
+        quacks += game_Actor_Call(duck, t, 0, &dk) && dk == sound_Quack;
+    }
+    CHECK(quacks >= 5 && quacks <= 30, "a quiet duck quacked %d times in half an hour", quacks);
+    free(heron);
+    free(duck);
     GameActor *fox = animal(world_Fox, x, y, 9);
     int yips[2] = {0};
     for (int night = 0; night < 2; night++) {
@@ -963,6 +988,31 @@ static void test_animal_calls(void) {
     free(deer);
     free(fox);
     world_World_free(w);
+}
+
+// a pair of ravens calls once or twice as it passes over, now and then not at all
+static void test_ravens_caw(void) {
+    Game *g = game_New(7);
+    int total = 0, most = 0;
+    for (int pass = 0; pass < 10; pass++) {
+        GameFlock *f = xcalloc(1, sizeof *f);
+        *f = (GameFlock){
+            .X = g->Player.X - 400, .Y = g->Player.Y, .VX = 1.6, .N = 2, .ravens = true, .life = game_flockLife};
+        g->flock = f;
+        int caws = 0;
+        for (int t = 0; t < game_flockLife && g->flock != NULL; t++) {
+            vec_clear(&g->Calls);
+            g->Tick++;
+            game_Game_updateFlock(g);
+            caws += called(g, sound_Caw);
+        }
+        free(g->flock);
+        g->flock = NULL;
+        total += caws;
+        most = imax(most, caws);
+    }
+    CHECK(total >= 5 && most <= 8, "ten passes of ravens cawed %d times, at most %d in one", total, most);
+    game_Game_free(g);
 }
 
 // the sound hears the dawn chorus only round sunrise, and a place by where it is, so walking back finds its birds
@@ -1244,9 +1294,16 @@ static void test_step_out_slides(void) {
 static void test_wander_takes_boats(void) {
     Game *g = game_New(14); // a world whose idle walk reaches docks: about one in six has none in half an hour
     int trips = 0, cur = 0, longest = 0;
+    int edges[3] = {0}, heard[3] = {0}; // sitting down, boarding, stepping ashore
     for (int i = 0; i < 30 * 3600; i++) {
-        bool was = g->Player.Rowing;
+        bool was = g->Player.Rowing, sat = g->Player.Sitting;
         game_Game_Update(g, (GameInput){0});
+        edges[0] += g->Player.Sitting && !sat;
+        edges[1] += g->Player.Rowing && !was;
+        edges[2] += !g->Player.Rowing && was;
+        heard[0] += called(g, sound_Rustle) || called(g, sound_Creak) || called(g, sound_Knock);
+        heard[1] += called(g, sound_Board);
+        heard[2] += called(g, sound_Ashore);
         if (g->Player.Rowing) {
             cur++;
             longest = imax(longest, cur);
@@ -1258,6 +1315,9 @@ static void test_wander_takes_boats(void) {
         }
     }
     CHECK(trips > 0 && longest <= 3 * 3600, "%d trips, longest row %.0fs", trips, (double)longest / 60);
+    CHECK(edges[1] > 0 && heard[0] == edges[0] && heard[1] == edges[1] && heard[2] == edges[2],
+          "each sit, boarding and landing heard once: sits %d/%d, boards %d/%d, landings %d/%d", heard[0], edges[0],
+          heard[1], edges[1], heard[2], edges[2]);
     game_Game_free(g);
 }
 
@@ -2955,6 +3015,7 @@ static void test_sit_on_bench(void) {
     Game *g = benchGame(&b);
     game_Game_Update(g, (GameInput){.Sit = true});
     CHECK(g->Player.Sitting && (int)g->Player.X == b.WX && g->Player.Lift != 0, "not seated on bench");
+    CHECK(called(g, sound_Creak), "sitting on a bench should creak");
     double day = g->Sky->Day;
     run(g, 600, (GameInput){0});
     double rate = (g->Sky->Day - day) / 600 * game_dayTicks;
@@ -3629,6 +3690,7 @@ int main(void) {
     RUN(test_rams_clash);
     RUN(test_animal_calls);
     RUN(test_audio_dawn_and_place);
+    RUN(test_ravens_caw);
     RUN(test_grazer_looks_up);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);

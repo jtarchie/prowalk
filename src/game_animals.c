@@ -778,7 +778,9 @@ const ArtSprite *game_Actor_Sprite(const GameActor *a) {
 // Actor_Call says whether an animal calls this tick, and with what: rarely, and from its home and the hour alone, so
 // sound never draws on the dice its behaviour uses.
 bool game_Actor_Call(GameActor *a, int tick, double night, uint8_t *kind) {
-    bool fright = a->fleeing && !a->fled && a->slot == 0; // only the leader calls, or a herd is a chorus of snorts
+    // only the leader calls, or a herd is a chorus of snorts
+    bool fright = a->fleeing && !a->fled && a->slot == 0 && a->hush == 0;
+    a->hush = fright ? 20 * 60 : a->hush - (a->hush > 0);
     a->fled = a->fleeing;
     double r = art_Rand01(a->T.Var + 91, tick, 0);
     switch (a->T.Kind) {

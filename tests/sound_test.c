@@ -207,6 +207,17 @@ static void test_calls(void) {
         solo(k, sound_GCall + k - sound_Bark, 1.5, &r, &pk);
         fprintf(stderr, "  %-6s rms %.4f peak %.3f\n", sound_GainNames[sound_GCall + k - sound_Bark], r, pk);
         CHECK(r > 0.001 && pk <= 0.35, "%s: rms %.4f peak %.3f", sound_GainNames[sound_GCall + k - sound_Bark], r, pk);
+        if (k >= sound_Snort && k != sound_Quack && k != sound_Yip) { // the one-shots: sit, boat, sky, snort, croak
+            for (int i = 0; i < 20; i++) {
+                SoundSynth *s = sound_New((uint64_t)i);
+                sound_Synth_Call(s, (SoundCall){(uint8_t)k, 0.5, 1});
+                float out[2];
+                sound_Synth_ReadF32(s, out, 1);
+                CHECK(s->voices.len == 1 && s->voices.data[0].notes == 1, "%s should sound once",
+                      sound_GainNames[sound_GCall + k - sound_Bark]);
+                sound_Synth_free(s);
+            }
+        }
     }
     double r, pk;
     solo(sound_NCalls, sound_GStep + sound_Stone, 0.5, &r, &pk);
@@ -259,7 +270,7 @@ static void test_woods_echo(void) {
         sound_Synth_Set(s, s->cur);
         sound_Synth_Call(s, (SoundCall){sound_Snort, 0.5, 1});
         double r, pk;
-        rms(s, 0.6, &r, &pk); // the snort itself, of one or two blasts
+        rms(s, 0.3, &r, &pk); // the snort itself
         rms(s, 0.15, &tail[w], &pk);
         sound_Synth_free(s);
     }

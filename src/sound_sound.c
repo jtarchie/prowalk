@@ -313,6 +313,10 @@ static soundVoice call(SoundSynth *s, SoundCall c) {
         [sound_Swell] = {660, 990, 2.4, 0, 1, 0.07},
     };
     double k = 0.9 + 0.2 * synth_rand(s);
+    int notes = shape[c.Kind].notes;
+    if (notes > 1) {
+        notes += (int)(synth_rand(s) * 2) - 1; // a call of a few notes gives one more or less; a one-shot stays one
+    }
     soundVoice v = {.kind = vCall,
                     .song = c.Kind,
                     .gain = (uint8_t)(sound_GCall + c.Kind - sound_Bark),
@@ -320,7 +324,7 @@ static soundVoice call(SoundSynth *s, SoundCall c) {
                     .f1 = shape[c.Kind].f1 * k,
                     .dur = shape[c.Kind].dur,
                     .gap = shape[c.Kind].gap,
-                    .notes = shape[c.Kind].notes + (int)(synth_rand(s) * 2) - (shape[c.Kind].notes > 1),
+                    .notes = notes,
                     .amp = shape[c.Kind].amp * c.Near,
                     .pan = c.Pan};
     return v;
