@@ -125,7 +125,8 @@ typedef struct {
     const gameLight *lights;
     int nlights;
     double r, gg, b, night, rain, fog, fr, fg, fb;
-    double warm, sr, sg, sb, hr, hg, hb; // dusk and dawn: how far the light splits, its shade and its highlight
+    bool split;         // dusk or dawn: the light depends on how bright the pixel is
+    double lit[256][3]; // the light for each brightness, so a pixel pays a lookup, not a curve
 } gradeJob;
 
 static void gradeRow(const gradeJob *j, int y, const gameLight *lights, int nl) {
@@ -147,13 +148,11 @@ static void gradeRow(const gradeJob *j, int y, const gameLight *lights, int nl) 
             cb = (l - cb) * k + cb;
         }
         double lr = r, lg = gg, lb = b;
-        if (j->warm > 0) {
-            // low sun lights what is already bright honey and leaves shade, water and needles plum-blue
-            double l = (cb * 0.11 + cg * 0.59 + cr * 0.3) / 255, s = fmax(0, fmin(1, (l - 0.25) / 0.45));
-            s = s * s * (3 - 2 * s);
-            lr = ((j->hr - j->sr) * s + j->sr - r) * j->warm + r;
-            lg = ((j->hg - j->sg) * s + j->sg - gg) * j->warm + gg;
-            lb = ((j->hb - j->sb) * s + j->sb - b) * j->warm + b;
+        if (j->split) {
+            const double *k = j->lit[(p[i] * 77 + p[i + 1] * 151 + p[i + 2] * 28) >> 8]; // whole numbers: every pixel
+            lr = k[0];
+            lg = k[1];
+            lb = k[2];
         }
         if (night > 0.05 && nl > 0) {
             double k = 0.0;
@@ -236,14 +235,20 @@ void game_Game_grade(Game *g, Image *img, const gameLight *lights, int n) {
         fabs(b0 * dark - 1) < 0.01) {
         return; // plain daylight: nothing to grade
     }
-    double m = (r + gg + b) / 3;
+    gradeJob jj = {g, img->pix, W, H, lights, n, r, gg, b, night, rain, fog, fr, fg, fb, false, {{0}}}, *j = &jj;
     // the split follows how warm the light is, so daylight and night keep a single colour
-    gradeJob j = {
-        g,        img->pix, W,        H,        lights,    n,       r,  gg,
-        b,        night,    rain,     fog,      fr,        fg,      fb, fmax(0, fmin(1, (r - b) / 0.25)) * (1 - night),
-        m * 0.86, m * 0.80, m * 1.04, r * 1.04, gg * 1.02, b * 0.96};
+    double warm = fmax(0, fmin(1, (r - b) / 0.25)) * (1 - night), m = (r + gg + b) / 3;
+    j->split = warm > 0;
+    for (int l = 0; j->split && l < 256; l++) {
+        // low sun lights what is already bright honey and leaves shade, water and needles plum-blue
+        double s = fmax(0, fmin(1, (l / 255.0 - 0.25) / 0.45));
+        s = s * s * (3 - 2 * s);
+        j->lit[l][0] = ((r * 1.04 - m * 0.86) * s + m * 0.86 - r) * warm + r;
+        j->lit[l][1] = ((gg * 1.02 - m * 0.80) * s + m * 0.80 - gg) * warm + gg;
+        j->lit[l][2] = ((b * 0.96 - m * 1.04) * s + m * 1.04 - b) * warm + b;
+    }
     // rows are independent; several bands per core so fast cores take the slack of slow ones
-    game_inRows(H, gradeBand, &j);
+    game_inRows(H, gradeBand, j);
 }
 
 static void glowAdd(Image *img, int x, int y, double a) {
