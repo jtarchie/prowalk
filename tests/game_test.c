@@ -866,6 +866,48 @@ static void test_kinds_leave_differently(void) {
     world_World_free(w);
 }
 
+// ducks paddling in a file keep a body length apart, idling or put to flight: they used to sit on each other's tails
+static void test_ducks_in_a_file_keep_apart(void) {
+    World *w = world_New(7);
+    double x = 0, y = 0;
+    bool found = false;
+    for (int r = 0; r < 4000 && !found; r += 40) { // open water: deep enough for a duck all round
+        for (int a = 0; a < 16 && !found; a++) {
+            x = cos(a * M_PI / 8) * r;
+            y = sin(a * M_PI / 8) * r;
+            found = true;
+            for (int k = 0; k < 16 && found; k++) {
+                found = world_World_Depth(w, x + cos(k * M_PI / 8) * 70, y + sin(k * M_PI / 8) * 70) > 4 &&
+                        world_World_Depth(w, x + cos(k * M_PI / 8) * 35, y + sin(k * M_PI / 8) * 35) > 4;
+            }
+        }
+    }
+    CHECK(found, "no open water found for the ducks");
+    GameActor *as[3];
+    for (int i = 0; i < 3; i++) {
+        as[i] = animal(world_Duck, x + i * 4, y + i * 2, 31 + (uint64_t)i * 101);
+        as[i]->leadX = (int)x;
+        as[i]->leadY = (int)y;
+        as[i]->slot = i;
+    }
+    double closest = 1e9;
+    for (int t = 0; t < 9000; t++) {
+        // far off for a while, then walking past the water's edge, which sends the file off and back
+        double px = t < 4000 ? x - 900 : x - 300 + (t - 4000) * 0.12;
+        game_actorsStep(as, 3, w, px, y + 40, 0, 0, 0);
+        for (int i = 0; i < 3 && t > 600; i++) {
+            for (int k = i + 1; k < 3; k++) {
+                closest = fmin(closest, hypot(as[i]->X - as[k]->X, as[i]->Y - as[k]->Y));
+            }
+        }
+    }
+    CHECK(closest >= 14, "two ducks in a file came within %.1f px of each other", closest);
+    for (int i = 0; i < 3; i++) {
+        free(as[i]);
+    }
+    world_World_free(w);
+}
+
 // a herd that has walked up to a still walker stands by them, and one too far off to come still goes about its day
 static void test_herd_keeps_a_still_walker_company(void) {
     World *w = world_New(7);
@@ -4007,6 +4049,7 @@ int main(void) {
     RUN(test_animals_keep_apart);
     RUN(test_circled_deer_does_not_shuffle);
     RUN(test_herd_runs_together);
+    RUN(test_ducks_in_a_file_keep_apart);
     RUN(test_walker_shows_through_leaves);
     RUN(test_kinds_leave_differently);
     RUN(test_herd_keeps_a_still_walker_company);

@@ -1056,6 +1056,42 @@ static int nearRows(const ArtSprite *s) {
     return 0;
 }
 
+#define afloatRows 2 // a duck's rows above the ground line that sit under the water
+
+// waterline draws where a floating bird meets the water, in its own place in the frame's order: a short pale line as
+// wide as its body there, breaking up at the ends, and a darker band of water under it.
+static void waterline(Image *img, const ArtDepth *d, const gameDrawable *e, int tick, int y0, int y1) {
+    const ArtSprite *s = e->s;
+    int sy = s->AY - afloatRows, x0 = INT_MAX, x1 = INT_MIN;
+    for (int sx = 0; sy >= 0 && sy < rect_dy(s->Img->rect) && sx < rect_dx(s->Img->rect); sx++) {
+        if (image_at(s->Img, sx, sy).a != 0) {
+            x0 = imin(x0, sx - s->AX);
+            x1 = imax(x1, sx - s->AX);
+        }
+    }
+    if (x0 > x1) {
+        return;
+    }
+    int W = rect_dx(img->rect), wl = e->y - afloatRows;
+    for (int k = 0; k < 2; k++) {
+        int y = wl + k;
+        if (y < y0 || y >= y1) {
+            continue;
+        }
+        for (int dx = x0 + 1 - k; dx <= x1 - 1 + k; dx++) {
+            int x = e->x + (e->flip ? -dx : dx);
+            bool end = dx < x0 + 2 || dx > x1 - 2;
+            if (x < 0 || x >= W || d->Row[y * W + x] > e->row || (k == 0 && end && (dx + tick / 20) % 2 != 0)) {
+                continue;
+            }
+            Color o = image_at(img, x, y), c = k == 0 ? (Color){0xf2, 0xf6, 0xea, 255} : (Color){0x2e, 0x3e, 0x6a, 255};
+            double a = k == 0 ? 0.6 : 0.3;
+            image_set(img, x, y,
+                      (Color){game_lerp8(o.r, c.r, a), game_lerp8(o.g, c.g, a), game_lerp8(o.b, c.b, a), 255});
+        }
+    }
+}
+
 static void spriteBand(void *ctx, int y0, int y1) {
     const spriteJob *j = ctx;
     const Game *g = j->g;
@@ -1070,6 +1106,8 @@ static void spriteBand(void *ctx, int y0, int y1) {
         int cut = j->H;
         if (e->walker && g->Player.Wading) {
             cut = e->y - 4; // knee-deep: legs hidden below the waterline
+        } else if (e->afloat) {
+            cut = e->y - afloatRows;
         } else if (e->wade > 0) {
             cut = e->y - imin(e->wade, 4);
         }
@@ -1081,6 +1119,9 @@ static void spriteBand(void *ctx, int y0, int y1) {
             }
         }
         blitRows(j->img, j->d, e, cut, y0, y1, hs, nh);
+        if (e->afloat) {
+            waterline(j->img, j->d, e, g->Tick, y0, y1);
+        }
     }
 }
 
@@ -1407,7 +1448,8 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
             .y = ground(g, a->X, a->Y, vy, oy) - up,
             .row = (int)floor(vy),
             // ponytail: no shadow in the air rather than one left on the ground; draw a ground shadow if leaps look odd
-            .shadow = (th.Shadow || th.Kind == world_Heron) && up == 0}; // a wading heron's falls on the water
+            .shadow = (th.Shadow || th.Kind == world_Heron) && up == 0, // a wading heron's falls on the water
+            .afloat = th.Kind == world_Duck};
         vec_push(&g->ds, e);
     }
     GamePlayer *p = &g->Player;

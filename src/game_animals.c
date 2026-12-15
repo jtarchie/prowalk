@@ -48,8 +48,9 @@ static GameActor **inOrder(GameActor *const *all, int n) {
 
 // ---------- how the animals behave ----------
 
-#define leash 150.0 // no animal goes farther than this from its home
-#define gap 9.0     // two animals keep at least this far apart
+#define leash 150.0  // no animal goes farther than this from its home
+#define gap 9.0      // two animals keep at least this far apart
+#define fileGap 15.0 // a duck's length: ducks in a file keep a body apart, nose never over the tail ahead
 
 // gameAct is what a standing or hunting animal is busy with; it picks the pose drawn.
 typedef enum { actNone, actGraze, actLie, actDabble, actStrike, actCrouch, actPounce, actRush } gameAct;
@@ -211,8 +212,9 @@ static bool apart(const GameActor *a, const gameSeen *seen, int n, int self, dou
         if (j == self || (mate && o->slot > a->slot && a->moving)) {
             continue;
         }
-        double ox = x[0] - o->X, oy = y[0] - o->Y, ol = hypot(ox, oy);
-        if (ol >= gap) {
+        double ox = x[0] - o->X, oy = y[0] - o->Y, ol = hypot(ox, oy),
+               room = mate && kindOf(a->T.Kind)->file ? fileGap : gap;
+        if (ol >= room) {
             continue;
         }
         if (ol < 1e-3) { // exactly on top of each other: part along each one's own facing
@@ -220,7 +222,7 @@ static bool apart(const GameActor *a, const gameSeen *seen, int n, int self, dou
             oy = cos((double)(a->T.Var % 628) / 100);
             ol = 1;
         }
-        double push = fmin(0.6, (gap - ol) * ((o->fixed || (mate && o->slot < a->slot)) ? 1.0 : 0.5));
+        double push = fmin(0.6, (room - ol) * ((o->fixed || (mate && o->slot < a->slot)) ? 1.0 : 0.5));
         x[0] = x[0] + ox / ol * push;
         y[0] = y[0] + oy / ol * push;
         pushed = true;
@@ -274,8 +276,8 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
     }
     if (lead != NULL && s->file) {
         double bx = a->X - lead->X, by = a->Y - lead->Y, bl = fmax(hypot(bx, by), 1e-6);
-        c->cx = lead->X + bx / bl * 11; // trail the one ahead, so the line bends where the leader turned
-        c->cy = lead->Y + by / bl * 11;
+        c->cx = lead->X + bx / bl * (fileGap + 3); // trail the one ahead, so the line bends where the leader turned
+        c->cy = lead->Y + by / bl * (fileGap + 3);
         c->loose = 3;
         c->range = 0;
     } else if (lead != NULL) {
