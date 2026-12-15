@@ -219,6 +219,9 @@ static ArtSprite *shadeRegions(const ArtRows *rows, const creature *c) {
             if (region(rows, x, y + 1) == '.' || region(rows, x + 1, y) == '.') {
                 col = r->data[0];
             }
+            if (r == &fur_hat && (region(rows, x, y - 1) == '.' || region(rows, x - 1, y) == '.')) {
+                col = art_hex("5a3a30"); // the straw hat edged all round, so it parts from golden grass
+            }
             art_Sprite_set(s, x, y, col);
         }
     }
