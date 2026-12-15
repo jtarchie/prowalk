@@ -241,6 +241,7 @@ WorldThings world_Landmark_Things(const WorldLandmark *l) {
         WorldThing st = at(l, world_Steam, 0, 3, l->Var);
         st.Shadow = false;
         vec_push(&out, st);
+        vec_push(&out, at(l, world_Bench, -26, -8, l->Var)); // a seat to wait out the night by the warm water
         break;
     }
     case world_LCabin:

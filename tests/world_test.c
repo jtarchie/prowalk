@@ -326,10 +326,11 @@ static void test_rare_places(void) {
                 WorldTheme th;
                 ArtSample sm = world_World_AtF(w, l.X, l.Y, &th);
                 WorldThings ts = world_Landmark_Things(&l);
-                int signs = 0, own = 0;
+                int signs = 0, own = 0, seats = 0;
                 for (int i = 0; i < ts.len; i++) {
                     WorldKind k = ts.data[i].Kind;
                     signs += k == world_Signpost;
+                    seats += k == world_Bench;
                     looks[0] += k == world_Column;
                     looks[1] += k == world_Gate;
                     looks[2] += k == world_Hall;
@@ -344,6 +345,7 @@ static void test_rare_places(void) {
                 switch (l.Kind) {
                 case world_LSpring:
                     CHECK(sm.Kind == art_KSnow && own == 1, "a hot spring off the snow at %.0f,%.0f", l.X, l.Y);
+                    CHECK(seats == 1, "a hot spring with %d seats at %.0f,%.0f", seats, l.X, l.Y);
                     break;
                 case world_LLighthouse:
                     CHECK(world_World_Depth(w, l.FX, l.FY) < 0 && hypot(l.FX - l.X, l.FY - l.Y) < 100 && own == 1,
