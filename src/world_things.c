@@ -9,7 +9,16 @@ bool world_Thing_Eq(const WorldThing *a, const WorldThing *b) {
 }
 
 // Cell decides what, if anything, grows in a scatter cell.
-WorldThing world_World_Cell(World *w, int cx, int cy) { return world_World_CellOn(w, cx, cy, NULL, 0); }
+WorldThing world_World_Cell(World *w, int cx, int cy) {
+    if (!w->cells) {
+        w->cells = xcalloc(worldCellMemoN, sizeof *w->cells);
+    }
+    struct worldCellMemo *m = &w->cells[art_Hash(0, cx, cy) % worldCellMemoN];
+    if (!m->ok || m->cx != cx || m->cy != cy) {
+        *m = (struct worldCellMemo){cx, cy, true, world_World_CellOn(w, cx, cy, NULL, 0)};
+    }
+    return m->t;
+}
 
 // CellOn is Cell given the trails within 7 px of its thing's spot, which a chunk bake has; NULL finds them.
 WorldThing world_World_CellOn(World *w, int cx, int cy, const WorldSeg *segs, int nsegs) {

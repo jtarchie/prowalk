@@ -28,6 +28,7 @@ void world_World_free(World *w) {
     map_free(&w->lms);
     map_free(&w->edges);
     map_free(&w->docks);
+    free(w->cells);
     free(w);
 }
 

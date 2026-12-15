@@ -24,6 +24,13 @@ typedef struct {
     uint8_t state; // 0 not yet weighed against nearby trails' bridges, 1 kept, 2 gives way to another trail
 } WorldEdgeData;
 
+enum { worldCellMemoN = 64 };
+struct worldCellMemo {
+    int cx, cy;
+    bool ok;
+    WorldThing t;
+};
+
 typedef struct {
     WorldThing dock, boat;
     bool ok;

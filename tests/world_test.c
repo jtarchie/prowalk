@@ -30,6 +30,25 @@ static void test_deterministic_across_visit_order(void) {
 }
 
 // The world must never trap the walker: flood-fill walkable ground and reach far in every direction.
+// the memo must hand back what a fresh look finds, even as cells crowd each other out of it
+static void test_cell_memo_matches(void) {
+    World *w = world_New(42);
+    int bad = 0, things = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        for (int cy = -20; cy < 20; cy++) {
+            for (int cx = -20; cx < 20; cx++) {
+                int x = pass == 1 ? -cx : cx; // another order, so slots are reused by different cells
+                WorldThing a = world_World_Cell(w, x, cy), b = world_World_CellOn(w, x, cy, NULL, 0);
+                bad += !world_Thing_Eq(&a, &b);
+                things += a.Kind != world_None;
+            }
+        }
+    }
+    CHECK(bad == 0, "%d memoised cells differ", bad);
+    CHECK(things > 0, "no cell grew anything");
+    world_World_free(w);
+}
+
 static void test_reachable_in_all_directions(void) {
     const uint64_t seeds[3] = {1, 7, 42};
     enum { step = 8, radius = 2400, n = radius / step, side = 2 * n + 1 };
@@ -505,5 +524,6 @@ int main(void) {
     RUN(test_rare_places);
     RUN(test_bridges);
     RUN(test_red_rock);
+    RUN(test_cell_memo_matches);
     return TEST_END();
 }

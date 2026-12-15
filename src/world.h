@@ -34,6 +34,7 @@ typedef struct {
     WorldBridge br[128]; // the bridges of every trail that can pass the landmark cell last asked about, and nearby
     int brN, brCX, brCY;
     bool brOK;
+    struct worldCellMemo *cells; // the scatter cells last asked about: a walker's steps ask the same few every tick
 } World;
 
 World *world_New(uint64_t seed);
