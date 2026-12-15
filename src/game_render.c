@@ -1113,9 +1113,9 @@ static void spriteBand(void *ctx, int y0, int y1) {
         }
         gameHole hs[2];
         int nh = 0;
-        for (int k = 0; k < j->nholes; k++) {
-            if (reaches(&j->holes[k], e, i)) {
-                hs[nh++] = j->holes[k]; // only leaves that could reach the hole test their pixels against it
+        for (int k = 0; k < j->nholes && e->holes; k++) {
+            if (e->holes >> k & 1) {
+                hs[nh++] = j->holes[k];
             }
         }
         blitRows(j->img, j->d, e, cut, y0, y1, hs, nh);
@@ -1570,6 +1570,11 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
         }
         if (!used) {
             holes[k--] = holes[--nholes];
+        }
+    }
+    for (int k = 0; k < nholes; k++) { // once here, not once per band: only leaves that reach a hole test pixels
+        for (int i = holes[k].after + 1; i < g->ds.len; i++) {
+            g->ds.data[i].holes |= (uint8_t)(reaches(&holes[k], &g->ds.data[i], i) << k);
         }
     }
     spriteJob sj = {g, img, d, H, holes, nholes};
