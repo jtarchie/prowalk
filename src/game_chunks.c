@@ -524,11 +524,11 @@ gameChunk *game_bake(World *w, int cx, int cy) {
         if (h % 5 >= 2 || len < 1) {
             continue;
         }
-        double side = h & 8 ? 6 : -6;
+        double off = h & 8 ? 6 : -6;
         WorldThing t = {.Kind = world_RouteCairn,
                         .Var = h,
-                        .WX = (int)(sg.AX - (sg.BY - sg.AY) / len * side),
-                        .WY = (int)(sg.AY + (sg.BX - sg.AX) / len * side),
+                        .WX = (int)(sg.AX - (sg.BY - sg.AY) / len * off),
+                        .WY = (int)(sg.AY + (sg.BX - sg.AX) / len * off),
                         .Shadow = true};
         if (INSIDE(t) && world_World_AtF(w, t.WX, t.WY, NULL).Kind == art_KSlick) {
             vec_push(&ch->things, t);

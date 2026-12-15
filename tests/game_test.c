@@ -165,7 +165,7 @@ static void test_kept_land(void) {
     r[1]->fresh = true;
     const GameInput walk[] = {{.DX = 1},
                               {.DY = 1},
-                              {0},
+                              {.DX = 0},
                               {.DX = -1, .DY = -0.5},
                               {.DX = 0.3, .DY = -1},
                               {.Turn = 1},
@@ -2423,7 +2423,7 @@ static void test_click_moored_boat(void) {
     CHECK(world_World_Depth(g->World, g->Player.X, g->Player.Y) <= 0, "should start on dry land");
     GameRenderer *r = game_NewRenderer(480, 270);
     game_Game_Draw(g, r);
-    int x, y;
+    int x = 0, y = 0;
     CHECK(hoverThing(g, r, world_Boat, &x, &y), "the boat should be offered under the cursor");
     press(g, r, x, y, 1, (GameInput){0});
     for (int i = 0; i < 20 * 60 && !g->Player.Rowing; i++) {
@@ -3950,6 +3950,9 @@ static void test_moments_draw(void) {
         doe = a != NULL && a->T.Kind == world_Deer ? a : NULL;
     }
     CHECK(doe != NULL, "no deer at the orchard");
+    if (doe == NULL) {
+        return;
+    }
     GameMoments *m = &g->Moments;
     m->now = game_mFawn;
     m->doeX = doe->T.WX;
