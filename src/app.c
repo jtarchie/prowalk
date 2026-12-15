@@ -695,9 +695,16 @@ static void card_dim(Image *dst, const char *const *lines, int n, int x, int y, 
     Color bg = panel;
     bg.a = (uint8_t)((float)bg.a * alpha);
     bg = premul((Color){bg.r, bg.g, bg.b, 255}, (float)bg.a / 255.0f);
-    for (int py = y; py < y + h; py++) {
-        for (int px = x; px < x + w; px++) {
-            over(dst, px, py, bg, 255);
+    // over() at full coverage in whole numbers: a float lroundf per channel per pixel cost about 1 ms a frame
+    Rect cr = rect(imax(x, dst->rect.min.x), imax(y, dst->rect.min.y), imin(x + w, dst->rect.max.x),
+                   imin(y + h, dst->rect.max.y));
+    const int s[4] = {bg.r, bg.g, bg.b, bg.a}, keep = 255 - bg.a;
+    for (int py = cr.min.y; py < cr.max.y; py++) {
+        uint8_t *p = dst->pix + image_off(dst, cr.min.x, py);
+        for (int px = cr.min.x; px < cr.max.x; px++, p += 4) {
+            for (int i = 0; i < 4; i++) {
+                p[i] = (uint8_t)imin(255, s[i] + (p[i] * keep * 2 + 255) / 510);
+            }
         }
     }
     for (int i = 0; i < n; i++) {
