@@ -579,6 +579,7 @@ static double decide(GameActor *a, const gameSenses *c) {
         hypot(c->dx / d * c->near + c->px - c->hx, c->dy / d * c->near + c->py - c->hy) < leash) { // come up to you
         if (d < c->near + (a->moving ? 4 : 10)) {
             a->moving = false; // beside the still walker it keeps them company; strolling off only brings it back
+            a->act = actNone;
             return -1;
         }
         a->tx = c->dx / d * c->near + c->px;
@@ -653,6 +654,11 @@ static void move(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int s
     double speed = decide(a, c);
     if (speed < 0) {
         return;
+    }
+    if (a->hunt == 0 && a->bout == 0) { // off on its way: a meal or a dip left behind must not show when it next stops
+        a->act = actNone;
+        a->lift = 0;
+        a->actT = 0;
     }
     double d = c->d;
     if (!a->startled && hypot(a->tx - c->hx, a->ty - c->hy) > leash) {
