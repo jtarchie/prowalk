@@ -26,10 +26,10 @@ static double rich(double turns, double h) {
 }
 
 const char *const sound_GainNames[sound_GCount] = {
-    "wind",      "rain",      "drops",       "birds",  "owl",       "crickets",   "falls",      "fire",
-    "music",     "reverb",    "bark",        "huff",   "caw",       "snort",      "quack",      "yip",
-    "croak",     "creak",     "knock",       "rustle", "board",     "ashore",     "swell",      "step grass",
-    "step path", "step sand", "step splash", "oar",    "step snow", "step plank", "step stone",
+    "wind",       "rain",      "drops",     "birds",       "owl",    "crickets",  "falls",      "fire",
+    "music",      "chorus",    "reverb",    "bark",        "huff",   "caw",       "snort",      "quack",
+    "yip",        "croak",     "creak",     "knock",       "rustle", "board",     "ashore",     "swell",
+    "step grass", "step path", "step sand", "step splash", "oar",    "step snow", "step plank", "step stone",
 };
 
 SoundSynth *sound_New(uint64_t seed) {
@@ -64,37 +64,49 @@ void sound_Synth_free(SoundSynth *s) {
     free(s);
 }
 
-// bird picks one of three song shapes so the chorus has a few distinct voices rather than one random beeper.
-static soundVoice bird(SoundSynth *s) {
-    double f = 2000 + synth_rand(s) * 2200;
+// own is a bird's private dice: xorshift, as the synth's, but seeded by where it lives.
+static double own(uint64_t *r) {
+    *r ^= *r << 13;
+    *r ^= *r >> 7;
+    *r ^= *r << 17;
+    return (double)(*r >> 11) / (double)(1ULL << 53);
+}
+
+// Resident picks one of three song shapes from the bird's place, so the chorus has a few distinct voices that stay put.
+soundVoice sound_Resident(uint64_t place, int who) {
+    uint64_t z = (place + (uint64_t)who + 1) * 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    uint64_t r = (z ^ (z >> 31)) | 1;
+    double f = 2000 + own(&r) * 2200;
     soundVoice v = {.kind = vBird, .f0 = f, .gain = sound_GBirds};
-    v.amp = 0.03 + 0.04 * synth_rand(s);
-    v.pan = synth_rand(s);
-    v.song = (uint8_t)(synth_rand(s) * 3);
+    v.amp = 0.03 + 0.04 * own(&r);
+    v.pan = own(&r); // it sings from its own tree
+    v.song = (uint8_t)(own(&r) * 3);
     switch (v.song) {
     case 0: // chip-chip-chip: quick falling notes
-        v.dur = 0.025 + synth_rand(s) * 0.02;
+        v.dur = 0.025 + own(&r) * 0.02;
         v.f1 = f * 0.6;
-        v.notes = 3 + (int)(synth_rand(s) * 6);
-        v.gap = 0.04 + synth_rand(s) * 0.05;
+        v.notes = 3 + (int)(own(&r) * 6);
+        v.gap = 0.04 + own(&r) * 0.05;
         break;
     case 1: // trill: one long warble
-        v.dur = 0.4 + synth_rand(s) * 0.5;
-        v.f1 = f * (0.85 + synth_rand(s) * 0.3);
+        v.dur = 0.4 + own(&r) * 0.5;
+        v.f1 = f * (0.85 + own(&r) * 0.3);
         v.notes = 1;
-        v.vib = 20 + synth_rand(s) * 15;
-        v.vd = 0.08 + synth_rand(s) * 0.07;
+        v.vib = 20 + own(&r) * 15;
+        v.vd = 0.08 + own(&r) * 0.07;
         break;
     default: // whistle: a few slow sliding notes
         v.f0 = f * 0.6;
-        v.dur = 0.12 + synth_rand(s) * 0.15;
-        v.f1 = v.f0 * (0.8 + synth_rand(s) * 0.5);
-        v.notes = 2 + (int)(synth_rand(s) * 2);
-        v.gap = 0.08 + synth_rand(s) * 0.1;
+        v.dur = 0.12 + own(&r) * 0.15;
+        v.f1 = v.f0 * (0.8 + own(&r) * 0.5);
+        v.notes = 2 + (int)(own(&r) * 2);
+        v.gap = 0.08 + own(&r) * 0.1;
         v.vib = 6;
         v.vd = 0.02;
         break;
     }
+    v.own = r;
     return v;
 }
 
@@ -412,7 +424,13 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
 
     // birds sing by day when it's dry
     if (c.Night < 0.4 && c.Rain < 0.3 && c.Snow < 0.3 && synth_rand(s) < (1 - c.Night) / (sound_Rate * 2.5)) {
-        voice_push(s, bird(s));
+        voice_push(s, sound_Resident(c.Place, (int)(synth_rand(s) * 4))); // four birds live about any one spot
+    }
+    // the dawn chorus: twice as many birds, singing three times as often, from before first light
+    if (c.Dawn > 0.01 && c.Rain < 0.3 && c.Snow < 0.3 && synth_rand(s) < c.Dawn * 3 / (sound_Rate * 2.5)) {
+        soundVoice v = sound_Resident(c.Place, (int)(synth_rand(s) * 8));
+        v.gain = sound_GChorus;
+        voice_push(s, v);
     }
 
     // a waterfall: a steady bright rush, louder as you near, from its side
@@ -603,7 +621,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                 v.gap *= 1.12;
             }
             if (v.kind == vBird && v.song == 2) {
-                double f0 = v.f1 * (0.9 + 0.25 * synth_rand(s));
+                double f0 = v.f1 * (0.9 + 0.25 * own(&v.own));
                 v.f1 = v.f0;
                 v.f0 = f0;
             }
@@ -714,6 +732,8 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Wood += (want->Wood - s->cur.Wood) * k;
     s->cur.Wall += (want->Wall - s->cur.Wall) * k;
     s->cur.Fog += (want->Fog - s->cur.Fog) * k;
+    s->cur.Dawn += (want->Dawn - s->cur.Dawn) * k;
+    s->cur.Place = want->Place; // a place, not a level: nothing to glide
     double l, r;
     sample(s, &l, &r);
     s->t += dt;

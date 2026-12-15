@@ -965,6 +965,25 @@ static void test_animal_calls(void) {
     world_World_free(w);
 }
 
+// the sound hears the dawn chorus only round sunrise, and a place by where it is, so walking back finds its birds
+static void test_audio_dawn_and_place(void) {
+    Game *g = game_New(7);
+    g->Sky->Day = 3.175;
+    double dawn = game_Game_Audio(g).Dawn;
+    g->Sky->Day = 3.5;
+    double noon = game_Game_Audio(g).Dawn;
+    g->Sky->Day = 3.12;
+    double dark = game_Game_Audio(g).Dawn;
+    CHECK(dawn > 0.95 && noon == 0 && dark == 0, "dawn %.2f, noon %.2f, deep night %.2f", dawn, noon, dark);
+    double x = g->Player.X;
+    uint64_t here = game_Game_Audio(g).Place;
+    g->Player.X = x + 1000;
+    uint64_t there = game_Game_Audio(g).Place;
+    g->Player.X = x;
+    CHECK(here != there && game_Game_Audio(g).Place == here, "places should differ and come back the same");
+    game_Game_free(g);
+}
+
 // a standing deer grazes with its head down, and lifts it to watch once the walker comes close
 static void test_grazer_looks_up(void) {
     World *w = world_New(7);
@@ -3609,6 +3628,7 @@ int main(void) {
     RUN(test_marmot_whistle_freezes_neighbours);
     RUN(test_rams_clash);
     RUN(test_animal_calls);
+    RUN(test_audio_dawn_and_place);
     RUN(test_grazer_looks_up);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);

@@ -15,6 +15,8 @@ typedef struct {
     double Cold, Wood;      // how snowy, how wooded the land underfoot is: the music's voicing follows
     double Wall;            // a tall wall of dry rock close by: where a canyon wren sings
     double Fog;             // mist: what is far off comes muffled and fainter
+    double Dawn;            // 0..1 through the hour or so round sunrise: the dawn chorus
+    uint64_t Place;         // which patch of land: its birds sing their own songs, the same each time you pass
 } SoundParams;
 
 // SoundGround is what a footstep lands on.
@@ -66,6 +68,7 @@ typedef struct {
     uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl, 4 canyon wren; a call: its SoundCall kind
     uint8_t gain;   // which of the synth's Gain scales it
     double vib, vd; // bird vibrato rate (Hz) and depth (fraction of pitch)
+    uint64_t own;   // a bird's own dice, so every phrase of its song comes out the same
 } soundVoice;
 
 typedef struct {
@@ -93,6 +96,7 @@ enum {
     sound_GFalls,
     sound_GFire,
     sound_GMusic,
+    sound_GChorus,                                         // the extra birds of the dawn chorus
     sound_GReverb,                                         // the woods' echo of birds, calls and steps
     sound_GCall,                                           // + a SoundCall kind from sound_Bark on
     sound_GStep = sound_GCall + sound_NCalls - sound_Bark, // + a SoundGround
@@ -145,5 +149,7 @@ void sound_Synth_Call(SoundSynth *s, SoundCall c);
 int sound_Synth_Read(SoundSynth *s, uint8_t *buf, int len);
 // ReadF32 fills frames interleaved L,R floats from the same generator, for a raylib AudioStream callback.
 void sound_Synth_ReadF32(SoundSynth *s, float *out, int frames);
+// Resident is the song of one of a place's birds: the same place and bird always give the same song.
+soundVoice sound_Resident(uint64_t place, int who);
 
 #endif

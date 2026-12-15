@@ -86,9 +86,9 @@ int main(void) {
         SoundParams p;
         double secs;
     } layers[] = {
-        {sound_GWind, day, 10},   {sound_GRain, wet, 10},   {sound_GDrops, wet, 30},
-        {sound_GBirds, {0}, 60},  {sound_GOwl, night, 240}, {sound_GCrickets, night, 10},
-        {sound_GFalls, near, 10}, {sound_GFire, near, 60},  {sound_GMusic, {0}, 60},
+        {sound_GWind, day, 10},   {sound_GRain, wet, 10},           {sound_GDrops, wet, 30},  {sound_GBirds, {0}, 60},
+        {sound_GOwl, night, 240}, {sound_GCrickets, night, 10},     {sound_GFalls, near, 10}, {sound_GFire, near, 60},
+        {sound_GMusic, {0}, 60},  {sound_GChorus, {.Dawn = 1}, 60},
     };
     printf("%-12s %9s %9s   (dBFS; loudness while it sounds)\n", "layer", "loudness", "peak");
     for (size_t i = 0; i < sizeof layers / sizeof layers[0]; i++) {

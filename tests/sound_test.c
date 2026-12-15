@@ -267,6 +267,64 @@ static void test_woods_echo(void) {
     CHECK(tail[0] == 0 && tail[1] > 0.0002 && tail[1] < 0.02, "woods echo: open %.5f woods %.5f", tail[0], tail[1]);
 }
 
+// a place keeps its birds: coming back to it brings the same songs, and the next place has others
+static void test_birds_keep_their_songs(void) {
+    int same = 0, differ = 0;
+    for (int who = 0; who < 8; who++) {
+        soundVoice a = sound_Resident(77, who), b = sound_Resident(77, who), c = sound_Resident(78, who);
+        same += a.f0 == b.f0 && a.song == b.song && a.notes == b.notes && a.dur == b.dur && a.pan == b.pan;
+        differ += a.f0 != c.f0;
+    }
+    CHECK(same == 8 && differ == 8, "same place %d of 8 alike, next place %d of 8 different", same, differ);
+    // a whistler's later notes come from its own dice too, so a phrase repeats exactly
+    double f[2][4];
+    for (int k = 0; k < 2; k++) {
+        SoundSynth *s = sound_New((uint64_t)k + 1); // different synth dice: only the bird's own may matter
+        for (int who = 0;; who++) {
+            soundVoice v = sound_Resident(5, who);
+            if (v.song == 2 && v.notes >= 3) {
+                vec_push(&s->voices, v);
+                break;
+            }
+        }
+        for (int n = 0; n < 3; n++) {
+            while (s->voices.len > 0 && s->voices.data[0].t >= 0) {
+                float out[2];
+                sound_Synth_ReadF32(s, out, 1);
+            }
+            f[k][n] = s->voices.len > 0 ? s->voices.data[0].f0 : 0;
+            while (s->voices.len > 0 && s->voices.data[0].t < 0) {
+                float out[2];
+                sound_Synth_ReadF32(s, out, 1);
+            }
+        }
+        sound_Synth_free(s);
+    }
+    CHECK(f[0][1] > 0 && f[0][1] == f[1][1] && f[0][2] == f[1][2], "a whistler's phrase should repeat: %.0f %.0f",
+          f[0][1], f[1][1]);
+}
+
+// the dawn chorus: birds before first light, and more of them than by day
+static void test_dawn_chorus(void) {
+    double e[3];
+    const SoundParams ps[3] = {{.Night = 0.6}, {.Night = 0.6, .Dawn = 1}, {.Dawn = 0}};
+    for (int k = 0; k < 3; k++) {
+        SoundSynth *s = sound_New(5);
+        for (int i = 0; i < sound_GCount; i++) {
+            s->Gain[i] = i == sound_GBirds || i == sound_GChorus;
+        }
+        s->MusicOff = true;
+        s->cur = ps[k];
+        sound_Synth_Set(s, ps[k]);
+        double pk;
+        rms(s, 60, &e[k], &pk);
+        CHECK(pk <= 0.6, "the chorus should not crowd toward clipping: peak %.3f", pk);
+        sound_Synth_free(s);
+    }
+    fprintf(stderr, "  birds before dawn %.4f, dawn chorus %.4f, day %.4f\n", e[0], e[1], e[2]);
+    CHECK(e[0] == 0 && e[1] > e[2] * 1.4, "chorus: pre-dawn %.4f, chorus %.4f, day %.4f", e[0], e[1], e[2]);
+}
+
 // ReadF32 must be the same stream as Read, so the raylib path inherits the byte-exact golden.
 static void test_read_f32_matches_read(void) {
     SoundSynth *a = sound_New(11), *b = sound_New(11);
@@ -319,5 +377,7 @@ int main(void) {
     RUN(test_calls);
     RUN(test_fog_muffles);
     RUN(test_woods_echo);
+    RUN(test_birds_keep_their_songs);
+    RUN(test_dawn_chorus);
     return TEST_END();
 }
