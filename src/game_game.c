@@ -50,6 +50,7 @@ void game_Game_free(Game *g) {
     vec_free(&g->prints);
     vec_free(&g->splashes);
     vec_free(&g->Steps);
+    vec_free(&g->Calls);
     vec_free(&g->ds);
     vec_free(&g->cloudField);
     free(g->view.rows);
@@ -81,6 +82,7 @@ static bool spin(Game *g, int turn) {
 
 void game_Game_Update(Game *g, GameInput in) {
     vec_clear(&g->Steps);
+    vec_clear(&g->Calls);
     if (g->spinT > 0 || in.Turn != 0) { // the world holds still while the view turns: these presses wait for it
         g->spinSit |= in.Sit, g->spinWander |= in.ToggleWander, g->spinLook |= in.Look;
         in.Sit = in.ToggleWander = in.Look = false;

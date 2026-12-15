@@ -18,6 +18,12 @@ typedef struct {
 
 // SoundGround is what a footstep lands on.
 typedef uint8_t SoundGround;
+// SoundCall is one animal's sound: which, where across the stereo field (0 left .. 1 right), and how near (0..1).
+typedef struct {
+    uint8_t Kind;
+    double Pan, Near;
+} SoundCall;
+enum { sound_Whistle, sound_Clack }; // a marmot's alarm; two rams' horns meeting
 enum {
     sound_Grass,
     sound_Path,
@@ -79,6 +85,7 @@ typedef struct {
     Mutex *mu;
     SoundParams want;
     VEC(SoundGround) queued;
+    VEC(SoundCall) calls;
     // ponytail: unsynchronised like Go's, a missed toggle frame is harmless; make it _Atomic if TSan complains
     bool Muted;
     bool MusicOff;          // ambience alone: tests weigh a footstep against the bare bed
@@ -107,6 +114,7 @@ SoundSynth *sound_New(uint64_t seed);
 void sound_Synth_free(SoundSynth *s);
 void sound_Synth_Set(SoundSynth *s, SoundParams p);
 void sound_Synth_Step(SoundSynth *s, SoundGround g);
+void sound_Synth_Call(SoundSynth *s, SoundCall c);
 // Read fills buf like Go's io.Reader: little-endian float32 stereo frames, 8 bytes each; returns bytes written.
 int sound_Synth_Read(SoundSynth *s, uint8_t *buf, int len);
 // ReadF32 fills frames interleaved L,R floats from the same generator, for a raylib AudioStream callback.

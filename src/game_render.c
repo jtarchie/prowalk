@@ -1309,12 +1309,15 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
         WorldThing th = a->T;
         double vx, vy;
         game_Game_toView(g, a->X, a->Y, &vx, &vy);
+        const char *frame = game_Actor_Frame(a);
+        int up = strcmp(frame, "pounce") == 0 ? (int)round(a->lift) : 0; // a leaping fox, and only once it has the pose
         gameDrawable e = {
-            .s = art_Turned(world_Kind_Creature(th.Kind), game_Actor_Frame(a), game_Game_viewTurn(g, a->turn)),
+            .s = art_Turned(world_Kind_Creature(th.Kind), frame, game_Game_viewTurn(g, a->turn)),
             .x = (int)round(vx) - ox,
-            .y = ground(g, a->X, a->Y, vy, oy),
+            .y = ground(g, a->X, a->Y, vy, oy) - up,
             .row = (int)floor(vy),
-            .shadow = th.Shadow};
+            // ponytail: no shadow in the air rather than one left on the ground; draw a ground shadow if leaps look odd
+            .shadow = th.Shadow && up == 0};
         vec_push(&g->ds, e);
     }
     GamePlayer *p = &g->Player;

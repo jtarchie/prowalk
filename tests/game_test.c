@@ -844,6 +844,115 @@ static void test_herd_keeps_a_still_walker_company(void) {
 }
 
 // animals keep the hours of their kind: a fox is about at night, a rabbit by day
+// a fox stalks a rabbit, rushes it and always gives up short of a catch; the rabbit runs from the fox, not the walker
+static void test_fox_chases_but_never_catches(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    int chased = 0, rushed = 0, fled = 0, done = 0;
+    double closest = 1e9;
+    for (int s = 0; s < 6; s++) {
+        GameActor *as[2] = {animal(world_Fox, x, y, 40 + (uint64_t)s),
+                            animal(world_Rabbit, x + 60, y + 10, 90 + (uint64_t)s)};
+        bool c = false, r = false, f = false;
+        for (int t = 0; t < 12000; t++) {
+            game_actorsStep(as, 2, w, x - 900, y, 0, 1, 0);
+            c |= as[0]->hunt > 0;
+            r |= as[0]->hunt > 0 && game_Actor_Frame(as[0]) != NULL && as[0]->moving && as[0]->act == 7;
+            f |= as[1]->fleeing;
+            if (as[0]->hunt > 0) {
+                closest = fmin(closest, hypot(as[0]->X - as[1]->X, as[0]->Y - as[1]->Y));
+            }
+            if (c && as[0]->hunt == 0 && as[0]->rest > 0) {
+                done++;
+                break;
+            }
+        }
+        chased += c, rushed += r, fled += f;
+        free(as[0]);
+        free(as[1]);
+    }
+    CHECK(chased >= 4, "only %d of 6 foxes went after a rabbit 60 px off at night", chased);
+    CHECK(rushed >= 3 && fled >= 3, "a chase should end in a rush the rabbit runs from: %d rushes, %d fled", rushed,
+          fled);
+    CHECK(closest >= 11, "a fox came within %.1f px of its rabbit: that reads as a catch", closest);
+    CHECK(done == chased, "%d of %d chases never ended", chased - done, chased);
+    world_World_free(w);
+}
+
+// a marmot diving for the walker whistles once, and a deer grazing near it freezes to look
+static void test_marmot_whistle_freezes_neighbours(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *as[2] = {animal(world_Marmot, x, y, 3), animal(world_Deer, x + 80, y, 5)};
+    int whistles = 0, frozen = 0;
+    for (int t = 0; t < 400; t++) {
+        double px = t < 200 ? x - 400 : x - 40; // the walker steps up to the burrow
+        game_actorsStep(as, 2, w, px, y, 0, 0, 0);
+        whistles += as[0]->whistled;
+        frozen = as[1]->alarm > frozen ? as[1]->alarm : frozen;
+    }
+    CHECK(whistles == 1, "the marmot whistled %d times diving once", whistles);
+    CHECK(frozen > 100, "the deer 80 px off did not freeze at the whistle");
+    free(as[0]);
+    free(as[1]);
+    world_World_free(w);
+}
+
+// two rams of a herd, left alone, sometimes walk apart, square up and crack heads, then go back to grazing
+static void test_rams_clash(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *as[2] = {animal(world_Bighorn, x, y, 11), animal(world_Bighorn, x + 9, y + 5, 12)};
+    as[1]->leadX = as[0]->T.WX;
+    as[1]->leadY = as[0]->T.WY;
+    as[1]->slot = 1;
+    int clacks = 0, first = -1;
+    double gapMin = 1e9;
+    for (int t = 0; t < 60000 && clacks < 2; t++) {
+        game_actorsStep(as, 2, w, x - 900, y, 0, 0, 0);
+        if (as[0]->clacked) {
+            clacks++;
+            first = first < 0 ? t : first;
+        }
+        if (as[0]->bout > 0) {
+            gapMin = fmin(gapMin, hypot(as[0]->X - as[1]->X, as[0]->Y - as[1]->Y));
+        }
+    }
+    CHECK(clacks >= 1, "two rams left alone for 1000 s never clashed");
+    CHECK(gapMin >= 8.5, "clashing rams overlapped: %.1f px apart", gapMin);
+    free(as[0]);
+    free(as[1]);
+    world_World_free(w);
+}
+
+// a standing deer grazes with its head down, and lifts it to watch once the walker comes close
+static void test_grazer_looks_up(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *a = animal(world_Deer, x, y, 7);
+    int down = 0, upNear = 0, standNear = 0;
+    for (int t = 0; t < 3000; t++) {
+        game_actorsStep(&a, 1, w, x - 900, y, 0, 0.5, 0);
+        down += a->act == 1;
+    }
+    for (int t = 0; t < 600; t++) {
+        game_actorsStep(&a, 1, w, a->X - 120, a->Y, 0, 0.5, 0); // inside its look-up range, outside its flight range
+        if (!a->moving && !a->fleeing) {
+            standNear++;
+            upNear += a->act != 1;
+        }
+    }
+    CHECK(down > 500, "a deer alone grazed only %d ticks of 3000", down);
+    CHECK(standNear > 100 && upNear == standNear, "head down %d of %d ticks with the walker close", standNear - upNear,
+          standNear);
+    free(a);
+    world_World_free(w);
+}
+
 static void test_animals_keep_hours(void) {
     World *w = world_New(7);
     double x, y;
@@ -3435,6 +3544,10 @@ int main(void) {
     RUN(test_kinds_leave_differently);
     RUN(test_herd_keeps_a_still_walker_company);
     RUN(test_animals_keep_hours);
+    RUN(test_fox_chases_but_never_catches);
+    RUN(test_marmot_whistle_freezes_neighbours);
+    RUN(test_rams_clash);
+    RUN(test_grazer_looks_up);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);
     RUN(test_wander_no_long_stalls);

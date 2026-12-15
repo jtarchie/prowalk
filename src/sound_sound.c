@@ -51,6 +51,7 @@ void sound_Synth_free(SoundSynth *s) {
         return;
     }
     vec_free(&s->queued);
+    vec_free(&s->calls);
     vec_free(&s->voices);
     mutex_free(s->mu);
     free(s);
@@ -101,6 +102,12 @@ void sound_Synth_Set(SoundSynth *s, SoundParams p) {
 void sound_Synth_Step(SoundSynth *s, SoundGround g) {
     mutex_lock(s->mu);
     vec_push(&s->queued, g);
+    mutex_unlock(s->mu);
+}
+
+void sound_Synth_Call(SoundSynth *s, SoundCall c) {
+    mutex_lock(s->mu);
+    vec_push(&s->calls, c);
     mutex_unlock(s->mu);
 }
 
@@ -518,6 +525,35 @@ static void begin(SoundSynth *s, SoundParams *want, bool *muted) {
         voice_push(s, v);
     }
     vec_clear(&s->queued);
+    for (int i = 0; i < s->calls.len; i++) {
+        SoundCall c = s->calls.data[i];
+        if (c.Kind == sound_Whistle) { // one shrill falling note, the marmot's whole alarm
+            voice_push(s, (soundVoice){.kind = vBird,
+                                       .gain = sound_GBirds,
+                                       .dur = 0.32,
+                                       .f0 = 2900,
+                                       .f1 = 2300,
+                                       .notes = 1,
+                                       .song = 1,
+                                       .vib = 9,
+                                       .vd = 0.015,
+                                       .amp = 0.11 * c.Near,
+                                       .pan = c.Pan});
+            continue;
+        }
+        // the crack, and its echo off the rock a moment later
+        for (int k = 0; k < 2; k++) {
+            voice_push(s, (soundVoice){.kind = vStep,
+                                       .ground = sound_Stone,
+                                       .gain = sound_GStep + sound_Stone,
+                                       .dur = 0.09,
+                                       .f0 = 0.55,
+                                       .amp = (k ? 0.35 : 1.2) * c.Near,
+                                       .pan = c.Pan,
+                                       .t = k ? -0.22 : 0});
+        }
+    }
+    vec_clear(&s->calls);
     mutex_unlock(s->mu);
 }
 

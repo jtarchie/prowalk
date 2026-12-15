@@ -529,6 +529,17 @@ void art_initCreatures(void) {
     shadeTurned();
 }
 
+bool art_HasPose(const char *name, const char *pose) {
+    for (int k = 0; k < NTURNED; k++) {
+        for (int p = 0; strcmp(turned[k].name, name) == 0 && p < turned[k].t->nposes; p++) {
+            if (strcmp(turned[k].t->poses[p], pose) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 ArtSprite *art_Turned(const char *name, const char *pose, int turn) {
     art_init();
     for (int k = 0; k < NTURNED; k++) {

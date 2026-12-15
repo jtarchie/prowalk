@@ -249,6 +249,17 @@ typedef struct {
     int slot;         // its place in the herd, 0 for the leader
     bool hasCover;    // a squirrel's tree
     double coverX, coverY;
+    uint8_t act;          // what it is doing while it stands or hunts: a gameAct, picking its pose
+    int actT;             // ticks left of that
+    int hunt;             // ticks into a chase, 0 when not chasing
+    int quarryX, quarryY; // home of the animal it chases
+    int rest;             // ticks before it may chase again
+    int alarm;            // ticks left frozen by a marmot's whistle
+    bool whistled;        // a marmot that just dived: the game plays its whistle
+    bool drink;           // heading for the water's edge
+    int bout;             // a ram's clash: ticks into it, 0 when not
+    bool clacked;         // two rams' heads just met: the game plays the crack
+    double lift;          // height off the ground: a fox in mid-pounce
 } GameActor;
 
 void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
@@ -471,6 +482,7 @@ typedef struct {
     double fallsPan;
     double fire;            // nearness of a lit torch, for its crackle
     VEC(SoundGround) Steps; // footfalls this tick, drained by the caller
+    VEC(SoundCall) Calls;   // animals heard this tick, drained by the caller
     double prom;            // smoothed prominence
     int viewWant;           // ticks the view has wanted to switch
     int viewHold;           // ticks since the last switch

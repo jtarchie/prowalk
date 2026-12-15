@@ -164,6 +164,7 @@ ArtSprite *art_Creature(const char *name, const char *frame);
 #define art_Turns 32 // turn 0 faces the camera, then clockwise on screen: 8 right, 16 away, 24 left
 // Turned is a modelled creature's pose at a turn, or its hand-drawn frame of that name where no model has the pose.
 ArtSprite *art_Turned(const char *name, const char *pose, int turn); // shared and cached, so never free it
+bool art_HasPose(const char *name, const char *pose); // whether the model was posed so: a missing pose falls back
 #define art_WalkerCols 16
 #define art_WalkerRows 18
 enum { art_WalkerStand, art_WalkerStepA, art_WalkerStepB, art_WalkerSit, art_WalkerPoses };

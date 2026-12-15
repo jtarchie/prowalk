@@ -613,6 +613,9 @@ bool app_update(App *a, const AppInput *in) {
     for (int i = 0; i < a->g->Steps.len; i++) {
         sound_Synth_Step(a->synth, a->g->Steps.data[i]);
     }
+    for (int i = 0; i < a->g->Calls.len; i++) {
+        sound_Synth_Call(a->synth, a->g->Calls.data[i]);
+    }
     return true;
 }
 

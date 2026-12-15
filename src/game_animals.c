@@ -51,6 +51,9 @@ static GameActor **inOrder(GameActor *const *all, int n) {
 #define leash 150.0 // no animal goes farther than this from its home
 #define gap 9.0     // two animals keep at least this far apart
 
+// gameAct is what a standing or hunting animal is busy with; it picks the pose drawn.
+typedef enum { actNone, actGraze, actLie, actDabble, actStrike, actCrouch, actPounce, actRush } gameAct;
+
 typedef enum { anyTime, twilight, atNight } gameHours;
 typedef enum { straight, arc, zig, uphill, tree } gameFlight;
 
@@ -61,20 +64,26 @@ typedef struct {
     gameHours when;
     gameFlight how;
     bool watch, friendly, file, wet, water, wade, burrow;
+    WorldKind prey[2]; // kinds it chases; world_None for none
+    bool stalk;        // creeps up crouched before it rushes
+    bool graze;        // head down at the grass while it stands
 } gameSpecies;
 
 static const gameSpecies species[] = {
-    [world_Deer] = {90, 0.9, 0.3, 70, 50, 240, 2, twilight, straight, .watch = true, .friendly = true},
+    [world_Deer] = {90, 0.9, 0.3, 70, 50, 240, 2, twilight, straight, .watch = true, .friendly = true, .graze = true},
     [world_Rabbit] = {60, 1.1, 0.35, 25, 30, 120, 0, anyTime, zig, .friendly = true},
-    [world_Fox] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true},
+    [world_Fox] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true, .prey = {world_Rabbit, world_Hare},
+                   .stalk = true},
     [world_Duck] = {50, 0.5, 0.15, 20, 40, 240, 3, anyTime, straight, .file = true, .wet = true, .water = true},
-    [world_Goat] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true},
-    [world_Bighorn] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true},
+    [world_Goat] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true, .graze = true},
+    [world_Bighorn] = {75, 1.0, 0.3, 45, 40, 240, 2, anyTime, uphill, .watch = true, .wet = true, .graze = true},
     [world_Jackrabbit] = {60, 1.3, 0.35, 25, 30, 120, 0, anyTime, zig, .friendly = true},
-    [world_Coyote] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true},
+    [world_Coyote] = {80, 1.0, 0.4, 40, 90, 300, 0, atNight, arc, .watch = true,
+                      .prey = {world_Jackrabbit, world_Rabbit}, .stalk = true},
     [world_Marmot] = {55, .burrow = true},
     [world_Heron] = {60, 0.5, 0.1, 15, 25, 600, 0, anyTime, straight, .wet = true, .wade = true},
-    [world_Squirrel] = {70, 1.5, 0.5, 20, 25, 90, 0, anyTime, tree, .watch = false},
+    [world_Squirrel] = {70, 1.5, 0.5, 20, 25, 90, 0, anyTime, tree, .watch = false,
+                        .prey = {world_Squirrel}}, // in play: round and round the trunk
     [world_Ringtail] = {70, 1.5, 0.5, 30, 40, 120, 0, atNight, tree, .watch = true}, // juniper is its cover
     [world_Hare] = {35, 1.6, 0.3, 120, 40, 300, 0, anyTime, zig, .watch = false},
 };
@@ -116,6 +125,11 @@ typedef struct {
     double X, Y, HX, HY;
     int leadX, leadY, slot;
     bool fleeing, fixed;
+    WorldKind kind;
+    int homeX, homeY;     // its key: an animal's home is unique
+    int quarryX, quarryY; // whom it chases, when rush
+    bool rush, hiding, whistled;
+    int bout;
 } gameSeen;
 
 // gameSenses is what an animal can tell this tick, worked out once before it picks what to do.
@@ -130,6 +144,10 @@ typedef struct {
     const gameSeen *mate; // a herd mate the walker has frightened
     double near, sway, pace;
     bool ran;
+    bool hunted;          // the threat it measures d from is an animal chasing it, not the walker
+    const gameSeen *seen; // every animal as it stood at the start of the tick
+    int n;
+    const gameSeen *lead, *mateBack; // its herd's leader, and (for a leader) the one in the first place behind it
 } gameSenses;
 
 // flightDir bends "straight away from the walker" (ax, ay) into this kind's own way of leaving.
@@ -219,6 +237,16 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
     c->dx = a->X - c->px;
     c->dy = a->Y - c->py;
     c->d = hypot(c->dx, c->dy);
+    c->hunted = false;
+    for (int j = 0; j < n; j++) { // one rushing at it is the nearer fright, and no stillness calms that
+        const gameSeen *o = &seen[j];
+        double ox = a->X - o->X, oy = a->Y - o->Y, od = hypot(ox, oy);
+        if (o->rush && o->quarryX == a->T.WX && o->quarryY == a->T.WY && od < c->d && od > 0.1) {
+            c->dx = ox, c->dy = oy, c->d = od;
+            c->shy = s->shy, c->reach = s->shy + s->bolt;
+            c->hunted = true;
+        }
+    }
     c->hx = a->T.WX;
     c->hy = a->T.WY;
     c->act = awake(s, c->night, c->rain);
@@ -226,6 +254,7 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
     // a follower strolls round its place beside its leader instead of round its own home
     c->cx = c->hx, c->cy = c->hy, c->loose = 1e9;
     c->mate = NULL;
+    c->seen = seen, c->n = n, c->mateBack = NULL;
     const gameSeen *lead = NULL;
     int ahead = s->file ? a->slot - 1 : 0;
     for (int j = 0; j < n; j++) {
@@ -238,6 +267,9 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
         }
         if (a->slot > 0 && o->slot == ahead) {
             lead = o;
+        }
+        if (a->slot == 0 && o->slot == 1) {
+            c->mateBack = o;
         }
     }
     if (lead != NULL && s->file) {
@@ -253,10 +285,20 @@ static void sense(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int 
         c->loose = 26;
         c->range = 12;
     }
+    c->lead = lead;
     c->near = 30 + 10 * a->slot; // a herd stops in ranks, or the ones behind shove the first into a fright
     // a follower runs a little off the line and at its own pace, or a herd in flight moves like one animal copied
     c->sway = a->slot > 0 ? 0.3 * sin(a->dist / 11 + (double)(a->T.Var % 628) / 100) : 0;
     c->pace = a->slot > 0 ? 0.92 + 0.12 * (double)((a->T.Var >> 10) % 100) / 100 : 1;
+    if (a->rest > 0) {
+        a->rest--;
+    }
+    a->clacked = false;
+    for (int j = 0; j < n && !s->burrow; j++) { // a marmot's whistle carries; everything near it freezes
+        if (seen[j].whistled && hypot(seen[j].X - a->X, seen[j].Y - a->Y) < 160 && a->alarm < 2) {
+            a->alarm = 150;
+        }
+    }
     c->ran = a->startled;
     a->startled = false;
     a->fleeing = c->d > 0.1 && (c->d < c->shy || (a->fleeing && c->d < c->reach));
@@ -268,6 +310,214 @@ static void swayed(GameActor *a, const gameSenses *c, double x, double y) {
     a->ty = (x * sin(c->sway) + y * cos(c->sway)) * 40 + a->Y;
 }
 
+// startle drops whatever the animal was busy with: a fright beats a chase, a meal, a fight.
+static void startle(GameActor *a) {
+    if (a->hunt > 0) {
+        a->rest = 1200;
+    }
+    a->hunt = 0;
+    a->bout = 0;
+    a->act = actNone;
+    a->actT = 0;
+    a->lift = 0;
+    a->drink = false;
+}
+
+// seenAt is the animal whose home is (x, y), if it is about.
+static const gameSeen *seenAt(const gameSenses *c, int x, int y) {
+    for (int j = 0; j < c->n; j++) {
+        if (c->seen[j].homeX == x && c->seen[j].homeY == y) {
+            return &c->seen[j];
+        }
+    }
+    return NULL;
+}
+
+// giveUp ends a chase empty-handed: it stands looking where the quarry went, and won't try again for a while.
+static double giveUp(GameActor *a, const gameSeen *q) {
+    a->hunt = 0;
+    a->act = actNone;
+    a->actT = 0;
+    a->rest = 2400 + rand_intn(&a->rng, 2400);
+    a->tx = a->X;
+    a->ty = a->Y;
+    a->wait = 120 + rand_intn(&a->rng, 120);
+    a->moving = false;
+    if (q != NULL && hypot(q->X - a->X, q->Y - a->Y) > 0.1) {
+        double l = hypot(q->X - a->X, q->Y - a->Y);
+        a->HX = (q->X - a->X) / l;
+        a->HY = (q->Y - a->Y) / l;
+    }
+    return -1;
+}
+
+// chase stalks a nearby quarry crouched, rushes the last stretch, and always gives up before it is caught; it returns
+// the speed as decide does, or -2 when it is not chasing.
+static double chase(GameActor *a, const gameSenses *c) {
+    const gameSpecies *s = c->s;
+    const gameSeen *q = NULL;
+    if (a->hunt == 0) {
+        // a rare, unhurried thought, and only while lively: a chase is something to come upon, not a routine
+        if (a->rest > 0 || c->act < 0.6 || rand_float64(&a->rng) > 1.0 / 240) {
+            return -2;
+        }
+        double best = 110;
+        for (int j = 0; j < c->n; j++) {
+            const gameSeen *o = &c->seen[j];
+            double od = hypot(o->X - a->X, o->Y - a->Y);
+            bool mine = o->kind == s->prey[0] || (s->prey[1] != world_None && o->kind == s->prey[1]);
+            if (mine && !o->hiding && !o->fleeing && od < best && od > 0.1 &&
+                !(o->homeX == a->T.WX && o->homeY == a->T.WY) && hypot(o->X - c->hx, o->Y - c->hy) < leash - 20) {
+                best = od;
+                q = o;
+            }
+        }
+        if (q == NULL) {
+            return -2;
+        }
+        a->hunt = 1;
+        a->quarryX = q->homeX;
+        a->quarryY = q->homeY;
+        a->act = s->stalk ? actCrouch : actRush;
+        a->actT = 0;
+        a->wait = 0;
+    } else {
+        q = seenAt(c, a->quarryX, a->quarryY);
+    }
+    if (q == NULL) {
+        return giveUp(a, NULL);
+    }
+    a->hunt++;
+    double qd = hypot(q->X - a->X, q->Y - a->Y);
+    // too far, too long, off its own ground, or so close that one more stride would be a catch: let it go
+    if (qd > 130 || q->hiding || a->hunt > 900 || hypot(q->X - c->hx, q->Y - c->hy) > leash ||
+        (a->act == actRush && (qd < 14 || ++a->actT > (s->stalk ? 110 : 240)))) {
+        return giveUp(a, q);
+    }
+    if (a->act == actCrouch && qd < 40) {
+        a->act = actRush;
+        a->actT = 0;
+    }
+    a->tx = q->X;
+    a->ty = q->Y;
+    return a->act == actCrouch ? s->stroll * 0.6 : s->speed * (s->stalk ? 1.15 : 0.85);
+}
+
+// clash is two rams' rare contest: they walk apart, square up heads down, run together and crack horns, then stand.
+static double clash(GameActor *a, const gameSenses *c) {
+    const gameSeen *o = a->slot == 0 ? c->mateBack : c->lead;
+    if (a->T.Kind != world_Bighorn || a->slot > 1 || o == NULL) {
+        return -2;
+    }
+    int t;
+    if (a->slot == 0) {
+        if (a->bout == 0 &&
+            (a->rest > 0 || c->act < 0.6 || c->d < c->shy * 2 || o->fleeing || rand_float64(&a->rng) > 1.0 / 3000)) {
+            return -2;
+        }
+        t = ++a->bout;
+    } else {
+        if (o->bout == 0) { // the leader called it off, or it is over
+            a->bout = 0;
+            return -2;
+        }
+        t = a->bout = o->bout + 1; // the leader's count as it stood, plus this tick
+    }
+    double ux = o->X - a->X, uy = o->Y - a->Y, od = fmax(hypot(ux, uy), 1e-6);
+    ux /= od, uy /= od;
+    a->wait = 0;
+    if (t <= 70) { // walk apart
+        a->act = actNone;
+        a->tx = o->X - ux * 30;
+        a->ty = o->Y - uy * 30;
+        if (od >= 28) {
+            a->moving = false;
+            return -1;
+        }
+        return c->s->stroll;
+    }
+    if (t <= 120 || t >= 200) { // square up, heads down; afterwards stand dazed, heads up
+        a->act = t < 200 ? actGraze : actNone;
+        a->moving = false;
+        a->HX = ux, a->HY = uy;
+        if (t >= 290 && a->slot == 0) {
+            a->bout = 0;
+            a->rest = 6000 + rand_intn(&a->rng, 6000);
+        }
+        return -1;
+    }
+    a->act = actGraze; // charge
+    if (od < 11) {
+        a->moving = false;
+        a->HX = ux, a->HY = uy;
+        if (a->slot == 0) {
+            a->clacked = true;
+            a->bout = 200;
+        }
+        return -1;
+    }
+    a->tx = o->X;
+    a->ty = o->Y;
+    if (t >= 199 && a->slot == 0) {
+        a->bout = 200; // never met: give it up
+    }
+    return c->s->speed * 0.8;
+}
+
+// chores is what a standing animal busies itself with: grazing with a look up now and then, dabbling, fishing, mousing.
+static void chores(GameActor *a, const gameSenses *c) {
+    const gameSpecies *s = c->s;
+    WorldKind k = a->T.Kind;
+    int phase = a->wait + (int)(a->T.Var % 97);
+    if (a->act == actLie) {
+        return;
+    }
+    if (s->graze) {
+        bool wary = c->d < c->shy * 1.6 || a->watch > 1; // head up while the walker is close
+        a->act = !wary && phase % 160 >= 30 ? actGraze : actNone;
+    } else if (k == world_Duck) {
+        a->act = phase % 230 < 50 ? actDabble : actNone;
+    } else if (k == world_Heron) {
+        a->act = phase % 420 < 9 ? actStrike : actNone;
+    } else if (a->actT > 0 && (k == world_Fox || k == world_Coyote)) { // mousing: listen crouched, then leap
+        if (c->d < c->shy * 1.4) {
+            a->actT = 0;
+        } else {
+            a->actT--;
+        }
+        a->act = a->actT > 45 ? actCrouch : a->actT > 15 ? actPounce : actNone;
+        a->lift = a->act == actPounce ? 7 * sin(M_PI * (45 - a->actT) / 30) : 0;
+    }
+}
+
+// shore finds a spot at the water's edge within reach of home and clear of the walker, for a deer to drink at.
+static bool shore(const gameSenses *c, double *x, double *y) {
+    for (int r = 20; r <= 140; r += 20) {
+        for (int k = 0; k < 16; k++) {
+            double ang = k * M_PI / 8, sx = cos(ang) * r + c->hx, sy = sin(ang) * r * 0.7 + c->hy;
+            double dep = world_World_Depth(c->w, sx, sy);
+            if (dep > 0.05 && dep < 0.45 && hypot(sx - c->px, sy - c->py) > c->reach + 10 &&
+                world_World_Depth(c->w, sx + cos(ang) * 10, sy + sin(ang) * 7) > 0.5) {
+                x[0] = sx, y[0] = sy;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// faceWater turns a drinking animal toward the deepest water beside it.
+static void faceWater(GameActor *a, const gameSenses *c) {
+    double best = -1;
+    for (int k = 0; k < 16; k++) {
+        double ang = k * M_PI / 8, dep = world_World_Depth(c->w, a->X + cos(ang) * 10, a->Y + sin(ang) * 10);
+        if (dep > best) {
+            best = dep;
+            a->HX = cos(ang), a->HY = sin(ang);
+        }
+    }
+}
+
 // decide is the first behaviour below that fits, so their order is the priority: it sets where the animal heads and
 // returns the speed to go there, or -1 to stay put this tick.
 static double decide(GameActor *a, const gameSenses *c) {
@@ -275,6 +525,7 @@ static double decide(GameActor *a, const gameSenses *c) {
     double d = c->d;
     if (a->fleeing && s->how == tree && a->hasCover) { // hide behind its tree
         double ux = a->coverX - c->px, uy = a->coverY - c->py, ul = fmax(hypot(ux, uy), 1e-6);
+        startle(a);
         a->tx = a->coverX + ux / ul * 7; // round the back of its trunk
         a->ty = a->coverY + uy / ul * 7;
         a->wait = 0;
@@ -283,6 +534,7 @@ static double decide(GameActor *a, const gameSenses *c) {
     }
     if (a->fleeing) { // flee
         double fx, fy;
+        startle(a);
         flightDir(a, c, d < c->shy * 0.75, c->dx / d, c->dy / d, &fx, &fy);
         swayed(a, c, fx, fy);
         leashed(a, c->dx / d, c->dy / d);
@@ -291,6 +543,7 @@ static double decide(GameActor *a, const gameSenses *c) {
         return s->speed * c->pace;
     }
     if (c->mate != NULL && d < c->reach * 1.5) { // run with the herd, leaning its own way out
+        startle(a);
         swayed(a, c, c->dx / d * 0.3 + c->mate->HX, c->dy / d * 0.3 + c->mate->HY);
         leashed(a, c->mate->HX, c->mate->HY);
         a->wait = 0;
@@ -304,7 +557,25 @@ static double decide(GameActor *a, const gameSenses *c) {
         a->watch = s->watch ? a->wait : 0;
         return s->stroll;
     }
-    if (s->friendly && c->still > 300 && d > 1 && d < s->shy + s->bolt + 60 &&
+    if (a->alarm > 0) { // a marmot whistled: freeze and look toward the danger
+        a->alarm--;
+        startle(a);
+        a->moving = false;
+        if (d > 0.1) {
+            a->HX = -c->dx / d;
+            a->HY = -c->dy / d;
+        }
+        return -1;
+    }
+    double busy = clash(a, c);
+    if (busy > -2) {
+        return busy;
+    }
+    busy = chase(a, c);
+    if (busy > -2) {
+        return busy;
+    }
+    if (s->friendly && !c->hunted && c->still > 300 && d > 1 && d < s->shy + s->bolt + 60 &&
         hypot(c->dx / d * c->near + c->px - c->hx, c->dy / d * c->near + c->py - c->hy) < leash) { // come up to you
         if (d < c->near + (a->moving ? 4 : 10)) {
             a->moving = false; // beside the still walker it keeps them company; strolling off only brings it back
@@ -323,6 +594,7 @@ static double decide(GameActor *a, const gameSenses *c) {
     if (a->wait > 0) { // stand
         a->wait--;
         a->moving = false;
+        chores(a, c);
         if (a->watch > 1 && d > 0.1) {
             a->watch--;
             a->HX = -c->dx / d;
@@ -331,7 +603,17 @@ static double decide(GameActor *a, const gameSenses *c) {
         return -1;
     }
     if (hypot(a->tx - a->X, a->ty - a->Y) < 2) { // pick a stroll
-        for (int i = 0; i < 4; i++) {            // never into the walker's reach, which only starts the next fright
+        a->act = actNone;
+        a->lift = 0;
+        if (a->drink) { // at the water's edge: drink a while
+            a->drink = false;
+            faceWater(a, c);
+            a->tx = a->X;
+            a->ty = a->Y;
+            a->wait = 300 + rand_intn(&a->rng, 300);
+            return -1;
+        }
+        for (int i = 0; i < 4; i++) { // never into the walker's reach, which only starts the next fright
             double r = rand_float64(&a->rng) * c->range;
             double ang = rand_float64(&a->rng) * 2 * M_PI;
             a->tx = cos(ang) * r + c->cx;
@@ -344,6 +626,22 @@ static double decide(GameActor *a, const gameSenses *c) {
         }
         a->wait = f2i(floor((60 + rand_intn(&a->rng, s->pause)) / c->act));
         a->moving = false;
+        WorldKind k = a->T.Kind;
+        double roll = rand_float64(&a->rng);
+        if (k == world_Deer && c->act > 0.8 && roll < 0.35 && a->slot == 0 && shore(c, &a->tx, &a->ty)) {
+            a->drink = true; // at dusk the herd goes down to the water: the rest follow their leader
+            a->wait = 10;
+        } else if (k == world_Deer && c->act < 0.6 && roll < 0.35) {
+            a->act = actLie; // the quiet middle of the day (or night), bedded down
+            a->wait *= 3;
+            a->tx = a->X;
+            a->ty = a->Y;
+        } else if ((k == world_Fox || k == world_Coyote) && roll < 0.3 && d > c->shy * 1.6) {
+            a->actT = 150; // a mouse in the grass
+            a->wait = a->wait > 170 ? a->wait : 170;
+            a->tx = a->X;
+            a->ty = a->Y;
+        }
         return -1;
     }
     return s->stroll; // stroll
@@ -392,7 +690,9 @@ static void step(GameActor *a, gameSenses *c, const gameSeen *seen, int n, int s
     if (c->s->burrow) {
         double calm = fmax(0.3, 1 - c->still / 600.0);
         // sit still nearby and it comes back up
+        bool was = a->hiding;
         a->hiding = c->night > 0.6 || c->rain > 0.5 || hypot(a->X - c->px, a->Y - c->py) < c->s->shy * calm;
+        a->whistled = !was && a->hiding && c->night <= 0.6 && c->rain <= 0.5; // dived for the walker: it calls
         return;
     }
     double x0 = a->X, y0 = a->Y;
@@ -419,8 +719,12 @@ void game_actorsStep(GameActor *const *all, int n, World *w, double px, double p
     gameSeen *seen = xcalloc((size_t)(n ? n : 1), sizeof *seen);
     for (int i = 0; i < n; i++) {
         const GameActor *a = as[i];
-        seen[i] =
-            (gameSeen){a->X, a->Y, a->HX, a->HY, a->leadX, a->leadY, a->slot, a->fleeing, kindOf(a->T.Kind)->burrow};
+        seen[i] = (gameSeen){a->X,       a->Y,        a->HX,
+                             a->HY,      a->leadX,    a->leadY,
+                             a->slot,    a->fleeing,  kindOf(a->T.Kind)->burrow,
+                             a->T.Kind,  a->T.WX,     a->T.WY,
+                             a->quarryX, a->quarryY,  a->hunt > 0 && a->act == actRush,
+                             a->hiding,  a->whistled, a->bout};
     }
     gameSenses c = {.w = w, .px = px, .py = py, .still = still, .night = night, .rain = rain};
     for (int i = 0; i < n; i++) {
@@ -433,6 +737,13 @@ void game_actorsStep(GameActor *const *all, int n, World *w, double px, double p
 const char *game_Actor_Frame(const GameActor *a) {
     if (a->hiding) {
         return "burrow";
+    }
+    static const char *const acts[] = {[actGraze] = "graze",   [actLie] = "lie",       [actDabble] = "dabble",
+                                       [actStrike] = "strike", [actCrouch] = "crouch", [actPounce] = "pounce"};
+    // a stalk is a crouched creep; anything else shows only standing, and only if the model has that pose yet
+    const char *act = a->act < sizeof acts / sizeof acts[0] ? acts[a->act] : NULL;
+    if (act != NULL && (!a->moving || a->act == actCrouch) && art_HasPose(world_Kind_Creature(a->T.Kind), act)) {
+        return act;
     }
     if (!a->moving) {
         return "idle";
@@ -533,6 +844,14 @@ void game_Game_updateCharacters(Game *g) {
     double night;
     game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
     game_actorsStep(live.data, live.len, g->World, px, py, g->still, night, g->Sky->Now.Rain);
+    for (int i = 0; i < live.len; i++) {
+        const GameActor *a = live.data[i];
+        double dx = a->X - px, d = hypot(dx, a->Y - py);
+        if ((a->whistled || a->clacked) && d < 400) {
+            SoundCall c = {a->whistled ? sound_Whistle : sound_Clack, fmin(1, fmax(0, 0.5 + dx / 400)), 1 - d / 400};
+            vec_push(&g->Calls, c);
+        }
+    }
     if (game_Game_dogBefore(g) && game_Dog_tick(g)) {
         game_Game_dropDog(g);
     }
