@@ -7,7 +7,7 @@
 enum { win = 441 }; // 10 ms
 
 // sparse sounds (an owl, a footstep) would read as near silence averaged over the run, so only windows that sound count
-static void solo(int gain, SoundParams p, double secs, int g, double *active, double *peak) {
+static void solo(int gain, SoundParams p, double secs, int g, int call, double *active, double *peak) {
     SoundSynth *s = sound_New(5);
     for (int i = 0; i < sound_GCount; i++) {
         s->Gain[i] = i == gain;
@@ -21,6 +21,9 @@ static void solo(int gain, SoundParams p, double secs, int g, double *active, do
     for (int w = 0; w < (int)(secs * 100); w++) {
         if (g >= 0 && w % 37 == 0) {
             sound_Synth_Step(s, (SoundGround)g);
+        }
+        if (call >= 0 && w % 200 == 0) {
+            sound_Synth_Call(s, (SoundCall){(uint8_t)call, 0.5, 1}); // at its nearest: the loudest it can be
         }
         sound_Synth_ReadF32(s, buf, win);
         double e = 0;
@@ -52,13 +55,18 @@ int main(void) {
     printf("%-12s %9s %9s   (dBFS; loudness while it sounds)\n", "layer", "loudness", "peak");
     for (size_t i = 0; i < sizeof layers / sizeof layers[0]; i++) {
         double a, pk;
-        solo(layers[i].gain, layers[i].p, layers[i].secs, -1, &a, &pk);
+        solo(layers[i].gain, layers[i].p, layers[i].secs, -1, -1, &a, &pk);
         printf("%-12s %9.1f %9.1f\n", sound_GainNames[layers[i].gain], a, pk);
     }
     for (int g = 0; g <= sound_Stone; g++) {
         double a, pk;
-        solo(sound_GStep + g, (SoundParams){0}, 10, g, &a, &pk);
+        solo(sound_GStep + g, (SoundParams){0}, 10, g, -1, &a, &pk);
         printf("%-12s %9.1f %9.1f\n", sound_GainNames[sound_GStep + g], a, pk);
+    }
+    for (int k = sound_Bark; k < sound_NCalls; k++) {
+        double a, pk;
+        solo(sound_GCall + k - sound_Bark, (SoundParams){0}, 10, -1, k, &a, &pk);
+        printf("%-12s %9.1f %9.1f\n", sound_GainNames[sound_GCall + k - sound_Bark], a, pk);
     }
     return 0;
 }

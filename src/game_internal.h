@@ -31,6 +31,7 @@ void game_Player_easeSlide(GamePlayer *p);
 void game_Player_easeTurn(GamePlayer *p);
 int game_easeTurn(double *ex, double *ey, double hx, double hy, int turn);
 const ArtSprite *game_Actor_Sprite(const GameActor *a);
+bool game_Actor_Call(GameActor *a, int tick, double night, uint8_t *kind);
 
 extern const int game_sectorSide[8];
 
@@ -134,6 +135,7 @@ void game_Game_sit(Game *g);
 void game_Game_stand(Game *g);
 void game_Game_updateRest(Game *g, GameInput in, bool manual);
 void game_Game_footstep(Game *g, double before);
+void game_Game_heard(Game *g, uint8_t kind, double x, double y);
 void game_Game_updateView(Game *g);
 
 // ---------- game_look.c ----------

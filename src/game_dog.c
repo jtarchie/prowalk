@@ -52,6 +52,7 @@ bool game_Game_invite(Game *g) {
     if (game_Game_greeting(g)) {
         g->dog->greet = false;
         g->dog->t = 0; // a full walk from here
+        game_Game_heard(g, sound_Huff, g->dog->X, g->dog->Y);
         return true;
     }
     WorldThing t;
@@ -59,6 +60,7 @@ bool game_Game_invite(Game *g) {
         return false;
     }
     game_Game_adopt(g, t);
+    game_Game_heard(g, sound_Huff, g->dog->X, g->dog->Y);
     return true;
 }
 
@@ -152,6 +154,7 @@ bool game_Game_dogBefore(Game *g) {
             if (game_Game_nearest(g, greetSee, isDog, &t) && knows(g, t)) {
                 game_Game_adopt(g, t);
                 g->dog->greet = true;
+                game_Game_heard(g, sound_Bark, g->dog->X, g->dog->Y); // it has seen us
             }
         }
         return false;

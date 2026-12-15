@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { vStep, vDrop, vBird };
+enum { vStep, vDrop, vBird, vCall };
 
 static const double dt = 1.0 / sound_Rate;
 
@@ -20,9 +20,15 @@ static double noise(SoundSynth *s) { return synth_rand(s) * 2 - 1; }
 // osc is a sine by turns, not radians: the wrap keeps hours of play out of libm's slow big-argument path
 static double osc(double turns) { return (double)sinf((float)(2 * M_PI * (turns - floor(turns)))); }
 
+// rich is a sine with falling overtones: h near 1 is a reedy throat, near 0 a pure tone
+static double rich(double turns, double h) {
+    return osc(turns) + h * osc(2 * turns) + h * h * osc(3 * turns) + h * h * h * osc(4 * turns);
+}
+
 const char *const sound_GainNames[sound_GCount] = {
-    "wind",       "rain",      "drops",     "birds",       "owl", "crickets",  "falls",      "fire",       "music",
-    "step grass", "step path", "step sand", "step splash", "oar", "step snow", "step plank", "step stone",
+    "wind",       "rain",      "drops",     "birds",       "owl",   "crickets",  "falls",      "fire",
+    "music",      "bark",      "huff",      "caw",         "snort", "quack",     "yip",        "croak",
+    "step grass", "step path", "step sand", "step splash", "oar",   "step snow", "step plank", "step stone",
 };
 
 SoundSynth *sound_New(uint64_t seed) {
@@ -277,6 +283,60 @@ static void music(SoundSynth *s, double *lo, double *ro) {
     ro[0] += s->mlpR * g;
 }
 
+// call shapes one animal's voice: pitch, length and how many notes, each a little different from the last time.
+static soundVoice call(SoundSynth *s, SoundCall c) {
+    // f0, f1 (Hz), note length, gap (s), notes, loudness at its nearest
+    static const struct {
+        double f0, f1, dur, gap;
+        int notes;
+        double amp;
+    } shape[sound_NCalls] = {
+        [sound_Bark] = {470, 330, 0.11, 0.17, 2, 0.07},   [sound_Huff] = {0, 0, 0.2, 0.07, 2, 0.14},
+        [sound_Caw] = {640, 540, 0.26, 0.2, 3, 0.03},     [sound_Snort] = {0, 0, 0.24, 0, 1, 0.16},
+        [sound_Quack] = {330, 270, 0.13, 0.09, 3, 0.035}, [sound_Yip] = {900, 1450, 0.08, 0.12, 3, 0.025},
+        [sound_Croak] = {175, 140, 0.42, 0, 1, 0.045},
+    };
+    double k = 0.9 + 0.2 * synth_rand(s);
+    soundVoice v = {.kind = vCall,
+                    .song = c.Kind,
+                    .gain = (uint8_t)(sound_GCall + c.Kind - sound_Bark),
+                    .f0 = shape[c.Kind].f0 * k,
+                    .f1 = shape[c.Kind].f1 * k,
+                    .dur = shape[c.Kind].dur,
+                    .gap = shape[c.Kind].gap,
+                    .notes = shape[c.Kind].notes + (int)(synth_rand(s) * 2) - (shape[c.Kind].notes > 1),
+                    .amp = shape[c.Kind].amp * c.Near,
+                    .pan = c.Pan};
+    return v;
+}
+
+// call_sample is one sample of a call's note; e runs 0..1 through it.
+static double call_sample(SoundSynth *s, soundVoice *v, double e) {
+    double n = noise(s), f = v->f0 + (v->f1 - v->f0) * e;
+    v->phase += f * dt;
+    switch (v->song) {
+    case sound_Bark: // a soft woof: a reedy drop in pitch with breath in it
+        v->lp += (n - v->lp) * 0.2;
+        return (rich(v->phase, 0.6) * 0.6 + v->lp * 0.8) * fmin2(1, v->t * 300) * (1 - e) * (1 - e);
+    case sound_Huff: // breath out through the nose, twice
+        v->lp += (n - v->lp) * 0.09;
+        return v->lp * 2 * osc(e / 2);
+    case sound_Caw: // hoarse: a reedy tone roughened by noise
+        return rich(v->phase, 0.85) * (0.6 + 0.4 * n) * osc(e / 2);
+    case sound_Snort: // one sharp blast of air, low and quick to die
+        v->lp += (n - v->lp) * 0.15;
+        return v->lp * 2.5 * fmin2(1, v->t * 250) * (1 - e) * (1 - e) * (1 - e);
+    case sound_Quack: // nasal: many overtones, pinched at both ends
+        return rich(v->phase, 0.95) * osc(e / 2) * (0.85 + 0.15 * n);
+    case sound_Yip: // a thin rising cry
+        return (osc(v->phase) + 0.3 * osc(2 * v->phase)) * osc(e / 2);
+    case sound_Croak: // a slow harsh rasp
+        return rich(v->phase, 0.9) * (0.5 + 0.5 * n) * osc(e / 2);
+    default:
+        return 0;
+    }
+}
+
 static void sample(SoundSynth *s, double *lo, double *ro) {
     SoundParams c = s->cur;
     double l = 0, r = 0;
@@ -457,6 +517,9 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
             case vDrop:
                 x = noise(s) * v.amp * (1 - e);
                 break;
+            case vCall:
+                x = call_sample(s, &v, e) * v.amp;
+                break;
             case vBird: {
                 double f = (v.f0 + (v.f1 - v.f0) * e * e) * (1 + v.vd * osc(v.vib * v.t));
                 v.phase += f * dt;
@@ -474,7 +537,7 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         }
         v.t += dt;
         if (v.t >= v.dur) {
-            if (v.kind != vBird || v.notes <= 1) {
+            if ((v.kind != vBird && v.kind != vCall) || v.notes <= 1) {
                 x *= s->Gain[v.gain];
                 l = l + x * (1 - v.pan);
                 r = r + x * v.pan;
@@ -527,7 +590,8 @@ static void begin(SoundSynth *s, SoundParams *want, bool *muted) {
     vec_clear(&s->queued);
     for (int i = 0; i < s->calls.len; i++) {
         SoundCall c = s->calls.data[i];
-        if (c.Kind == sound_Whistle) { // one shrill falling note, the marmot's whole alarm
+        switch (c.Kind) {
+        case sound_Whistle: // one shrill falling note, the marmot's whole alarm
             voice_push(s, (soundVoice){.kind = vBird,
                                        .gain = sound_GBirds,
                                        .dur = 0.32,
@@ -539,18 +603,24 @@ static void begin(SoundSynth *s, SoundParams *want, bool *muted) {
                                        .vd = 0.015,
                                        .amp = 0.11 * c.Near,
                                        .pan = c.Pan});
-            continue;
-        }
-        // the crack, and its echo off the rock a moment later
-        for (int k = 0; k < 2; k++) {
-            voice_push(s, (soundVoice){.kind = vStep,
-                                       .ground = sound_Stone,
-                                       .gain = sound_GStep + sound_Stone,
-                                       .dur = 0.09,
-                                       .f0 = 0.55,
-                                       .amp = (k ? 0.35 : 1.2) * c.Near,
-                                       .pan = c.Pan,
-                                       .t = k ? -0.22 : 0});
+            break;
+        case sound_Clack: // the crack, and its echo off the rock a moment later
+            for (int k = 0; k < 2; k++) {
+                voice_push(s, (soundVoice){.kind = vStep,
+                                           .ground = sound_Stone,
+                                           .gain = sound_GStep + sound_Stone,
+                                           .dur = 0.09,
+                                           .f0 = 0.55,
+                                           .amp = (k ? 0.35 : 1.2) * c.Near,
+                                           .pan = c.Pan,
+                                           .t = k ? -0.22 : 0});
+            }
+            break;
+        default:
+            if (c.Kind < sound_NCalls) {
+                voice_push(s, call(s, c));
+            } // an unknown kind is dropped, not played as something else
+            break;
         }
     }
     vec_clear(&s->calls);

@@ -928,6 +928,33 @@ static void test_rams_clash(void) {
     world_World_free(w);
 }
 
+// a deer snorts once as it takes fright, not every tick it runs; a fox yips now and then at night and never by day
+static void test_animal_calls(void) {
+    World *w = world_New(7);
+    double x, y;
+    drySpot(w, 220, &x, &y);
+    GameActor *deer = animal(world_Deer, x, y, 5);
+    int snorts = 0;
+    for (int t = 0; t < 600; t++) {
+        game_actorsStep(&deer, 1, w, t < 200 ? x - 400 : x - 30, y, 0, 0, 0);
+        uint8_t k;
+        snorts += game_Actor_Call(deer, t, 0, &k) && k == sound_Snort;
+    }
+    CHECK(snorts == 1, "a deer startled once snorted %d times", snorts);
+    GameActor *fox = animal(world_Fox, x, y, 9);
+    int yips[2] = {0};
+    for (int night = 0; night < 2; night++) {
+        for (int t = 0; t < 60 * 60 * 60; t++) {
+            uint8_t k;
+            yips[night] += game_Actor_Call(fox, t, night, &k) && k == sound_Yip;
+        }
+    }
+    CHECK(yips[0] == 0 && yips[1] >= 8 && yips[1] <= 60, "fox yips in an hour: day %d, night %d", yips[0], yips[1]);
+    free(deer);
+    free(fox);
+    world_World_free(w);
+}
+
 // a standing deer grazes with its head down, and lifts it to watch once the walker comes close
 static void test_grazer_looks_up(void) {
     World *w = world_New(7);
@@ -1276,6 +1303,32 @@ static void test_dog_remembers(void) {
     }
     CHECK(g->nknown == game_knownDogs && g->known[0].WX == 19 && g->known[game_knownDogs - 1].WX == 4,
           "kept %d, latest %d, oldest %d", g->nknown, g->known[0].WX, g->known[game_knownDogs - 1].WX);
+    game_Game_free(g);
+}
+
+// calls finds a sound of this kind among what the last tick queued.
+static bool called(const Game *g, uint8_t kind) {
+    for (int i = 0; i < g->Calls.len; i++) {
+        if (g->Calls.data[i].Kind == kind && g->Calls.data[i].Near > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// test_dog_calls: a dog that knows us barks once as it comes out, and huffs when E takes it along.
+static void test_dog_calls(void) {
+    Game *g = dogGame();
+    game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->dog != NULL && called(g, sound_Huff), "inviting the dog should be heard");
+    game_Game_dropDog(g);
+    g->greetCool = 0;
+    int barks = 0;
+    for (int i = 0; i < 300 && !game_Game_greeting(g); i++) {
+        game_Game_Update(g, (GameInput){0});
+        barks += called(g, sound_Bark);
+    }
+    CHECK(barks == 1, "a dog coming out to greet barked %d times", barks);
     game_Game_free(g);
 }
 
@@ -3547,6 +3600,7 @@ int main(void) {
     RUN(test_fox_chases_but_never_catches);
     RUN(test_marmot_whistle_freezes_neighbours);
     RUN(test_rams_clash);
+    RUN(test_animal_calls);
     RUN(test_grazer_looks_up);
     RUN(test_wander_turns_do_not_flicker);
     RUN(test_dog_turns_do_not_flicker);
@@ -3556,6 +3610,7 @@ int main(void) {
     RUN(test_wander_takes_boats);
     RUN(test_dog_visit);
     RUN(test_dog_remembers);
+    RUN(test_dog_calls);
     RUN(test_boat_is_yours);
     RUN(test_step_ashore);
     RUN(test_step_out_slides);

@@ -775,6 +775,31 @@ const ArtSprite *game_Actor_Sprite(const GameActor *a) {
     return art_Turned(world_Kind_Creature(a->T.Kind), game_Actor_Frame(a), a->turn);
 }
 
+// Actor_Call says whether an animal calls this tick, and with what: rarely, and from its home and the hour alone, so
+// sound never draws on the dice its behaviour uses.
+bool game_Actor_Call(GameActor *a, int tick, double night, uint8_t *kind) {
+    bool fright = a->fleeing && !a->fled && a->slot == 0; // only the leader calls, or a herd is a chorus of snorts
+    a->fled = a->fleeing;
+    double r = art_Rand01(a->T.Var + 91, tick, 0);
+    switch (a->T.Kind) {
+    case world_Deer:
+        *kind = sound_Snort;
+        return fright;
+    case world_Heron:
+        *kind = sound_Croak;
+        return fright;
+    case world_Duck:
+        *kind = sound_Quack;
+        return fright || (a->slot == 0 && r < 1.0 / (60 * 120)); // about once in two minutes on a quiet pond
+    case world_Fox:
+    case world_Coyote:
+        *kind = sound_Yip;
+        return night > 0.6 && r < 1.0 / (60 * 150);
+    default:
+        return false;
+    }
+}
+
 // wake brings one animal to life if it is not already; lead is the home of the one it keeps company with.
 static void wake(Game *g, const gameChunk *ch, WorldThing t, gameKey lead, int slot) {
     gameKey k = {t.WX, t.WY};
@@ -851,11 +876,12 @@ void game_Game_updateCharacters(Game *g) {
     game_Sky_Light(g->Sky, NULL, NULL, NULL, &night);
     game_actorsStep(live.data, live.len, g->World, px, py, g->still, night, g->Sky->Now.Rain);
     for (int i = 0; i < live.len; i++) {
-        const GameActor *a = live.data[i];
-        double dx = a->X - px, d = hypot(dx, a->Y - py);
-        if ((a->whistled || a->clacked) && d < 400) {
-            SoundCall c = {a->whistled ? sound_Whistle : sound_Clack, fmin(1, fmax(0, 0.5 + dx / 400)), 1 - d / 400};
-            vec_push(&g->Calls, c);
+        GameActor *a = live.data[i];
+        uint8_t kind;
+        if (a->whistled || a->clacked) {
+            game_Game_heard(g, a->whistled ? sound_Whistle : sound_Clack, a->X, a->Y);
+        } else if (game_Actor_Call(a, g->Tick, night, &kind)) {
+            game_Game_heard(g, kind, a->X, a->Y);
         }
     }
     if (game_Game_dogBefore(g) && game_Dog_tick(g)) {
@@ -907,6 +933,9 @@ void game_Game_updateFlock(Game *g) {
     }
     f->X = f->X + f->VX;
     f->Y = f->Y + f->VY;
+    if (f->ravens && art_Rand01(g->World->Seed + 94, g->Tick, 0) < 1.0 / 240) {
+        game_Game_heard(g, sound_Caw, f->X, f->Y); // most pairs call once or twice as they pass
+    }
     int age = (f->condor ? game_flockLife * 3 : game_flockLife) - f->life;
     if (f->condor) {
         // circling, it looks ahead nowhere in particular: one height for the whole wheel, clear of all of it

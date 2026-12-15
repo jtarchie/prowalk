@@ -23,7 +23,18 @@ typedef struct {
     uint8_t Kind;
     double Pan, Near;
 } SoundCall;
-enum { sound_Whistle, sound_Clack }; // a marmot's alarm; two rams' horns meeting
+enum {
+    sound_Whistle, // a marmot's alarm
+    sound_Clack,   // two rams' horns meeting
+    sound_Bark,    // a dog that knows us, coming out to say hello
+    sound_Huff,    // a dog glad to be asked along
+    sound_Caw,     // a raven overhead
+    sound_Snort,   // a deer that has seen us
+    sound_Quack,   // a duck
+    sound_Yip,     // a fox or coyote in the dark
+    sound_Croak,   // a heron put up from the shallows
+    sound_NCalls,
+};
 enum {
     sound_Grass,
     sound_Path,
@@ -45,7 +56,7 @@ typedef struct {
     double gap;
     double phase;
     double lp;
-    uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl, 4 canyon wren
+    uint8_t song;   // bird: 0 chip, 1 trill, 2 whistle, 3 owl, 4 canyon wren; a call: its SoundCall kind
     uint8_t gain;   // which of the synth's Gain scales it
     double vib, vd; // bird vibrato rate (Hz) and depth (fraction of pitch)
 } soundVoice;
@@ -75,7 +86,8 @@ enum {
     sound_GFalls,
     sound_GFire,
     sound_GMusic,
-    sound_GStep, // + a SoundGround
+    sound_GCall,                                           // + a SoundCall kind from sound_Bark on
+    sound_GStep = sound_GCall + sound_NCalls - sound_Bark, // + a SoundGround
     sound_GCount = sound_GStep + sound_Stone + 1,
 };
 extern const char *const sound_GainNames[sound_GCount];

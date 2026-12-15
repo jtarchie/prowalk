@@ -188,6 +188,31 @@ static void test_canyon_wren(void) {
     CHECK(diff > 0.02 && peak <= 0.6, "a canyon wall should bring a soft wren song");
 }
 
+// solo renders one gain row alone for secs after queueing a call, and reports its rms and peak.
+static void solo(int kind, int gain, double secs, double *r, double *pk) {
+    SoundSynth *s = sound_New(3);
+    for (int i = 0; i < sound_GCount; i++) {
+        s->Gain[i] = i == gain;
+    }
+    s->MusicOff = true;
+    sound_Synth_Call(s, (SoundCall){(uint8_t)kind, 0.5, 1});
+    rms(s, secs, r, pk);
+    sound_Synth_free(s);
+}
+
+// each call sounds, on its own gain row, softly: none may stand out over the bed like a hit
+static void test_calls(void) {
+    for (int k = sound_Bark; k < sound_NCalls; k++) {
+        double r, pk;
+        solo(k, sound_GCall + k - sound_Bark, 1.5, &r, &pk);
+        fprintf(stderr, "  %-6s rms %.4f peak %.3f\n", sound_GainNames[sound_GCall + k - sound_Bark], r, pk);
+        CHECK(r > 0.001 && pk <= 0.35, "%s: rms %.4f peak %.3f", sound_GainNames[sound_GCall + k - sound_Bark], r, pk);
+    }
+    double r, pk;
+    solo(sound_NCalls, sound_GStep + sound_Stone, 0.5, &r, &pk);
+    CHECK(r == 0, "an unknown call should be dropped, not played as a clack");
+}
+
 // ReadF32 must be the same stream as Read, so the raylib path inherits the byte-exact golden.
 static void test_read_f32_matches_read(void) {
     SoundSynth *a = sound_New(11), *b = sound_New(11);
@@ -237,5 +262,6 @@ int main(void) {
     RUN(test_oar_audible);
     RUN(test_canyon_wren);
     RUN(test_read_f32_matches_read);
+    RUN(test_calls);
     return TEST_END();
 }

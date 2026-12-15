@@ -165,6 +165,14 @@ void game_Game_footstep(Game *g, double before) {
     vec_push(&g->Steps, gr);
 }
 
+// heard queues a sound from a spot in the world, panned by where it lies and fainter with distance; silent past 400 px.
+void game_Game_heard(Game *g, uint8_t kind, double x, double y) {
+    double dx = x - g->Player.X, d = hypot(dx, y - g->Player.Y);
+    if (d < 400) {
+        vec_push(&g->Calls, ((SoundCall){kind, fmin(1, fmax(0, 0.5 + dx / 400)), 1 - d / 400}));
+    }
+}
+
 // Audio is the world as the sound engine hears it.
 SoundParams game_Game_Audio(Game *g) {
     double night;

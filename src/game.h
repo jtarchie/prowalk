@@ -260,6 +260,7 @@ typedef struct {
     int bout;             // a ram's clash: ticks into it, 0 when not
     bool clacked;         // two rams' heads just met: the game plays the crack
     double lift;          // height off the ground: a fox in mid-pounce
+    bool fled;            // fleeing last tick: only the sound reads it, for a call at the start of a fright
 } GameActor;
 
 void game_actorsStep(GameActor *const *all, int n, World *w, double px, double py, int still, double night,
