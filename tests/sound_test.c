@@ -213,6 +213,60 @@ static void test_calls(void) {
     CHECK(r == 0, "an unknown call should be dropped, not played as a clack");
 }
 
+// hf renders birds alone for a minute and returns their loudness and how bright they are: the energy of the change
+// between samples, which a lowpass takes away first.
+static void hf(SoundParams p, double *loud, double *bright) {
+    enum { N = 60 * sound_Rate };
+    static float out[N * 2];
+    SoundSynth *s = sound_New(5);
+    for (int i = 0; i < sound_GCount; i++) {
+        s->Gain[i] = i == sound_GBirds;
+    }
+    s->MusicOff = true;
+    s->cur = p;
+    sound_Synth_Set(s, p);
+    sound_Synth_ReadF32(s, out, N);
+    double e = 0, d = 0;
+    for (int i = 2; i < N * 2; i++) {
+        e += (double)out[i] * (double)out[i];
+        d += ((double)out[i] - (double)out[i - 2]) * ((double)out[i] - (double)out[i - 2]);
+    }
+    *loud = e;
+    *bright = d;
+    sound_Synth_free(s);
+}
+
+// mist muffles the birds: their highs go first, and they are quieter but still there
+static void test_fog_muffles(void) {
+    double clear, fog, bc, bf;
+    hf((SoundParams){0}, &clear, &bc);
+    hf((SoundParams){.Fog = 1}, &fog, &bf);
+    fprintf(stderr, "  fog: loudness %.2fx, high-frequency energy %.2fx\n", fog / clear, bf / bc);
+    CHECK(fog < clear * 0.6 && fog > clear * 0.02 && bf < bc * 0.3,
+          "fog should muffle, not silence: loud %.2fx bright %.2fx", fog / clear, bf / bc);
+}
+
+// in the woods a snort rings on a little after it ends; in the open it stops dead
+static void test_woods_echo(void) {
+    double tail[2];
+    for (int w = 0; w < 2; w++) {
+        SoundSynth *s = sound_New(3);
+        for (int i = 0; i < sound_GCount; i++) {
+            s->Gain[i] = i == sound_GCall + sound_Snort - sound_Bark || i == sound_GReverb;
+        }
+        s->MusicOff = true;
+        s->cur = (SoundParams){.Wood = w};
+        sound_Synth_Set(s, s->cur);
+        sound_Synth_Call(s, (SoundCall){sound_Snort, 0.5, 1});
+        double r, pk;
+        rms(s, 0.6, &r, &pk); // the snort itself, of one or two blasts
+        rms(s, 0.15, &tail[w], &pk);
+        sound_Synth_free(s);
+    }
+    fprintf(stderr, "  tail in the open %.5f, in the woods %.5f\n", tail[0], tail[1]);
+    CHECK(tail[0] == 0 && tail[1] > 0.0002 && tail[1] < 0.02, "woods echo: open %.5f woods %.5f", tail[0], tail[1]);
+}
+
 // ReadF32 must be the same stream as Read, so the raylib path inherits the byte-exact golden.
 static void test_read_f32_matches_read(void) {
     SoundSynth *a = sound_New(11), *b = sound_New(11);
@@ -263,5 +317,7 @@ int main(void) {
     RUN(test_canyon_wren);
     RUN(test_read_f32_matches_read);
     RUN(test_calls);
+    RUN(test_fog_muffles);
+    RUN(test_woods_echo);
     return TEST_END();
 }

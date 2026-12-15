@@ -41,6 +41,44 @@ static void solo(int gain, SoundParams p, double secs, int g, int call, double *
     sound_Synth_free(s);
 }
 
+// wet renders the same footsteps and calls in the woods and in the open; with one seed the difference is the echo alone
+static void woodsEcho(double secs, double *active, double *peak) {
+    SoundSynth *s[2] = {sound_New(5), sound_New(5)};
+    for (int k = 0; k < 2; k++) {
+        s[k]->MusicOff = true;
+        s[k]->cur = (SoundParams){.Wood = k};
+        sound_Synth_Set(s[k], s[k]->cur);
+    }
+    float buf[2][2 * win];
+    double sum = 0, pk = 0;
+    long n = 0;
+    for (int w = 0; w < (int)(secs * 100); w++) {
+        for (int k = 0; k < 2; k++) {
+            if (w % 37 == 0) {
+                sound_Synth_Step(s[k], sound_Path);
+            }
+            if (w % 200 == 0) {
+                sound_Synth_Call(s[k], (SoundCall){sound_Snort, 0.5, 1});
+            }
+            sound_Synth_ReadF32(s[k], buf[k], win);
+        }
+        double e = 0;
+        for (int i = 0; i < 2 * win; i++) {
+            double d = (double)buf[1][i] - (double)buf[0][i];
+            e += d * d;
+            pk = fmax(pk, fabs(d));
+        }
+        if (e / (2 * win) > 1e-6) {
+            sum += e;
+            n += 2 * win;
+        }
+    }
+    active[0] = n ? 10 * log10(sum / (double)n) : -(double)INFINITY;
+    peak[0] = 20 * log10(fmax(pk, 1e-9));
+    sound_Synth_free(s[0]);
+    sound_Synth_free(s[1]);
+}
+
 int main(void) {
     SoundParams day = {.Wind = 0.3}, night = {.Night = 1}, wet = {.Rain = 0.6}, near = {.Falls = 1, .Fire = 1};
     struct {
@@ -63,6 +101,9 @@ int main(void) {
         solo(sound_GStep + g, (SoundParams){0}, 10, g, -1, &a, &pk);
         printf("%-12s %9.1f %9.1f\n", sound_GainNames[sound_GStep + g], a, pk);
     }
+    double ea, ep;
+    woodsEcho(20, &ea, &ep);
+    printf("%-12s %9.1f %9.1f   (steps and snorts, woods minus open)\n", sound_GainNames[sound_GReverb], ea, ep);
     for (int k = sound_Bark; k < sound_NCalls; k++) {
         double a, pk;
         solo(sound_GCall + k - sound_Bark, (SoundParams){0}, 10, -1, k, &a, &pk);

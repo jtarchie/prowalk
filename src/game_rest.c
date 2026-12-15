@@ -209,7 +209,8 @@ SoundParams game_Game_Audio(Game *g) {
                          .Fire = g->fire,
                          .Cold = g->cold,
                          .Wood = g->wood,
-                         .Wall = g->wall};
+                         .Wall = g->wall,
+                         .Fog = g->Sky->Now.Fog};
 }
 
 // prominence is how far the walker stands above the land around them; high means a view worth widening for.

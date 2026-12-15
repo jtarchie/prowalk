@@ -14,6 +14,7 @@ typedef struct {
     double Fire;            // a lit torch's nearness
     double Cold, Wood;      // how snowy, how wooded the land underfoot is: the music's voicing follows
     double Wall;            // a tall wall of dry rock close by: where a canyon wren sings
+    double Fog;             // mist: what is far off comes muffled and fainter
 } SoundParams;
 
 // SoundGround is what a footstep lands on.
@@ -92,6 +93,7 @@ enum {
     sound_GFalls,
     sound_GFire,
     sound_GMusic,
+    sound_GReverb,                                         // the woods' echo of birds, calls and steps
     sound_GCall,                                           // + a SoundCall kind from sound_Bark on
     sound_GStep = sound_GCall + sound_NCalls - sound_Bark, // + a SoundGround
     sound_GCount = sound_GStep + sound_Stone + 1,
@@ -126,6 +128,12 @@ typedef struct {
     int playBars;      // bars of this piece left; at 0 the music rests for restBars, ambience alone
     int restBars;
     double mlpL, mlpR; // the music's tape filter
+    double fogL, fogR; // the mist's filter on far sounds
+    // the woods' echo: three damped combs, their lengths prime so they never ring together
+    float rv[3][1559];
+    int rvAt[3];
+    double rvLP[3];
+    int rvLive; // samples of tail left to ring out after leaving the trees
 } SoundSynth;
 
 SoundSynth *sound_New(uint64_t seed);

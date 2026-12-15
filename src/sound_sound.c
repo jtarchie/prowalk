@@ -26,10 +26,10 @@ static double rich(double turns, double h) {
 }
 
 const char *const sound_GainNames[sound_GCount] = {
-    "wind",      "rain",        "drops",  "birds",     "owl",        "crickets",   "falls",      "fire",
-    "music",     "bark",        "huff",   "caw",       "snort",      "quack",      "yip",        "croak",
-    "creak",     "knock",       "rustle", "board",     "ashore",     "swell",      "step grass", "step path",
-    "step sand", "step splash", "oar",    "step snow", "step plank", "step stone",
+    "wind",      "rain",      "drops",       "birds",  "owl",       "crickets",   "falls",      "fire",
+    "music",     "reverb",    "bark",        "huff",   "caw",       "snort",      "quack",      "yip",
+    "croak",     "creak",     "knock",       "rustle", "board",     "ashore",     "swell",      "step grass",
+    "step path", "step sand", "step splash", "oar",    "step snow", "step plank", "step stone",
 };
 
 SoundSynth *sound_New(uint64_t seed) {
@@ -362,9 +362,27 @@ static double call_sample(SoundSynth *s, soundVoice *v, double e) {
     }
 }
 
+// reverb is the woods' echo: a mono send into three damped combs, spread across the two ears.
+// ponytail: combs alone can flutter on a sharp click; add an allpass after them if a step rings metallic by ear
+static void reverb(SoundSynth *s, double in, double *l, double *r) {
+    static const int len[3] = {1117, 1361, 1559}; // 25 to 35 ms: trunks close round, not a hall
+    double y[3];
+    for (int k = 0; k < 3; k++) {
+        y[k] = (double)s->rv[k][s->rvAt[k]];
+        s->rvLP[k] += (y[k] - s->rvLP[k]) * 0.45; // leaves soak up the highs on every bounce
+        double w = in + s->rvLP[k] * 0.72;
+        s->rv[k][s->rvAt[k]] = fabs(w) < 1e-18 ? 0.0f : (float)w; // no denormals: a silent tail must cost nothing
+        s->rvAt[k] = s->rvAt[k] + 1 == len[k] ? 0 : s->rvAt[k] + 1;
+    }
+    *l += (y[0] + 0.6 * y[2]) * 0.5;
+    *r += (y[1] - 0.6 * y[2]) * 0.5;
+}
+
 static void sample(SoundSynth *s, double *lo, double *ro) {
     SoundParams c = s->cur;
     double l = 0, r = 0;
+    double fl = 0, fr = 0, send = 0; // far sounds, which mist dulls; what the woods echo
+    bool far;
 
     // wind: low-passed noise whose brightness and loudness follow the wind in the world
     double gust = 1.0; // the game's Wind already carries the gusts you see in the grass
@@ -402,8 +420,8 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         double n = noise(s);
         s->fallsLP += (n - s->fallsLP) * 0.35;
         double f = (s->fallsLP * 0.7 + (n - s->fallsLP) * 0.3) * 0.35 * c.Falls * s->Gain[sound_GFalls];
-        l = l + f * (1 - 0.7 * c.FallsPan);
-        r = r + f * (1 + 0.7 * c.FallsPan);
+        fl += f * (1 - 0.7 * c.FallsPan);
+        fr += f * (1 + 0.7 * c.FallsPan);
     }
 
     // a torch: soft pops and snaps, more of them the closer you stand
@@ -472,8 +490,8 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                 double pulse = osc(fmod(ph * 30, 1) / 2);
                 double v = osc(k.f * s->t) * pulse * pulse * 0.05 * c.Night * (1 - c.Rain) * (1 - c.Cold) *
                            s->Gain[sound_GCrickets];
-                l = l + v * (0.3 + k.off / 2);
-                r = r + v * (1.3 - k.off / 2);
+                fl += v * (0.3 + k.off / 2);
+                fr += v * (1.3 - k.off / 2);
             }
         }
     }
@@ -564,31 +582,61 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
         if (v.t >= v.dur) {
             if ((v.kind != vBird && v.kind != vCall) || v.notes <= 1) {
                 x *= s->Gain[v.gain];
-                l = l + x * (1 - v.pan);
-                r = r + x * v.pan;
+                send += x;
+                far = v.kind == vBird || (v.kind == vCall && v.song < sound_Creak);
+                if (far) {
+                    fl += x * (1 - v.pan);
+                    fr += x * v.pan;
+                } else {
+                    l += x * (1 - v.pan);
+                    r += x * v.pan;
+                }
                 continue;
             }
             v.notes--;
             v.t = -v.gap; // rest before the next note of the phrase
-            if (v.song == 4) {
+            if (v.kind == vBird && v.song == 4) {
                 v.f0 *= 0.92; // each note lower, longer and further from the last
                 v.f1 = v.f0 * 0.96;
                 v.dur *= 1.06;
                 v.t = -v.gap * 1.0;
                 v.gap *= 1.12;
             }
-            if (v.song == 2) {
+            if (v.kind == vBird && v.song == 2) {
                 double f0 = v.f1 * (0.9 + 0.25 * synth_rand(s));
                 v.f1 = v.f0;
                 v.f0 = f0;
             }
         }
         x *= s->Gain[v.gain];
-        l = l + x * (1 - v.pan);
-        r = r + x * v.pan;
+        send += x;
+        far = v.kind == vBird || (v.kind == vCall && v.song < sound_Creak); // the walker's own sounds are never far
+        if (far) {
+            fl += x * (1 - v.pan);
+            fr += x * v.pan;
+        } else {
+            l += x * (1 - v.pan);
+            r += x * v.pan;
+        }
         s->voices.data[live++] = v;
     }
     s->voices.len = live;
+    if (c.Fog > 0.002) { // mist dulls and quietens what is far: a lowpass near 1.4 kHz at its thickest
+        double fa = 1 - 0.8 * c.Fog, fg = 1 - 0.35 * c.Fog;
+        s->fogL += (fl - s->fogL) * fa;
+        s->fogR += (fr - s->fogR) * fa;
+        fl = s->fogL * fg;
+        fr = s->fogR * fg;
+    } else {
+        s->fogL = fl; // kept in step, so mist rolling in starts from here and not from a click
+        s->fogR = fr;
+    }
+    l += fl;
+    r += fr;
+    if (c.Wood > 0.005 || s->rvLive > 0) {
+        reverb(s, send * c.Wood * 0.4 * s->Gain[sound_GReverb], &l, &r);
+        s->rvLive = c.Wood > 0.005 ? 3 * sound_Rate : s->rvLive - 1;
+    }
     double hush = 1.6 * (1 - 0.3 * c.Snow); // loud enough for a phone's speaker; tanh in frame keeps it from clipping
     lo[0] = l * hush;
     ro[0] = r * hush;
@@ -665,6 +713,7 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Cold += (want->Cold - s->cur.Cold) * k;
     s->cur.Wood += (want->Wood - s->cur.Wood) * k;
     s->cur.Wall += (want->Wall - s->cur.Wall) * k;
+    s->cur.Fog += (want->Fog - s->cur.Fog) * k;
     double l, r;
     sample(s, &l, &r);
     s->t += dt;
