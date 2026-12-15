@@ -360,8 +360,9 @@ typedef struct {
     double phase;
     WorldThing thing; // what a click on it acts on
     bool acts;
-    int wade; // >0: standing this many px deep in water, so the legs are hidden below the waterline
-    int haze; // 0..128: how far it fades into the haze, for things standing far below the walker
+    int wade;   // >0: standing this many px deep in water, so the legs are hidden below the waterline
+    int haze;   // 0..128: how far it fades into the haze, for things standing far below the walker
+    bool leafy; // leaves: in front of the walker or the dog they thin to a hole, so neither is lost in a wood
 } gameDrawable;
 
 // gameHit is something drawn last frame that a click can act on, or the walker themself.

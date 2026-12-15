@@ -642,6 +642,58 @@ static void test_hidden_things_cannot_be_pointed_at(void) {
     game_Game_free(g);
 }
 
+// a walker standing just behind a tree shows through a hole in its leaves in their own colours, not as a faded ghost
+static void test_walker_shows_through_leaves(void) {
+    Game *g = game_New(7);
+    g->Sky->Day = 0.5;
+    GameRenderer *r = game_NewRenderer(240, 200);
+    int tried = 0, clear = 0;
+    for (int cy = -40; cy <= 40 && tried < 6; cy++) {
+        for (int cx = -40; cx <= 40 && tried < 6; cx++) {
+            WorldThing t = world_World_Cell(g->World, cx, cy);
+            double x = t.WX, y = t.WY - 5; // a step behind the trunk, so the crown stands in front
+            if (t.Kind != world_Broadleaf || world_World_Depth(g->World, x, y) > 0) {
+                continue;
+            }
+            g->Player.X = g->camX = x;
+            g->Player.Y = g->camY = y;
+            g->camZ = world_World_Surface(g->World, x, y);
+            game_Game_settleCamera(g);
+            game_Game_Draw(g, r);
+            game_Game_Draw(g, r);
+            const gameDrawable *e = NULL;
+            for (int i = 0; i < g->view.hits.len; i++) {
+                if (g->view.hits.data[i].walker) {
+                    e = &g->view.hits.data[i].e;
+                }
+            }
+            CHECK(e != NULL, "no walker drawn");
+            if (e == NULL) {
+                break;
+            }
+            int solid = 0, own = 0; // the hole's middle: every walker pixel there is the walker's own colour
+            for (int y2 = e->y - 12; y2 <= e->y - 6; y2++) {
+                for (int x2 = e->x - 2; x2 <= e->x + 2; x2++) {
+                    int sx = x2 - e->x + e->s->AX, sy = y2 - e->y + e->s->AY;
+                    Color c = image_at(e->s->Img, sx, sy);
+                    if (c.a == 0) {
+                        continue;
+                    }
+                    Color o = image_at(r->Img, x2, y2);
+                    solid++;
+                    own += abs(o.r - c.r) + abs(o.g - c.g) + abs(o.b - c.b) < 24; // the day's light, not a ghost's fade
+                }
+            }
+            tried++;
+            clear += solid > 0 && own == solid;
+        }
+    }
+    CHECK(tried >= 3, "only %d trees to stand behind", tried);
+    CHECK(clear == tried, "the walker showed whole through the leaves behind %d of %d trees", clear, tried);
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
 // a fox running from the walker faces the way it is going; it arcs, so its eased turn may trail by two facings
 static void test_fox_faces_its_flight(void) {
     World *w = world_New(7);
@@ -3955,6 +4007,7 @@ int main(void) {
     RUN(test_animals_keep_apart);
     RUN(test_circled_deer_does_not_shuffle);
     RUN(test_herd_runs_together);
+    RUN(test_walker_shows_through_leaves);
     RUN(test_kinds_leave_differently);
     RUN(test_herd_keeps_a_still_walker_company);
     RUN(test_animals_keep_hours);

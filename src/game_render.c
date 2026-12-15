@@ -192,8 +192,39 @@ static void hazeBand(void *ctx, int y0, int y1) {
     }
 }
 
-// blitRows draws only rows y0..y1 of the frame, so bands of the frame can be drawn at once on separate cores.
-static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int cut, int y0, int y1) {
+// gameHole is the gap leaves in front of the walker or the dog thin to: a solid middle and a dithered rim.
+typedef struct {
+    int x, y, r;   // its middle on screen, and radius across
+    double squash; // rows count this much toward the radius: under 1 stretches it up a standing walker
+    int after;     // only what is drawn after this one in the frame's order, which stands in front of it
+} gameHole;
+
+// holeK is how open a hole is at (x, y): 1 in the middle, 0 past its rim.
+static double holeK(const gameHole *h, int x, int y) {
+    double dx = x - h->x, dy = (double)(y - h->y) * h->squash;
+    return fmax(0, fmin(1, ((double)h->r + 1.5 - sqrt(dx * dx + dy * dy)) / 3));
+}
+
+// reaches says whether drawable i is leaves standing in front of the hole and near enough to cover some of it.
+static bool reaches(const gameHole *h, const gameDrawable *e, int i) {
+    int sw = rect_dx(e->s->Img->rect), top = e->y - e->s->AY, reach = h->r + 2 + (int)ceil(fabs(e->sway));
+    return e->leafy && i > h->after && abs(e->x - h->x) < sw + reach && top - reach < h->y + 2 * reach &&
+           top + rect_dy(e->s->Img->rect) + reach > h->y - 2 * reach;
+}
+
+static bool holed(const gameHole *hs, int nh, int x, int y) {
+    for (int k = 0; k < nh; k++) {
+        if (holeK(&hs[k], x, y) > art_Bayer(x, y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// blitRows draws only rows y0..y1 of the frame, so bands of the frame can be drawn at once on separate cores; leaves
+// skip the pixels inside the holes they are given rather than drawing anything twice.
+static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int cut, int y0, int y1, const gameHole *hs,
+                     int nh) {
     const ArtSprite *s = e->s;
     int sw = rect_dx(s->Img->rect), sh = rect_dy(s->Img->rect);
     int W = rect_dx(dst->rect), H = rect_dy(dst->rect);
@@ -225,7 +256,7 @@ static void blitRows(Image *dst, const ArtDepth *d, const gameDrawable *e, int c
                 dx = s->AX - sx;
             }
             int x = e->x + dx + shear;
-            if (x < 0 || x >= W || (int)rows[x] > e->row) {
+            if (x < 0 || x >= W || (int)rows[x] > e->row || (nh > 0 && holed(hs, nh, x, y))) {
                 continue;
             }
             memcpy(out + drow + x * 4, src + si, 4);
@@ -258,7 +289,7 @@ typedef struct {
 
 // silhouette shows the walker (or dog) through trees and hills that cover them: their own colours, faded into the cover
 // and ringed in plum, so facing and stride still read and they are never lost in a wood.
-static mask silhouette(Image *img, const gameDrawable *e, int below, const mask *skip) {
+static mask silhouette(Image *img, const gameDrawable *e, int below, const mask *skip, const gameHole *hs, int nhs) {
     const ArtSprite *s = e->s;
     int bw = rect_dx(s->Img->rect), bh = rect_dy(s->Img->rect);
     int span = bw + abs(s->AX) + 1;
@@ -282,7 +313,12 @@ static mask silhouette(Image *img, const gameDrawable *e, int below, const mask 
                 continue;
             }
             Color o = image_at(img, p.x, p.y);
-            if (pt_in(p, img->rect) && memcmp(&o, &c, sizeof c) != 0 && !maskHas(skip, p.x, p.y)) {
+            bool open = false; // the leaves left in a hole's dithered rim stay leaves: a ghost there would ring it
+            for (int k = 0; k < nhs && !open; k++) {
+                double hk = holeK(&hs[k], p.x, p.y);
+                open = hk > 0 && hk <= art_Bayer(p.x, p.y);
+            }
+            if (pt_in(p, img->rect) && memcmp(&o, &c, sizeof c) != 0 && !maskHas(skip, p.x, p.y) && !open) {
                 hidden[nh++] = (hiddenPx){p, c};
             }
         }
@@ -985,7 +1021,26 @@ typedef struct {
     Image *img;
     const ArtDepth *d;
     int H;
+    const gameHole *holes;
+    int nholes;
 } spriteJob;
+
+// leafy says which kinds are mostly leaves, that thin to a hole in front of the walker or the dog.
+static bool leafy(WorldKind k) {
+    switch (k) {
+    case world_Broadleaf:
+    case world_Conifer:
+    case world_Cottonwood:
+    case world_Maple:
+    case world_GiantOak:
+    case world_FruitTree:
+    case world_Juniper:
+    case world_Bush:
+        return true;
+    default:
+        return false;
+    }
+}
 
 // nearRows is how far a model's facing reaches toward the camera past its anchor, in ground rows: a log end-on
 // hangs well below its middle, and ordered by its middle the ground in front would cut it off.
@@ -1018,7 +1073,14 @@ static void spriteBand(void *ctx, int y0, int y1) {
         } else if (e->wade > 0) {
             cut = e->y - imin(e->wade, 4);
         }
-        blitRows(j->img, j->d, e, cut, y0, y1);
+        gameHole hs[2];
+        int nh = 0;
+        for (int k = 0; k < j->nholes; k++) {
+            if (reaches(&j->holes[k], e, i)) {
+                hs[nh++] = j->holes[k]; // only leaves that could reach the hole test their pixels against it
+            }
+        }
+        blitRows(j->img, j->d, e, cut, y0, y1, hs, nh);
     }
 }
 
@@ -1288,7 +1350,8 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
                                   .y = (int)floor(vy * art_Squash + (-(double)ch->surf[i])) - oy,
                                   .row = (int)floor(vy) + (th.Kind == world_Boat ? boatNear : 0),
                                   .flip = th.Flip,
-                                  .shadow = th.Shadow};
+                                  .shadow = th.Shadow,
+                                  .leafy = leafy(th.Kind)};
                 int mt;
                 const char *model = world_Thing_Model(&th, &mt);
                 if (model) {
@@ -1448,7 +1511,26 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     lap(r, game_StGather, &tm);
     // sprites are most of a frame's cost: draw horizontal bands at once, each casting its shadows and then its sprites
     // in depth order (one pass, so the cores wake once); the ripples follow
-    spriteJob sj = {g, img, d, H};
+    gameHole holes[2];
+    int nholes = 0;
+    for (int i = 0; i < g->ds.len; i++) {
+        const gameDrawable *e = &g->ds.data[i];
+        if (e->walker) {
+            holes[nholes++] = (gameHole){e->x, e->y - 9, 7, 0.7, i}; // tall enough for hat to boots
+        } else if (hasDog && e->s == dogE.s && e->x == dogE.x && e->y == dogE.y && e->row == dogE.row) {
+            holes[nholes++] = (gameHole){e->x, e->y - 6, 5, 1, i};
+        }
+    }
+    for (int k = 0; k < nholes; k++) {
+        bool used = false; // a hole no leaves cover is dropped, so it cannot spare a ghost behind a hill
+        for (int i = holes[k].after + 1; i < g->ds.len && !used; i++) {
+            used = reaches(&holes[k], &g->ds.data[i], i);
+        }
+        if (!used) {
+            holes[k--] = holes[--nholes];
+        }
+    }
+    spriteJob sj = {g, img, d, H, holes, nholes};
     game_inRows(H, spriteBand, &sj);
     for (int i = 0; i < g->ds.len; i++) {
         const gameDrawable *e = &g->ds.data[i];
@@ -1462,16 +1544,16 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     lap(r, game_StSprites, &tm);
     mask walker = {0};
     if (g->Player.Wading) {
-        walker = silhouette(img, &wk, wk.y - 4, NULL); // above the waterline only
+        walker = silhouette(img, &wk, wk.y - 4, NULL, holes, nholes); // above the waterline only
     } else {
-        walker = silhouette(img, &wk, img->rect.max.y, NULL);
+        walker = silhouette(img, &wk, img->rect.max.y, NULL, holes, nholes);
     }
     if (hasDog && !g->dog->Swimming) {
         int below = img->rect.max.y;
         if (dogE.wade > 0) {
             below = dogE.y - imin(dogE.wade, 4);
         }
-        mask m = silhouette(img, &dogE, below, &walker); // never ghosted over the walker standing in front of it
+        mask m = silhouette(img, &dogE, below, &walker, holes, nholes); // never ghosted over the walker before it
         free(m.bits);
     }
     if (g->spinT > 0) {
