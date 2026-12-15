@@ -3802,17 +3802,103 @@ static void test_sky_moments(void) {
     CHECK(up > 0 && star > up + 20 * 60 - 2 && star <= up + 40 * 60, "the view was up at %d and a star crossed at %d",
           up, star);
     CHECK(g->Moments.Shown == 1, "%d moments counted for one star", g->Moments.Shown);
+    CHECK(g->Moments.aurora == 0, "an aurora off the snow (%.2f)", g->Moments.aurora);
+    game_Game_free(g);
+    g = game_New(42); // in snow country, some clear nights bring the aurora up behind the hills
+    g->Wandering = false;
+    g->AutoLook = false;
+    double x, y;
+    CHECK(find(g, snowStrip, NULL, &x, &y), "no snow");
+    standAt(g, x, y);
+    g->Sky->Speed = 0;
+    g->Sky->Target = 0;
+    g->Sky->Now = game_weathers[0];
+    g->Sky->hold = 1 << 28;
+    game_Game_Update(g, (GameInput){.Look = true});
+    int nights = 0;
+    for (int d = 3; d < 12 && g->Moments.Shown == 0; d++, nights++) {
+        g->Sky->Day = d;
+        run(g, 400, (GameInput){0});
+    }
+    CHECK(g->Moments.Shown == 1 && g->Moments.kind == game_mAurora && g->Moments.aurora > 0.3,
+          "no aurora seen over %d snowy nights (kind %d)", nights, g->Moments.kind);
     game_Game_free(g);
 }
 
+// test_moments_draw: each moment draws, in the land view at every turn or looking up, without leaving its picture.
+static void test_moments_draw(void) {
+    GameRenderer *r = game_NewRenderer(480, 270);
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark t = findPlace(g, world_LTower);
+    standAt(g, t.X + 10, t.Y + 40);
+    g->Sky->Day = 3.95;
+    g->Sky->Speed = 0;
+    g->Moments.now = game_mOwl;
+    g->Moments.towerX = (int)t.X;
+    g->Moments.towerY = (int)t.Y;
+    for (int q = 0; q < 4; q++) {
+        g->yaw = q * M_PI / 2;
+        pinDraw(g, r);
+    }
+    game_Game_free(g);
+    g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark o = findPlace(g, world_LOrchard);
+    standAt(g, o.X, o.Y + 30);
+    g->Sky->Day = 3.2;
+    g->Sky->Speed = 0;
+    game_Game_Warm(g, 480, 270);
+    run(g, 60, (GameInput){0});
+    const GameActor *doe = NULL;
+    for (size_t i = 0; i < g->actors.cap && doe == NULL; i++) {
+        const GameActor *a = map_used(&g->actors, i) ? ((GameActor **)map_val(&g->actors, i))[0] : NULL;
+        doe = a != NULL && a->T.Kind == world_Deer ? a : NULL;
+    }
+    CHECK(doe != NULL, "no deer at the orchard");
+    GameMoments *m = &g->Moments;
+    m->now = game_mFawn;
+    m->doeX = doe->T.WX;
+    m->doeY = doe->T.WY;
+    m->fx = doe->X + 6;
+    m->fy = doe->Y + 4;
+    m->fhx = m->fex = 1;
+    for (int q = 0; q < 4; q++) {
+        g->yaw = q * M_PI / 2;
+        for (int i = 0; i < 30; i++) {
+            game_Game_Update(g, (GameInput){0});
+            pinDraw(g, r);
+        }
+    }
+    CHECK(m->now == game_mFawn, "the fawn left its mother while drawn (moment %d)", m->now);
+    game_Game_free(g);
+    g = game_New(7);
+    g->Wandering = false;
+    g->AutoLook = false;
+    g->Sky->Day = 3.0;
+    g->Sky->Speed = 0;
+    game_Game_Update(g, (GameInput){.Look = true});
+    run(g, 120, (GameInput){0});
+    CHECK(g->tilt >= 1, "the view never came up (%.2f)", g->tilt);
+    g->Moments.now = game_mAurora;
+    g->Moments.aurora = 1;
+    for (int k = 1; k <= 48; k += 6) {
+        g->Moments.streak = k;
+        pinDraw(g, r);
+    }
+    game_Game_free(g);
+    game_Renderer_free(r);
+}
+
 // litBy counts the pixels the rare places' own lights brighten in a frame drawn at a place and hour.
-static int litBy(WorldLKind kind, double day) {
+static int litBy(WorldLKind kind, double day, double yaw) {
     Game *g = game_New(7);
     g->Wandering = false;
     WorldLandmark l = findPlace(g, kind);
     bool shore = kind == world_LLighthouse;
     standAt(g, (shore ? l.FX : l.X) - 20, (shore ? l.FY : l.Y) + 40);
     g->Sky->Day = day;
+    g->yaw = yaw;
     GameRenderer *r = game_NewRenderer(480, 270);
     pinDraw(g, r);
     size_t n = (size_t)r->Img->stride * 270;
@@ -3831,9 +3917,11 @@ static int litBy(WorldLKind kind, double day) {
 
 // test_night_lights: the mushroom ring glows and the lighthouse beam turns at night, and neither shows by day.
 static void test_night_lights(void) {
-    int ring = litBy(world_LRing, 3.95), beam = litBy(world_LLighthouse, 3.95);
-    CHECK(ring > 200 && beam > 200, "at night the ring lit %d pixels and the beam %d", ring, beam);
-    ring = litBy(world_LRing, 3.5), beam = litBy(world_LLighthouse, 3.5);
+    for (int q = 0; q < 4; q++) {
+        int ring = litBy(world_LRing, 3.95, q * M_PI / 2), beam = litBy(world_LLighthouse, 3.95, q * M_PI / 2);
+        CHECK(ring > 200 && beam > 200, "at night, turned %d, the ring lit %d pixels and the beam %d", q, ring, beam);
+    }
+    int ring = litBy(world_LRing, 3.5, 0), beam = litBy(world_LLighthouse, 3.5, 0);
     CHECK(ring == 0 && beam == 0, "at noon the ring lit %d pixels and the beam %d", ring, beam);
 }
 
@@ -3843,6 +3931,7 @@ int main(void) {
     RUN(test_moments_budget);
     RUN(test_sky_moments);
     RUN(test_night_lights);
+    RUN(test_moments_draw);
     RUN(test_bake_independent_of_order);
     RUN(test_warm_kept_worlds);
     RUN(test_single_threaded_chunks);
