@@ -177,8 +177,11 @@ EM_JS(void, keep_awake, (int on), {
     if (on) ask();
     else if (Module.wake) Module.wake.release();
 })
-EM_JS(int, coarse_pointer, (void), { return matchMedia("(pointer: coarse)").matches ? 1 : 0; })
-EM_JS(int, reduced_motion, (void), { return matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0; })
+// a kept query stays live, and parsing a new one every frame was a percent of the frame
+EM_JS(int, coarse_pointer, (void), { return (Module.mqCoarse = Module.mqCoarse || matchMedia("(pointer: coarse)")).matches ? 1 : 0; })
+EM_JS(int, reduced_motion, (void), {
+    return (Module.mqCalm = Module.mqCalm || matchMedia("(prefers-reduced-motion: reduce)")).matches ? 1 : 0;
+})
 EM_JS(int, motion_kept, (void), {
     try { return localStorage.getItem("prowalk.motion") === "full" ? 1 : 0; } catch (e) { return 0; }
 })
@@ -393,7 +396,17 @@ static void frame(void) {
     int sw = GetRenderWidth(), sh = GetRenderHeight();
 #ifdef __EMSCRIPTEN__
     // a phone or tablet gets the screen's own shape; a desktop keeps the 480x270 picture
-    app_set_view(app, coarse_pointer() != 0, safe_inset(0), safe_inset(1), safe_inset(2), safe_inset(3));
+    // the insets cost a style read each; they change with the page's shape, and a phone may settle them a beat late
+    static int inset[4], inset_w, inset_h, inset_age;
+    if (fit_w != inset_w || fit_h != inset_h || ++inset_age >= 60) {
+        inset_w = fit_w;
+        inset_h = fit_h;
+        inset_age = 0;
+        for (int i = 0; i < 4; i++) {
+            inset[i] = safe_inset(i);
+        }
+    }
+    app_set_view(app, coarse_pointer() != 0, inset[0], inset[1], inset[2], inset[3]);
     static int motion = -1; // the menu's motion choice as the page last stored it
     if (motion < 0) {
         motion = motion_kept();
