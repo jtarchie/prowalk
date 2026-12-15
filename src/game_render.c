@@ -1037,6 +1037,33 @@ static int byRowTagged(const void *a, const void *b) {
 
 // stableSort is sort.SliceStable by row: insertion order breaks ties, as it does in Go.
 static void stableSort(gameDrawable *ds, int n) {
+    if (n < 2) {
+        return;
+    }
+    // a frame's rows span little more than the view, so counting them beats qsort shuffling whole drawables
+    int lo = ds[0].row, hi = ds[0].row;
+    for (int i = 1; i < n; i++) {
+        lo = imin(lo, ds[i].row);
+        hi = imax(hi, ds[i].row);
+    }
+    int64_t span = (int64_t)hi - lo + 1;
+    if (span <= 65536) {
+        int *at = xcalloc((size_t)span + 1, sizeof(int));
+        for (int i = 0; i < n; i++) {
+            at[ds[i].row - lo + 1]++;
+        }
+        for (int64_t r = 1; r <= span; r++) {
+            at[r] += at[r - 1];
+        }
+        gameDrawable *out = xmalloc(sizeof(gameDrawable) * (size_t)n);
+        for (int i = 0; i < n; i++) {
+            out[at[ds[i].row - lo]++] = ds[i];
+        }
+        memcpy(ds, out, sizeof(gameDrawable) * (size_t)n);
+        free(out);
+        free(at);
+        return;
+    }
     tagged *t = xmalloc(sizeof(tagged) * (size_t)(n ? n : 1));
     for (int i = 0; i < n; i++) {
         t[i] = (tagged){ds[i], i};
