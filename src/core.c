@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -272,12 +273,20 @@ int num_cpu(void) {
 #ifdef NO_THREADS
     return 1;
 #else
+    // asked several times a frame, and in a browser each sysconf is a call out to JavaScript
+    static _Atomic int known;
+    int got = atomic_load_explicit(&known, memory_order_relaxed);
+    if (got > 0) {
+        return got;
+    }
     long n = sysconf(_SC_NPROCESSORS_ONLN);
 #ifdef __EMSCRIPTEN__
     // a browser's workers are made before the first frame (PTHREAD_POOL_SIZE), so the count has a ceiling
     n = n > 8 ? 8 : n;
 #endif
-    return n < 1 ? 1 : (int)n;
+    got = n < 1 ? 1 : (int)n;
+    atomic_store_explicit(&known, got, memory_order_relaxed);
+    return got;
 #endif
 }
 
