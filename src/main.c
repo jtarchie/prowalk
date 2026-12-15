@@ -341,8 +341,12 @@ static void frame(void) {
         return;
     }
 #ifdef __EMSCRIPTEN__
+    // high-DPI raylib keeps the screen in CSS pixels, so comparing with it resized the canvas every frame
+    static int fit_w, fit_h;
     int pw = page_w(), ph = page_h();
-    if (pw != GetScreenWidth() || ph != GetScreenHeight()) {
+    if (pw != fit_w || ph != fit_h) {
+        fit_w = pw;
+        fit_h = ph;
         SetWindowSize(pw, ph);
         fit_canvas_css();
     }
