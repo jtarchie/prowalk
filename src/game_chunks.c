@@ -207,6 +207,9 @@ void game_Chunks_Evict(GameChunks *c) {
     if (c->m.len < 640) { // the prefetch ring alone is ~400 chunks; at ~60 KB each this stays near 40 MB
         return;
     }
+    if (c->frame % 16 != 0) {
+        return; // walking every slot of the map each tick was 2% of a frame, and a chunk may as well wait a moment
+    }
     VEC(gameKey) gone = {0};
     for (size_t i = 0; i < c->m.cap; i++) {
         if (map_used(&c->m, i) && c->frame - ((gameChunk **)map_val(&c->m, i))[0]->used > 90) {
