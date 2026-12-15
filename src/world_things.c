@@ -283,7 +283,7 @@ static ArtSprite *sprite(const WorldThing *t, const char *frame) {
     case world_Broadleaf:
         return art_Broadleaf(t->Var, leaves);
     case world_Conifer:
-        return art_Conifer(t->Var, false);
+        return art_Conifer(t->Var, t->Snowy); // snow on its boughs, not a rim round every tier
     case world_Bush:
         return art_Bush(t->Var, leaves);
     case world_Juniper:
@@ -368,7 +368,7 @@ ArtSprite *world_Thing_Sprite(const WorldThing *self, const char *frame) {
     ArtSprite *s = sprite(self, frame);
     if (self->Snowy && s && !world_Thing_SpriteShared(self) && self->Kind != world_Torch &&
         self->Kind != world_Campfire && self->Kind != world_Signpost && self->Kind != world_Steam &&
-        self->Kind != world_Rail) {
+        self->Kind != world_Rail && self->Kind != world_Conifer) {
         ArtSprite *capped = art_SnowCap(s);
         art_Sprite_free(s);
         return capped;

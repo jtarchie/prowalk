@@ -286,6 +286,11 @@ ArtSprite *art_Conifer(uint64_t seed, bool snowy) {
     return s;
 }
 
+// openTop says whether (x, y) is solid with open sky above it.
+static bool openTop(const Image *img, int x, int y) {
+    return x < rect_dx(img->rect) && image_at(img, x, y).a != 0 && (y == 0 || image_at(img, x, y - 1).a == 0);
+}
+
 ArtSprite *art_SnowCap(const ArtSprite *s) {
     Rect b = s->Img->rect;
     ArtSprite *out = xcalloc(1, sizeof *out);
@@ -299,6 +304,14 @@ ArtSprite *art_SnowCap(const ArtSprite *s) {
     for (int y = 0; y < rect_dy(b); y++) {
         for (int x = 0; x < rect_dx(b); x++) {
             if (image_at(s->Img, x, y).a == 0) {
+                continue;
+            }
+            int top = 1; // the solid run this pixel is in reaches up to y - top + 1
+            while (top <= 3 && y - top >= 0 && image_at(s->Img, x, y - top).a != 0) {
+                top++;
+            }
+            // snow lies only on a run of tops facing the sky: on a lone slanted edge it would become an outline
+            if (top > 3 || !((x > 0 && openTop(s->Img, x - 1, y - top + 1)) || openTop(s->Img, x + 1, y - top + 1))) {
                 continue;
             }
             for (int d = 1; d <= 3; d++) {
