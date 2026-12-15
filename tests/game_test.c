@@ -29,6 +29,16 @@ static void run(Game *g, int n, GameInput in) {
     }
 }
 
+// calls finds a sound of this kind among what the last tick queued.
+static bool called(const Game *g, uint8_t kind) {
+    for (int i = 0; i < g->Calls.len; i++) {
+        if (g->Calls.data[i].Kind == kind && g->Calls.data[i].Near > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static GameInput dir(double dx, double dy) { return (GameInput){.DX = dx, .DY = dy}; }
 
 static void test_pace(void) {
@@ -1181,6 +1191,7 @@ static void test_step_ashore(void) {
     WorldThing dk, bt;
     Game *g = dockGame(&dk, &bt);
     game_Game_Update(g, (GameInput){.Sit = true});
+    CHECK(g->Player.Rowing && called(g, sound_Board), "stepping into the boat should be heard");
     double ux = (double)(bt.WX - dk.WX), uy = dk.Var % 4 == 1 ? 1 : (double)(bt.WY - dk.WY);
     run(g, 120, dir(ux, uy)); // well out from the dock
     for (int i = 0; i < 3 * 3600 && g->Player.Rowing && strcmp(game_Game_Prompt(g), "E  step ashore") != 0; i++) {
@@ -1192,6 +1203,7 @@ static void test_step_ashore(void) {
     CHECK(!g->Player.Rowing && world_World_Depth(g->World, g->Player.X, g->Player.Y) < 0.5,
           "E by the shore: rowing %d, depth %.1f", g->Player.Rowing,
           world_World_Depth(g->World, g->Player.X, g->Player.Y));
+    CHECK(called(g, sound_Ashore), "stepping ashore should be heard");
     game_Game_free(g);
 }
 
@@ -1304,16 +1316,6 @@ static void test_dog_remembers(void) {
     CHECK(g->nknown == game_knownDogs && g->known[0].WX == 19 && g->known[game_knownDogs - 1].WX == 4,
           "kept %d, latest %d, oldest %d", g->nknown, g->known[0].WX, g->known[game_knownDogs - 1].WX);
     game_Game_free(g);
-}
-
-// calls finds a sound of this kind among what the last tick queued.
-static bool called(const Game *g, uint8_t kind) {
-    for (int i = 0; i < g->Calls.len; i++) {
-        if (g->Calls.data[i].Kind == kind && g->Calls.data[i].Near > 0) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // test_dog_calls: a dog that knows us barks once as it comes out, and huffs when E takes it along.
@@ -1869,7 +1871,7 @@ static void test_hollow_log(void) {
     g->camY = g->Player.Y;
     game_Chunks_get(g->Chunks, floor_div(first.WX, game_CS), floor_div(first.WY, game_CS));
     game_Game_Update(g, (GameInput){.Sit = true});
-    CHECK(g->Player.Sitting && g->Player.Lift != 0, "should sit on the log");
+    CHECK(g->Player.Sitting && g->Player.Lift != 0 && called(g, sound_Knock), "should sit on the log, and be heard");
     CHECK(__builtin_popcount((unsigned)turns) > 4, "logs should lie every which way: turns %x", (unsigned)turns);
     int lt;
     world_Thing_Model(&first, &lt);
@@ -2348,7 +2350,13 @@ static void test_look_up(void) {
     game_Game_Update(g, (GameInput){.Look = true});
     CHECK(p->Sitting && g->Up && g->chose && !g->Wandering, "L standing: sitting %d up %d", p->Sitting, g->Up);
     CHECK(game_Game_Look(g) == 2 && strcmp(game_Game_Prompt(g), "L  look down") == 0, "prompt %s", game_Game_Prompt(g));
-    quiet(g, 100);
+    bool seat = called(g, sound_Rustle) || called(g, sound_Creak) || called(g, sound_Knock);
+    int swells = 0;
+    for (int i = 0; i < 100; i++) {
+        game_Game_Update(g, (GameInput){0});
+        swells += called(g, sound_Swell);
+    }
+    CHECK(seat && swells == 1, "sitting down should be heard (%d), and looking up once: %d", seat, swells);
     CHECK(g->tilt >= 1, "a second and a bit later the view should be all sky: tilt %.2f", g->tilt);
     double day = g->Sky->Day;
     int view = g->View;

@@ -501,6 +501,7 @@ typedef struct {
     bool chose;            // the player sat down themselves
     bool Wide;             // the view should zoom out: a hilltop, or resting
     bool Up;               // looking up at the sky, from a seat
+    bool heardUp;          // Up as the sound last saw it, so looking up is heard once
     double tilt;           // 0 the land, 1 the sky: the view slides between them over a second
     int lookT;             // ticks since looking up was asked for; the tilt waits a moment while the skyline is traced
     int lookAfter;         // what waits for the tilt back down: game_lookStand or game_lookWander

@@ -164,6 +164,10 @@ void game_Game_look(Game *g, GameInput *in) {
     GamePlayer *p = &g->Player;
     bool press = in->Pointer && in->Down && !g->lookHeld;
     g->lookHeld = in->Pointer && in->Down;
+    if (g->Up && !g->heardUp) {
+        game_Game_heard(g, sound_Swell, p->X, p->Y); // Up is set in a few places; its first tick is heard here, once
+    }
+    g->heardUp = g->Up;
     if (!g->Up && g->tilt <= 0) {
         if (!in->Look || g->spinT > 0 || p->Wading || p->Rowing) {
             in->Look = false;

@@ -59,6 +59,7 @@ bool game_Game_board(Game *g) {
     p->turn = g->boat->turn;
     game_Player_settle(p, g->boat->X, g->boat->Y);
     g->boat->boarded = g->boat->strokes;
+    game_Game_heard(g, sound_Board, p->X, p->Y);
     p->Rowing = true;
     p->Wading = false;
     p->Moving = false;
@@ -77,6 +78,7 @@ static void disembark(Game *g, double ux, double uy) {
         }
     }
     p->Rowing = false;
+    game_Game_heard(g, sound_Ashore, p->X, p->Y);
     p->Moving = false;
     g->chose = false;
     p->pace = 0.3;

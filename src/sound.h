@@ -33,6 +33,12 @@ enum {
     sound_Quack,   // a duck
     sound_Yip,     // a fox or coyote in the dark
     sound_Croak,   // a heron put up from the shallows
+    sound_Creak,   // sitting down on a bench's slats
+    sound_Knock,   // sitting down on a hollow log
+    sound_Rustle,  // sitting down on the grass or a stone
+    sound_Board,   // stepping into the rowboat
+    sound_Ashore,  // stepping out of it onto the shore
+    sound_Swell,   // looking up at the sky
     sound_NCalls,
 };
 enum {

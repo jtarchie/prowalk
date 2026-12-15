@@ -26,9 +26,10 @@ static double rich(double turns, double h) {
 }
 
 const char *const sound_GainNames[sound_GCount] = {
-    "wind",       "rain",      "drops",     "birds",       "owl",   "crickets",  "falls",      "fire",
-    "music",      "bark",      "huff",      "caw",         "snort", "quack",     "yip",        "croak",
-    "step grass", "step path", "step sand", "step splash", "oar",   "step snow", "step plank", "step stone",
+    "wind",      "rain",        "drops",  "birds",     "owl",        "crickets",   "falls",      "fire",
+    "music",     "bark",        "huff",   "caw",       "snort",      "quack",      "yip",        "croak",
+    "creak",     "knock",       "rustle", "board",     "ashore",     "swell",      "step grass", "step path",
+    "step sand", "step splash", "oar",    "step snow", "step plank", "step stone",
 };
 
 SoundSynth *sound_New(uint64_t seed) {
@@ -294,7 +295,10 @@ static soundVoice call(SoundSynth *s, SoundCall c) {
         [sound_Bark] = {470, 330, 0.11, 0.17, 2, 0.07},   [sound_Huff] = {0, 0, 0.2, 0.07, 2, 0.14},
         [sound_Caw] = {640, 540, 0.26, 0.2, 3, 0.03},     [sound_Snort] = {0, 0, 0.24, 0, 1, 0.16},
         [sound_Quack] = {330, 270, 0.13, 0.09, 3, 0.035}, [sound_Yip] = {900, 1450, 0.08, 0.12, 3, 0.025},
-        [sound_Croak] = {175, 140, 0.42, 0, 1, 0.045},
+        [sound_Croak] = {175, 140, 0.42, 0, 1, 0.045},    [sound_Creak] = {26, 48, 0.38, 0, 1, 0.05},
+        [sound_Knock] = {150, 120, 0.3, 0, 1, 0.12},      [sound_Rustle] = {0, 0, 0.45, 0, 1, 0.1},
+        [sound_Board] = {92, 80, 0.7, 0, 1, 0.14},        [sound_Ashore] = {0, 0, 0.5, 0, 1, 0.12},
+        [sound_Swell] = {660, 990, 2.4, 0, 1, 0.07},
     };
     double k = 0.9 + 0.2 * synth_rand(s);
     soundVoice v = {.kind = vCall,
@@ -332,6 +336,27 @@ static double call_sample(SoundSynth *s, soundVoice *v, double e) {
         return (osc(v->phase) + 0.3 * osc(2 * v->phase)) * osc(e / 2);
     case sound_Croak: // a slow harsh rasp
         return rich(v->phase, 0.9) * (0.5 + 0.5 * n) * osc(e / 2);
+    case sound_Creak: { // wood sliding on wood: a train of ticks that quickens as the slats take the weight
+        double tick = 1 - (v->phase - floor(v->phase));
+        return osc(v->t * 760) * tick * tick * tick * tick * osc(e / 2) * 1.5;
+    }
+    case sound_Knock: // a hollow trunk: a low ring under a dull tap
+        v->lp += (n - v->lp) * 0.3;
+        return ((osc(v->phase) + 0.5 * osc(v->phase * 2.3)) * 0.7 + v->lp * exp(-e * 25)) * exp(-e * 6);
+    case sound_Rustle: // cloth and dry grass settling: soft crackle that fades
+        v->lp += (n - v->lp) * 0.35;
+        return (n - v->lp) * (synth_rand(s) < 0.2 ? 1.6 : 0.6) * osc(e / 2) * (1 - e);
+    case sound_Board: // the hull takes a step: a deep thunk, then the water laps against it
+        v->lp += (n - v->lp) * (0.03 + 0.05 * osc(e / 2));
+        return osc(v->phase) * exp(-e * 12) + v->lp * 2.5 * osc(e / 2);
+    case sound_Ashore: // the keel grates up the shingle
+        v->lp += (n - v->lp) * 0.2;
+        return (v->lp + (synth_rand(s) < 0.08 ? n * 0.6 : 0)) * fmin2(1, v->t * 40) * (1 - e) * 1.2;
+    case sound_Swell: { // air opening out: a breath of noise that brightens and fades, and a quiet open fifth
+        v->lp += (n - v->lp) * (0.01 + 0.06 * osc(e / 2));
+        double env = osc(e / 2);
+        return (v->lp * 2.2 + 0.25 * (osc(v->phase) + osc(v->phase * 1.5))) * env * env;
+    }
     default:
         return 0;
     }

@@ -71,6 +71,11 @@ void game_Game_sit(Game *g) {
         // on the seat's own spot: the walker is drawn after it in the same row, so in front from every side
         double x = (double)t.WX, y = (double)t.WY;
         int turn;
+        game_Game_heard(g,
+                        t.Kind == world_Bench       ? sound_Creak
+                        : t.Kind == world_HollowLog ? sound_Knock
+                                                    : sound_Rustle,
+                        x, y);
         switch (t.Kind) {
         case world_Bench:
             p->Lift = 4;
@@ -86,6 +91,8 @@ void game_Game_sit(Game *g) {
             y += 4; // lean against stones rather than perch on them
         }
         game_Player_settle(p, x, y);
+    } else {
+        game_Game_heard(g, sound_Rustle, p->X, p->Y);
     }
 }
 
