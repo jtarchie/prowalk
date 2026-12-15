@@ -151,17 +151,35 @@ static void sortClumps(clump *cl, int n) {
     }
 }
 
+// tint shifts a tree's own ramp a little toward yellow or blue-green, lighter or darker, so neighbours part in a wood.
+static ArtRamp tint(const ArtRamp *r, uint64_t seed, Color buf[8]) {
+    double hue = (art_Rand01(seed, 11, 0) - 0.5) * 0.16, val = (art_Rand01(seed, 12, 0) - 0.5) * 0.14 + 1;
+    int n = imin(r->len, 8);
+    for (int i = 0; i < n; i++) {
+        Color c = r->data[i];
+        buf[i] =
+            (Color){f2u8(c.r * (1 + hue) * val), f2u8(c.g * (1 + hue * 0.4) * val), f2u8(c.b * (1 - hue) * val), 255};
+    }
+    return (ArtRamp){buf, n};
+}
+
 static ArtSprite *broadleaf(uint64_t seed, ArtRamp leaves, double k) {
     Rand rng = rand_pcg(seed, 1);
-    int w = (int)(64 * k), h = (int)(72 * k);
+    // each tree its own: size, a crown tall and narrow or low and wide, a lean; drawn apart from rng so the rest holds
+    k *= 0.83 + art_Rand01(seed, 13, 0) * 0.34;
+    double shape = art_Rand01(seed, 14, 0), wide = 0.8 + shape * 0.4, tall = 1.2 - shape * 0.4;
+    int lean = (int)lround((art_Rand01(seed, 15, 0) - 0.5) * 6);
+    Color buf[8];
+    leaves = tint(&leaves, seed, buf);
+    int w = (int)(64 * k * fmax(1, wide)) + 2 * abs(lean), h = (int)(72 * k);
     ArtSprite *s = art_newSprite(w, h, w / 2, h - 3);
     int base = h - 3;
     int th = (int)((double)(12 + rand_intn(&rng, 6)) * k);
     trunkW(s, w / 2, base, th, k, &rng);
-    double cx = (double)(w / 2); // NOLINT(bugprone-integer-division): Go centres on float64(w/2)
-    double cy = (double)(base - th) - 12 * k;
-    double rx = (rand_float64(&rng) * 5 + 18) * k;
-    double ry = (rand_float64(&rng) * 3 + 13) * k;
+    double cx = (double)(w / 2 + lean); // NOLINT(bugprone-integer-division): Go centres on float64(w/2)
+    double cy = (double)(base - th) - 12 * k - (tall - 1) * 10 * k;
+    double rx = (rand_float64(&rng) * 5 + 18) * k * wide;
+    double ry = (rand_float64(&rng) * 3 + 13) * k * tall;
     int n = (int)((double)(18 + rand_intn(&rng, 6)) * k * k);
     clump *cl = xcalloc((size_t)n, sizeof *cl);
     for (int i = 0; i < n; i++) {
@@ -231,12 +249,16 @@ typedef struct {
 
 ArtSprite *art_Conifer(uint64_t seed, bool snowy) {
     Rand rng = rand_pcg(seed, 3);
-    ArtSprite *s = art_newSprite(40, 72, 20, 69);
+    double wide = 0.8 + art_Rand01(seed, 16, 0) * 0.4; // pines differ in girth
+    Color buf[8];
+    ArtRamp pine = tint(&art_Pine, seed, buf);
+    // drawn 4 px in from the canvas edge, so the widest pine fits and its noise lines up with the old narrower canvas
+    ArtSprite *s = art_newSprite(48, 72, 24, 69);
     int height = 44 + rand_intn(&rng, 16);
     int top = 69 - height;
     for (int y = 69 - 6; y <= 69; y++) {
         for (int x = 19; x <= 21; x++) {
-            art_Sprite_set(s, x, y, art_Ramp_At(&art_Bark, 3 - (x - 19)));
+            art_Sprite_set(s, x + 4, y, art_Ramp_At(&art_Bark, 3 - (x - 19)));
         }
     }
     int tiers = 4 + rand_intn(&rng, 2);
@@ -248,7 +270,7 @@ ArtSprite *art_Conifer(uint64_t seed, bool snowy) {
         if (i == 0) {
             y0 = top;
         }
-        ts[i] = (tier){y0, y1, rand_float64(&rng) * 1.5 + f * 13 + 4};
+        ts[i] = (tier){y0, y1, (rand_float64(&rng) * 1.5 + f * 13 + 4) * wide};
     }
     // bottom tier first; upper tiers overlap it
     for (int i = tiers - 1; i >= 0; i--) {
@@ -268,15 +290,15 @@ ArtSprite *art_Conifer(uint64_t seed, bool snowy) {
                 if ((double)y > hem - 1.5) {
                     v -= 0.35; // underside of each tier
                 }
-                Color c = art_Ramp_Pick(&art_Pine, v, x, y, 0.8);
+                Color c = art_Ramp_Pick(&pine, v, x, y, 0.8);
                 if (snowy && (double)y > hem - 4.5 && (double)y < hem - 1 && u < 0.5 &&
                     art_Rand01(seed + 2, x, y) < 0.8) {
                     c = art_Ramp_Pick(&art_Snow, 0.7 - u * 0.3, x, y, 0.6);
                 }
                 if (fabs(dx) >= hw - 0.5 && dx > 0) {
-                    c = art_Pine.data[1];
+                    c = pine.data[1];
                 }
-                art_Sprite_set(s, x, y, c);
+                art_Sprite_set(s, x + 4, y, c);
             }
         }
     }
