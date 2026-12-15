@@ -1344,7 +1344,7 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
             .y = ground(g, a->X, a->Y, vy, oy) - up,
             .row = (int)floor(vy),
             // ponytail: no shadow in the air rather than one left on the ground; draw a ground shadow if leaps look odd
-            .shadow = th.Shadow && up == 0};
+            .shadow = (th.Shadow || th.Kind == world_Heron) && up == 0}; // a wading heron's falls on the water
         vec_push(&g->ds, e);
     }
     GamePlayer *p = &g->Player;

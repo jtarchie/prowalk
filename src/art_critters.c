@@ -1,6 +1,7 @@
 // Port of go/art/critters.go: hand-drawn region maps, each region lit along its own ramp from the shared sun.
 #include "art_internal.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,6 +96,7 @@ typedef struct {
     creatureFrame frames[MAXFRAMES];
     int nframes;
     int shadow;
+    double fit;   // an animal: its shadow is this share of how wide it looks in each pose and turn, measured at start
     bool masonry; // its stone is coursed: joints are drawn on, since a model has only shapes
 } creature;
 
@@ -285,6 +287,7 @@ static void defineCreatures(void) {
     s->flat['b'] = "dcc8a0";
     s->flat['m'] = "5c4044";
     creature *c = newCreature("fox", 11);
+    c->fit = 0.5;
     c->ramps['F'] = &fur_fox;
     c->ramps['T'] = &fur_fox;
     c->ramps['C'] = &fur_cream;
@@ -293,6 +296,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("deer", 12);
+    c->fit = 0.5;
     c->ramps['D'] = &fur_deer;
     c->ramps['A'] = &fur_antler;
     c->ramps['C'] = &fur_cream;
@@ -303,6 +307,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("rabbit", 6);
+    c->fit = 0.5;
     c->ramps['R'] = &fur_rabbit;
     c->ramps['P'] = &fur_pink;
     c->ramps['C'] = &fur_cream;
@@ -310,6 +315,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "c47a82";
 
     c = newCreature("hare", 6); // the rabbit in its winter coat
+    c->fit = 0.5;
     c->ramps['R'] = &fur_cream;
     c->ramps['P'] = &fur_pink;
     c->ramps['C'] = &fur_duckW;
@@ -317,6 +323,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "c47a82";
 
     c = newCreature("goat", 10);
+    c->fit = 0.5;
     c->ramps['G'] = &fur_cream;
     c->ramps['T'] = &fur_cream;
     c->ramps['C'] = &fur_rabbit;
@@ -328,6 +335,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("bighorn", 10);
+    c->fit = 0.5;
     c->ramps['G'] = &fur_bighorn;
     c->ramps['T'] = &fur_bighorn;
     c->ramps['C'] = &fur_cream;
@@ -338,6 +346,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("ringtail", 6); // buff and grey, pale round the eyes, the tail ringed black and white
+    c->fit = 0.5;
     c->ramps['Q'] = &fur_ringtail;
     c->ramps['C'] = &fur_cream;
     c->ramps['T'] = &fur_raven;
@@ -346,6 +355,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("jackrabbit", 6); // the rabbit in desert grey-tan
+    c->fit = 0.5;
     c->ramps['R'] = &fur_jack;
     c->ramps['P'] = &fur_pink;
     c->ramps['C'] = &fur_cream;
@@ -353,6 +363,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("coyote", 11); // the fox in grey-tawny
+    c->fit = 0.5;
     c->ramps['F'] = &fur_coyote;
     c->ramps['T'] = &fur_coyote;
     c->ramps['C'] = &fur_cream;
@@ -361,6 +372,7 @@ static void defineCreatures(void) {
     c->flat['n'] = "2a1e26";
 
     c = newCreature("marmot", 5);
+    c->fit = 0.5;
     c->ramps['M'] = &fur_marmot;
     c->ramps['T'] = &fur_marmot;
     c->ramps['C'] = &fur_cream;
@@ -372,7 +384,8 @@ static void defineCreatures(void) {
     c->flat['h'] = "2a1e26";
     art_setFrame("marmot", "burrow", art_rows(ART_LIST("..ddddd..", ".ddhhhdd.", "ddhhhhhdd")));
 
-    c = newCreature("heron", 0);
+    c = newCreature("heron", 3);
+    c->fit = 0.3; // a slim one, under its body rather than its long bill
     c->ramps['W'] = &fur_duckW;
     c->ramps['B'] = &fur_bird;
     c->ramps['K'] = &fur_bird;
@@ -381,6 +394,7 @@ static void defineCreatures(void) {
     c->flat['e'] = "1a1a20";
 
     c = newCreature("squirrel", 5);
+    c->fit = 0.5;
     c->ramps['Q'] = &fur_fox;
     c->ramps['T'] = &fur_fox;
     c->ramps['C'] = &fur_cream;
@@ -427,6 +441,7 @@ static void defineCreatures(void) {
                                    "BBB.....BBBBB.....BBB", ".........BBB.........")));
 
     c = newCreature("dog", 9);
+    c->fit = 0.5;
     c->ramps['D'] = &fur_dog;
     c->ramps['T'] = &fur_dog;
     c->ramps['E'] = &fur_ear;
@@ -483,6 +498,25 @@ static void unpackFrame(const artTurns *t, const unsigned char *const *at, int i
     }
 }
 
+// fitShadow sizes a shadow to the body's width: a fox facing you sits on a narrow one, side-on on a long one.
+static void fitShadow(ArtSprite *s, double share) {
+    int x0 = INT_MAX, x1 = INT_MIN;
+    for (int y = 0; y < rect_dy(s->Img->rect); y++) {
+        for (int x = 0; x < rect_dx(s->Img->rect); x++) {
+            if (image_at(s->Img, x, y).a != 0) {
+                x0 = imin(x0, x);
+                x1 = imax(x1, x);
+            }
+        }
+    }
+    if (x0 > x1) {
+        return;
+    }
+    // never under about half the side-on width, and as deep as ever: head-on its body reaches toward the camera
+    s->ShadowRX = imax(s->ShadowRX / 2 + 1, (int)lround((x1 - x0 + 1) * share));
+    s->ShadowOX = (x0 + x1) / 2 - s->AX + 1;
+}
+
 // shadeTurned shades every pose and turn of the modelled creatures; rows under the ground line lift the anchor.
 static void shadeTurned(void) {
     for (int k = 0; k < NTURNED; k++) {
@@ -512,6 +546,9 @@ static void shadeTurned(void) {
             unpackFrame(t, at, i, grid, pitch);
             turnedSprites[k][i] = shadeRegions(&rows, c);
             turnedSprites[k][i]->AY -= t->below;
+            if (c->fit > 0) {
+                fitShadow(turnedSprites[k][i], c->fit);
+            }
         }
         free((void *)at);
         free(grid);
