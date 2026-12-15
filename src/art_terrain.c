@@ -70,9 +70,20 @@ Color art_LandColor(ArtSample s, int wx, int wy, double dx, double dy) {
         }
         return art_Ramp_Pick(&art_Sand, v, wx, wy, 0);
     }
-    case art_KRock:
-        return art_Ramp_Pick(
-            &art_Stone, (art_Noise(14, (double)wx / 6, (double)wy / 5) - 0.5) * 0.25 + lit * 0.7 + 0.55, wx, wy, 0.4);
+    case art_KRock: {
+        // warm granite: plum in shade, honey where the sun lands, with thin ledges and their lit lips across it
+        static const Color granite_[] = {ART_RGB(0x4a3a52), ART_RGB(0x695a6e), ART_RGB(0x8c7e86),
+                                         ART_RGB(0xb0a294), ART_RGB(0xd0c0a4), ART_RGB(0xeadcbc)};
+        static const ArtRamp granite = ART_RAMP_OF(granite_);
+        double v = (art_Noise(14, (double)wx / 6, (double)wy / 5) - 0.5) * 0.3 + lit * 1.3 + 0.55;
+        double ledge = art_Noise(15, (double)wx / 11, (double)wy / 1.6);
+        if (ledge > 0.74) { // a ledge's shadow, over about a sixth of the rock: twice that read busier than the grass
+            v -= 0.22;
+        } else if (ledge > 0.7) { // and its lit lip
+            v += 0.12;
+        }
+        return art_Ramp_Pick(&granite, v, wx, wy, 0.35);
+    }
     case art_KSnow:
         // broad slope light plus slow drifts; plum in shade, cream where the sun lands
         return art_Ramp_Pick(&art_Snow, (art_Noise(31, (double)wx / 7, (double)wy / 7) - 0.5) * 0.12 + lit * 1.6 + 0.66,
