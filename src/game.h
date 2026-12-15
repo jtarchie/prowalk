@@ -428,6 +428,30 @@ typedef struct {
     VEC(ArtSprite *) dead[2]; // dropped sprites outlive the frame and the hits that may still point at them
 } gameSpriteCache;
 
+// ---------- linger.c ----------
+
+// the rare moments, which share one budget: at most one seen a game day and none for a while after one is
+enum { game_mNone, game_mFawn, game_mOwl, game_mStar, game_mAurora, game_mKinds };
+#define game_momentGap (20 * 60 * 60) // real ticks after a moment is seen before another may begin
+
+typedef struct {
+    int Seen;       // 1 + the game day (noon to noon) a moment was last seen, 0 for never; saved
+    int Cool;       // real ticks before another may begin; saved
+    int Shown;      // moments seen this session, for tests and tallies
+    uint8_t kind;   // the moment seen that day, which may go on showing
+    uint8_t now;    // the moment under way, if any
+    int onScreen;   // ticks the fawn or owl has been in view without a break
+    int doeX, doeY; // the fawn's mother, by home
+    double fx, fy, fhx, fhy, fex, fey, fdist;
+    int fturn;
+    bool fmoving;
+    int towerX, towerY; // the owl's tower, by its foot
+    int upT;            // ticks the view has been fully up, for the shooting star
+    int streak;         // ticks into the shooting star, 0 when none crosses
+    bool starDone;      // one star a look
+    double aurora;      // 0 … 1 as it fades in and out
+} GameMoments;
+
 // ---------- the game ----------
 
 typedef struct {
@@ -516,6 +540,7 @@ typedef struct {
     bool Calm;             // the player asked for less motion: the view cuts instead of turning, time keeps its pace
     bool AutoLook;         // the idle walker may look up from a seat by itself; off in tests and smoke runs
     struct gameLook *look; // the stars, and the land round the walker as the sky view sees it
+    GameMoments Moments;
 } Game;
 
 Game *game_New(uint64_t seed);
@@ -561,6 +586,7 @@ typedef struct {
     int64_t At; // wall-clock seconds when it was saved; 0 in older saves
     int NDogs;  // the dogs that know us, the latest first (only their homes)
     GameKept Dogs[game_knownDogs];
+    int Moment, MomentCool; // GameMoments' Seen and Cool, so a reload neither repeats a moment nor forgets the wait
 } GameSave;
 
 GameSave game_Game_Snapshot(Game *g);

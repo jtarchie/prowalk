@@ -199,7 +199,8 @@ SoundParams game_Game_Audio(Game *g) {
             g->fallsPan = fmax(-1, fmin(1, dx / 150));
         }
     }
-    double sn = game_Game_snowing(g);
+    double sn = game_Game_snowing(g), owlPan = 0.5;
+    bool owl = game_Game_owlHeard(g, &owlPan);
     return (SoundParams){
         .Wind = fmin(1, game_Sky_Wind(g->Sky) / 2),
         .Rain = g->Sky->Now.Rain - sn,
@@ -213,7 +214,9 @@ SoundParams game_Game_Audio(Game *g) {
         .Wall = g->wall,
         .Fog = fmin(1, g->Sky->Now.Fog),
         .Dawn = fmax(0, 1 - fabs(game_Sky_TimeOfDay(g->Sky) - 0.175) / 0.035), // sunrise is 0.17
-        .Place = art_Hash(g->World->Seed + 95, floor_div((int)g->Player.X, 200), floor_div((int)g->Player.Y, 200))};
+        .Place = art_Hash(g->World->Seed + 95, floor_div((int)g->Player.X, 200), floor_div((int)g->Player.Y, 200)),
+        .Owl = owl,
+        .OwlPan = owlPan};
 }
 
 // prominence is how far the walker stands above the land around them; high means a view worth widening for.

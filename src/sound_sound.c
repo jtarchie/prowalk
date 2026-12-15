@@ -469,6 +469,9 @@ static void sample(SoundSynth *s, double *lo, double *ro) {
                         .amp = 0.05};
         v.notes = 2 + (int)(synth_rand(s) * 2);
         v.pan = synth_rand(s);
+        if (c.Owl) {
+            v.pan = c.OwlPan; // the owl on the tower in view
+        }
         voice_push(s, v);
     }
 
@@ -738,6 +741,8 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Fog += (want->Fog - s->cur.Fog) * k;
     s->cur.Dawn += (want->Dawn - s->cur.Dawn) * k;
     s->cur.Place = want->Place; // a place, not a level: nothing to glide
+    s->cur.Owl = want->Owl;
+    s->cur.OwlPan = want->OwlPan;
     double l, r;
     sample(s, &l, &r);
     s->t += dt;

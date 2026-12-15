@@ -523,6 +523,71 @@ static double heap(const double *heaps, double d) {
     return d > 0 ? heaps[imin(lookHeaps, (int)(d * (double)lookHeaps / 0.4))] : 0;
 }
 
+// aurora's curtains are worked out once a column, so each pixel is only a table lookup and a multiply.
+static void aurora(Game *g, Image *img, const struct gameLook *l, double horizon, int shift, int rows, double k) {
+    int W = rect_dx(img->rect);
+    double t = (double)g->Tick / 60, *base = xmalloc(sizeof(double) * (size_t)W * 3), *lit = base + W, *top = lit + W;
+    for (int x = 0; x < W; x++) {
+        double az = l->yaw + ((double)x - (double)W / 2) / l->f;
+        base[x] = 11 + 5 * sin(az * 2.3 + t * 0.4) + 3 * art_Noise(77, az * 3, t * 0.25);
+        double ray = 0.45 + 0.55 * art_Noise(91, az * 26 + t * 0.4, t * 0.2); // the curtains' folds, rippling
+        lit[x] = ray * ray * (0.5 + 0.5 * art_Noise(93, az * 1.2, t * 0.05)) * 0.62 * k * 6;
+        top[x] = fmin(69, 13 * log(fmax(1, lit[x] / 0.1))); // above this only a stray dither pixel would show
+    }
+    enum { span = 280 }; // a quarter degree a step, up to 70 degrees over a curtain's foot
+    const double per = 4;
+    double fall[span];
+    int tint[span][3];
+    for (int i = 0; i < span; i++) {
+        double ab = (double)i / per, hi = clamp01(ab / 22);
+        fall[i] = exp(-ab / 13);
+        tint[i][0] = (int)(70 + 150 * hi) / 6;
+        tint[i][1] = (int)(255 - 170 * hi) / 6;
+        tint[i][2] = (int)(140 + 60 * hi) / 6;
+    }
+    for (int y = 0; y < rows; y++) {
+        double salt, calt, talt, b[4];
+        rowOf(l, horizon, y + shift, &salt, &calt, &talt);
+        double alt = asin(salt) * 180 / M_PI;
+        for (int i = 0; i < 4; i++) {
+            b[i] = art_Bayer(i, y + shift);
+        }
+        uint8_t *o = img->pix + (size_t)y * (size_t)img->stride;
+        const uint8_t *m = l->mask + (size_t)y * (size_t)W;
+        for (int x = 0; x < W; x++) {
+            double ab = alt - base[x];
+            if (ab < -1.5 || ab > top[x] || m[x] == 255) {
+                continue;
+            }
+            int i = ab < 0 ? 0 : (int)(ab * per);
+            double v = (ab < 0 ? (ab + 1.5) / 1.5 : fall[i]) * lit[x] * (m[x] == 1 ? 0.35 : 1); // dimmed by cloud
+            int lv = (int)(v + b[x & 3]); // in sixths, dithered: the land's own pixel steps
+            for (int c = 0; lv > 0 && c < 3; c++) {
+                o[x * 4 + c] = (uint8_t)imin(255, o[x * 4 + c] + tint[i][c] * lv);
+            }
+        }
+    }
+    free(base);
+}
+
+// shootingStar: a short bright streak with a fading tail, across the stars in under a second.
+static void shootingStar(Game *g, Image *img, const struct gameLook *l, int rows) {
+    int W = rect_dx(img->rect);
+    uint64_t h = art_Hash(g->World->Seed + 137, (int)floor(g->Sky->Day + 0.5), g->Moments.upT / 600);
+    double u = (double)g->Moments.streak / 48, fade = u < 0.8 ? 1 : (1 - u) / 0.2;
+    double vx = (h & 1 ? 170 : -170) * (0.8 + 0.4 * (double)(h >> 8 & 255) / 255), vy = 50 + (double)(h >> 16 & 31);
+    double x0 = W * (0.25 + 0.5 * (double)(h >> 24 & 255) / 255),
+           y0 = rows * (0.08 + 0.2 * (double)(h >> 32 & 255) / 255);
+    double hx = x0 + vx * u, hy = y0 + vy * u, len = hypot(vx, vy);
+    static const double head[3] = {255, 255, 255}, tail[3] = {255, 250, 230};
+    for (int k = 1; k < 26; k++) {
+        double f = (double)k / 26;
+        glint(img, l->mask, W, rows, (int)lround(hx - vx / len * 26 * f), (int)lround(hy - vy / len * 26 * f), tail,
+              fade * (1 - f) * (1 - f));
+    }
+    glint(img, l->mask, W, rows, (int)lround(hx), (int)lround(hy), head, fade);
+}
+
 // only rows shift..shift+rows-1 of the sky view are painted, at the frame's top: the tilt shows the rest as land
 static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows, double up) {
     int W = rect_dx(img->rect), H = rect_dy(img->rect);
@@ -842,6 +907,9 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
             put(o, R + (fogl - R) * fog, G + (fogl - G) * fog, B + (fogl + 6 - B) * fog);
         }
     }
+    if (g->Moments.aurora > 0) {
+        aurora(g, img, l, horizon, shift, rows, g->Moments.aurora * clamp01((-deg - 8) / 6) * (1 - grey) * (1 - fog));
+    }
     // stars come out as the sun sinks, the brightest first
     for (int i = 0; starA > 0 && i < lookStars; i++) {
         const lookStar *s = &l->stars[i];
@@ -873,6 +941,9 @@ static void drawSky(Game *g, Image *img, struct gameLook *l, int shift, int rows
             glint(img, l->mask, W, rows, x, y + 1, c, a);
             glint(img, l->mask, W, rows, x, y - 1, c, a);
         }
+    }
+    if (g->Moments.streak > 0) {
+        shootingStar(g, img, l, rows);
     }
     // the sun: a hard pixel disc, redder low down, hidden by land, cloud, rain and fog
     double cx, cy, sun = (1 - grey) * (1 - fog);

@@ -35,6 +35,8 @@ GameSave game_Game_Snapshot(Game *g) {
     }
     GameSave s = {
         .Seed = g->World->Seed, .X = x, .Y = y, .Day = g->Sky->Day, .Weather = g->Sky->Target, .View = g->View};
+    s.Moment = g->Moments.Seen;
+    s.MomentCool = g->Moments.Cool;
     if (g->boat != NULL) {
         const GameBoat *b = g->boat;
         s.HasBoat = true;
@@ -99,6 +101,8 @@ Game *game_Resume(GameSave s) {
         g->yaw = (double)s.View * M_PI / 2;
     }
     game_Game_settleCamera(g);
+    g->Moments.Seen = imax(0, s.Moment);
+    g->Moments.Cool = imax(0, imin(game_momentGap, s.MomentCool));
     if (s.Weather >= 0 && s.Weather < game_nweathers) {
         g->Sky->Target = s.Weather;
         g->Sky->Now = game_weathers[s.Weather];
@@ -241,12 +245,15 @@ bool game_MarshalSave(GameSave s, char *buf, size_t n) {
             snprintf(dogs + o, sizeof dogs - (size_t)o, "]");
         }
     }
-    char at[32] = "";
+    char at[32] = "", moment[48] = "";
     if (s.At > 0) {
         snprintf(at, sizeof at, ",\"at\":%" PRId64, s.At);
     }
-    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s%s%s}", s.Seed, x,
-                     y, day, s.Weather, boat, dog, view, at, dogs);
+    if (s.Moment != 0 || s.MomentCool != 0) { // left out until a moment is seen, as view and at are
+        snprintf(moment, sizeof moment, ",\"moment\":%d,\"cool\":%d", s.Moment, s.MomentCool);
+    }
+    int w = snprintf(buf, n, "{\"seed\":%" PRIu64 ",\"x\":%s,\"y\":%s,\"day\":%s,\"weather\":%d%s%s%s%s%s%s}", s.Seed,
+                     x, y, day, s.Weather, boat, dog, view, at, moment, dogs);
     return w > 0 && (size_t)w < n;
 }
 
@@ -589,6 +596,10 @@ static bool saveField(parser *ps, const char *key, void *ctx, bool *bad) {
         ok = readKept(ps, &s->HasDog, &s->Dog);
     } else if (strcasecmp(key, "view") == 0) {
         ok = readInt(ps, &s->View);
+    } else if (strcasecmp(key, "moment") == 0) {
+        ok = readInt(ps, &s->Moment);
+    } else if (strcasecmp(key, "cool") == 0) {
+        ok = readInt(ps, &s->MomentCool);
     } else if (strcasecmp(key, "dogs") == 0) {
         ok = readDogs(ps, s);
     } else if (strcasecmp(key, "at") == 0) {

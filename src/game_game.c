@@ -214,6 +214,7 @@ void game_Game_Update(Game *g, GameInput in) {
     game_Chunks_Evict(g->Chunks);
     game_Game_updateCharacters(g);
     game_Game_updateFlock(g);
+    game_Game_moments(g);
     // soft camera: trails the walker so motion feels unhurried
     g->camX = (g->Player.X - g->camX) * 0.08 + g->camX;
     g->camY = (g->Player.Y - g->camY) * 0.08 + g->camY;

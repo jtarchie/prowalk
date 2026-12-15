@@ -169,4 +169,10 @@ void game_Game_rain(Game *g, Image *img);
 void game_Game_grade(Game *g, Image *img, const gameLight *lights, int n);
 void game_Game_fireflies(Game *g, Image *img, int ox, int oy);
 
+// ---------- game_linger.c ----------
+void game_Game_moments(Game *g);
+bool game_Game_owlHeard(Game *g, double *pan); // the owl on its tower is in view: where across the frame it sits
+void game_Game_lingerSprites(Game *g, int ox, int oy); // the fawn and the owl, among the frame's sprites
+void game_Game_lingerLights(Game *g, Image *img, const ArtDepth *d, int ox, int oy); // after the grade: glow, beam
+
 #endif

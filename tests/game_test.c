@@ -3723,9 +3723,93 @@ static void test_rare_place_animals(void) {
     CHECK(n == 0, "%d herons at the wreck in the afternoon", n);
 }
 
+// test_moments_budget: a rare moment counts once it has been on screen two seconds; then no other counts that day, nor
+// for twenty minutes, and the budget survives a save.
+static void test_moments_budget(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark t = findPlace(g, world_LTower);
+    standAt(g, t.X + 10, t.Y + 40);
+    g->Sky->Day = 3.95;
+    g->Sky->Speed = 0;
+    game_Game_Warm(g, 480, 270);
+    GameMoments *m = &g->Moments;
+    m->now = game_mOwl;
+    m->towerX = (int)t.X;
+    m->towerY = (int)t.Y;
+    for (int i = 0; i < 119; i++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(m->Shown == 0, "an owl counted after %d ticks on screen", 119);
+    game_Game_Update(g, (GameInput){0});
+    CHECK(m->Shown == 1 && m->Cool == game_momentGap && m->kind == game_mOwl, "the owl seen for 2 s: %d shown",
+          m->Shown);
+    double pan;
+    CHECK(game_Game_owlHeard(g, &pan) && pan > 0.2 && pan < 0.8, "the owl in view is not heard from it (pan %.2f)",
+          pan);
+    m->now = game_mStar; // a second moment the same night, seen: it does not count
+    m->streak = 1;
+    for (int i = 0; i < 200; i++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(m->Shown == 1 && m->now != game_mStar, "a second moment counted the same day: %d", m->Shown);
+    m->now = game_mNone;
+    g->Sky->Day = 4.95; // the next night, but within twenty minutes: nothing begins
+    for (int i = 0; i < 300; i++) {
+        game_Game_Update(g, (GameInput){0});
+        CHECK(m->now == game_mNone, "moment %d began %d ticks into the wait", m->now, i);
+    }
+    char buf[4096];
+    GameSave o = {0};
+    CHECK(game_MarshalSave(game_Game_Snapshot(g), buf, sizeof buf) && game_UnmarshalSave(buf, strlen(buf), &o),
+          "save failed: %s", buf);
+    Game *h = game_Resume(o);
+    CHECK(h->Moments.Seen == m->Seen && h->Moments.Cool == m->Cool, "the budget was not saved: %s", buf);
+    game_Game_free(h);
+    int owls = 0;
+    m->Cool = 0;
+    for (int d = 5; d < 25; d++) { // with the wait over, some nights bring the owl back to its tower, and some do not
+        g->Sky->Day = d + 0.95;
+        m->now = game_mNone;
+        game_Game_Update(g, (GameInput){0});
+        owls += m->now == game_mOwl;
+        m->Seen = 0;
+    }
+    CHECK(owls > 4 && owls < 18, "an owl on %d of 20 nights", owls);
+    game_Game_free(g);
+    GameSave fresh = {.Seed = 7};
+    CHECK(game_MarshalSave(fresh, buf, sizeof buf) && strstr(buf, "moment") == NULL, "an empty budget written: %s",
+          buf);
+}
+
+// test_sky_moments: a clear night's look up brings a shooting star after a while, never before the view is fully up.
+static void test_sky_moments(void) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    g->AutoLook = false;
+    g->Sky->Day = 3.0;
+    g->Sky->Speed = 0;
+    g->Sky->Target = 0;
+    g->Sky->Now = game_weathers[0];
+    g->Sky->hold = 1 << 28;
+    game_Game_Update(g, (GameInput){.Look = true});
+    int up = -1, star = -1;
+    for (int i = 0; i < 60 * 60 && star < 0; i++) {
+        game_Game_Update(g, (GameInput){0});
+        up = up < 0 && g->tilt >= 1 ? i : up;
+        star = g->Moments.streak > 0 ? i : star;
+    }
+    CHECK(up > 0 && star > up + 20 * 60 - 2 && star <= up + 40 * 60, "the view was up at %d and a star crossed at %d",
+          up, star);
+    CHECK(g->Moments.Shown == 1, "%d moments counted for one star", g->Moments.Shown);
+    game_Game_free(g);
+}
+
 int main(void) {
     RUN(test_pace);
     RUN(test_rare_place_animals);
+    RUN(test_moments_budget);
+    RUN(test_sky_moments);
     RUN(test_bake_independent_of_order);
     RUN(test_warm_kept_worlds);
     RUN(test_single_threaded_chunks);

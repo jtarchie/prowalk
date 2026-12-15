@@ -1421,6 +1421,7 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     wk.x += (int)round(slx);
     wk.y += (int)round(sly * art_Squash);
     vec_push(&g->ds, wk);
+    game_Game_lingerSprites(g, ox, oy);
     for (int i = 0; hazy && i < g->ds.len; i++) {
         gameDrawable *e = &g->ds.data[i];
         e->haze = hazeOf(g->camZ, (double)e->row * art_Squash - (double)(oy + e->y), hazeMost(g)); // by its ground
@@ -1495,6 +1496,7 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     if (lit) {
         game_Game_windows(img, g->lights.data + 1, g->lights.len - 1);
     }
+    game_Game_lingerLights(g, img, d, ox, oy);
     lap(r, game_StGrade, &tm);
     game_Game_starsShine(g, img);
     game_Game_fireflies(g, img, ox, oy);
