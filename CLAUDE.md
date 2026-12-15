@@ -48,6 +48,12 @@ where phones matter most. README.md has setup, controls and the full list of mak
   for something with a facing, and build anything else from separate flat things, which turn with the view for free.
 - Rare places (`world_LRuin` onward in `world.h`) take a cairn's spot where the land suits them; `rarePlace` in
   `src/world_landmarks.c` picks. Ground they lay down (paving, a pool) is painted at bake by `placeFloor`.
+  A place's own animals know it (`GameActor.place`, found at wake): den foxes and orchard deer come to a still walker
+  (`trust`), wreck herons wake only at dawn.
+- `src/game_linger.c`: the rare moments (fawn, owl on a tower, shooting star, aurora; the sky two are drawn in
+  `game_look.c`) and their one budget, counted only when a moment is seen and picked by a hash of seed and day, never
+  the shared dice. Also the mushroom ring's glow and the lighthouse beam, drawn after the grade; the beam is depth
+  tested against the frame's sprites, since the depth buffer holds only the land.
 
 ## 3D sprites
 

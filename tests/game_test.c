@@ -3805,11 +3805,44 @@ static void test_sky_moments(void) {
     game_Game_free(g);
 }
 
+// litBy counts the pixels the rare places' own lights brighten in a frame drawn at a place and hour.
+static int litBy(WorldLKind kind, double day) {
+    Game *g = game_New(7);
+    g->Wandering = false;
+    WorldLandmark l = findPlace(g, kind);
+    bool shore = kind == world_LLighthouse;
+    standAt(g, (shore ? l.FX : l.X) - 20, (shore ? l.FY : l.Y) + 40);
+    g->Sky->Day = day;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    pinDraw(g, r);
+    size_t n = (size_t)r->Img->stride * 270;
+    uint8_t *was = xmalloc(n);
+    memcpy(was, r->Img->pix, n);
+    int ox = (int)round(g->camX) - 240, oy = (int)round(g->camY * art_Squash - g->camZ) - 135, lit = 0;
+    game_Game_lingerLights(g, r->Img, r->depth, ox, oy); // once more: what it adds shows as the difference
+    for (size_t i = 0; i < n; i++) {
+        lit += r->Img->pix[i] > was[i];
+    }
+    free(was);
+    game_Renderer_free(r);
+    game_Game_free(g);
+    return lit;
+}
+
+// test_night_lights: the mushroom ring glows and the lighthouse beam turns at night, and neither shows by day.
+static void test_night_lights(void) {
+    int ring = litBy(world_LRing, 3.95), beam = litBy(world_LLighthouse, 3.95);
+    CHECK(ring > 200 && beam > 200, "at night the ring lit %d pixels and the beam %d", ring, beam);
+    ring = litBy(world_LRing, 3.5), beam = litBy(world_LLighthouse, 3.5);
+    CHECK(ring == 0 && beam == 0, "at noon the ring lit %d pixels and the beam %d", ring, beam);
+}
+
 int main(void) {
     RUN(test_pace);
     RUN(test_rare_place_animals);
     RUN(test_moments_budget);
     RUN(test_sky_moments);
+    RUN(test_night_lights);
     RUN(test_bake_independent_of_order);
     RUN(test_warm_kept_worlds);
     RUN(test_single_threaded_chunks);
