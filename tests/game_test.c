@@ -1953,6 +1953,55 @@ static int lum(const Image *img, int x, int y) {
     return (int)c.r + (int)c.g;
 }
 
+// test_mushroom_dream: standing still in a ring after dark dreams; the idle walker never does; walking out ends it.
+static void test_mushroom_dream(void) {
+    Game *g = NULL;
+    WorldLandmark ring = {0};
+    for (uint64_t seed = 1; seed < 40 && ring.Kind != world_LRing; seed++) {
+        game_Game_free(g);
+        g = game_New(seed);
+        for (int cy = -10; cy <= 10 && ring.Kind != world_LRing; cy++) {
+            for (int cx = -10; cx <= 10 && ring.Kind != world_LRing; cx++) {
+                ring = world_World_Landmark(g->World, cx, cy);
+            }
+        }
+    }
+    CHECK(ring.Kind == world_LRing, "no mushroom ring found");
+    g->Sky->Day = 0.95;
+    GameRenderer *r = game_NewRenderer(480, 270);
+    for (int pass = 0; pass < 2; pass++) { // first the idle walker stands there, then the player
+        g->Wandering = pass == 0;
+        g->Player.X = g->camX = ring.X - 30;
+        g->Player.Y = g->camY = ring.Y - 24;
+        for (int k = 0; k < 12 * 60; k++) {
+            if (pass == 0) {
+                g->Wandering = true;
+                g->Player.X = ring.X - 30, g->Player.Y = ring.Y - 24;
+            }
+            game_Game_Update(g, (GameInput){0});
+        }
+        CHECK((g->dreamT > 0) == (pass == 1), "pass %d: dream %d", pass, g->dreamT);
+    }
+    for (int k = 0; k < 6 * 60; k++) {
+        game_Game_Update(g, (GameInput){0});
+    }
+    CHECK(g->dream > 0.99 && game_Game_Audio(g).Dream > 0.99, "the dream should be full after it fades in: %.2f",
+          g->dream);
+    game_Game_Draw(g, r);
+    game_Game_Draw(g, r); // a second frame trails the first
+    g->Calm = true;
+    game_Game_Draw(g, r);
+    g->Calm = false;
+    for (int k = 0; k < 15 * 60; k++) {
+        game_Game_Update(g, (GameInput){.DX = 1});
+    }
+    CHECK(g->dream == 0 && g->dreamT == 0, "walking out should end it: %.2f, %d", g->dream, g->dreamT);
+    game_Game_Draw(g, r);
+    CHECK(g->dreamLast == NULL, "the trail's frame should go with the dream");
+    game_Renderer_free(r);
+    game_Game_free(g);
+}
+
 static void test_lit_landmarks(void) {
     Game *g = game_New(7);
     g->Wandering = false;
@@ -4094,6 +4143,7 @@ int main(void) {
     RUN(test_detour_around_water);
     RUN(test_held_directions_keep_going);
     RUN(test_lit_landmarks);
+    RUN(test_mushroom_dream);
     RUN(test_hollow_log);
     RUN(test_click_to_walk);
     RUN(test_hold_to_steer);

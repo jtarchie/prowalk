@@ -213,6 +213,7 @@ SoundParams game_Game_Audio(Game *g) {
         .Wood = g->wood,
         .Wall = g->wall,
         .Fog = fmin(1, g->Sky->Now.Fog),
+        .Dream = g->dream,
         .Dawn = fmax(0, 1 - fabs(game_Sky_TimeOfDay(g->Sky) - 0.175) / 0.035), // sunrise is 0.17
         .Place = art_Hash(g->World->Seed + 95, floor_div((int)g->Player.X, 200), floor_div((int)g->Player.Y, 200)),
         .Owl = owl,

@@ -544,6 +544,10 @@ typedef struct {
     bool AutoLook;         // the idle walker may look up from a seat by itself; off in tests and smoke runs
     struct gameLook *look; // the stars, and the land round the walker as the sky view sees it
     GameMoments Moments;
+    double dream;     // 0 … 1: the mushroom ring's dream, fading in and out
+    int dreamT;       // ticks into the dream, 0 when none
+    int dreamStill;   // ticks the player has stood still in a ring after dark
+    Image *dreamLast; // the last dreamed frame, for the trails
 } Game;
 
 Game *game_New(uint64_t seed);

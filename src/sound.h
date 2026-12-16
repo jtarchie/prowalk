@@ -16,6 +16,7 @@ typedef struct {
     double Wall;            // a tall wall of dry rock close by: where a canyon wren sings
     double Fog;             // mist: what is far off comes muffled and fainter
     double Dawn;            // 0..1 through the hour or so round sunrise: the dawn chorus
+    double Dream;           // the mushroom ring's dream: the music's tape warps and its pitch floats
     uint64_t Place;         // which patch of land: its birds sing their own songs, the same each time you pass
     bool Owl;               // an owl sits in view: the night's owl calls come from it
     double OwlPan;          // and where it sits across the stereo field

@@ -1629,6 +1629,7 @@ void game_Game_drawLand(Game *g, GameRenderer *r) {
     lap(r, game_StGrade, &tm);
     game_Game_starsShine(g, img);
     game_Game_fireflies(g, img, ox, oy);
+    game_Game_dreamDraw(g, img);
     game_Game_drawPointer(g, img, ox, oy);
     lap(r, game_StOverlay, &tm);
 }

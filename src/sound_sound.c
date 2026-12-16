@@ -252,7 +252,8 @@ static void music(SoundSynth *s, double *lo, double *ro) {
         music_eighth(s, s->eighth++);
         s->nextEighth += eighthS * (1 + 0.15 * s->cur.Night); // 80 bpm by day, about 70 at night
     }
-    double wob = 1 + 0.0025 * osc(0.37 * s->t) + 0.0008 * osc(2.9 * s->t); // tape wow and flutter
+    double dr = s->cur.Dream; // in the dream the tape warps deep and the whole band sags and floats
+    double wob = 1 + (0.0025 + 0.012 * dr) * osc(0.37 * s->t) + 0.0008 * osc(2.9 * s->t) + 0.03 * dr * osc(0.06 * s->t);
     double ml = 0, mr = 0;
     for (int i = 0; i < sound_Notes; i++) {
         soundNote *v = &s->notes[i];
@@ -747,6 +748,7 @@ static void frame(SoundSynth *s, const SoundParams *want, bool muted, float *out
     s->cur.Wall += (want->Wall - s->cur.Wall) * k;
     s->cur.Fog += (want->Fog - s->cur.Fog) * k;
     s->cur.Dawn += (want->Dawn - s->cur.Dawn) * k;
+    s->cur.Dream += (want->Dream - s->cur.Dream) * k;
     s->cur.Place = want->Place; // a place, not a level: nothing to glide
     s->cur.Owl = want->Owl;
     s->cur.OwlPan = want->OwlPan;

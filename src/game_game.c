@@ -31,6 +31,7 @@ void game_Game_free(Game *g) {
     if (!g) {
         return;
     }
+    image_free(g->dreamLast);
     game_Chunks_free(g->Chunks);
     world_World_free(g->World);
     game_spriteCache_free(g->sprites);
@@ -215,6 +216,7 @@ void game_Game_Update(Game *g, GameInput in) {
     game_Game_updateCharacters(g);
     game_Game_updateFlock(g);
     game_Game_moments(g);
+    game_Game_dream(g);
     // soft camera: trails the walker so motion feels unhurried
     g->camX = (g->Player.X - g->camX) * 0.08 + g->camX;
     g->camY = (g->Player.Y - g->camY) * 0.08 + g->camY;
