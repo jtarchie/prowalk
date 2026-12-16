@@ -82,19 +82,49 @@ static void test_music_plays(void) {
     sound_Synth_free(bare);
 }
 
-// test_music_rests: a piece ends and the world is heard alone for a while, before the next.
-static void test_music_rests(void) {
-    SoundSynth *s = sound_New(3), *bare = sound_New(3);
-    bare->MusicOff = true;
-    s->playBars = 1;
-    double r, pk, rb, pkb;
-    rms(s, 6, &r, &pk); // the last bar, then the rest begins and the tails fade
-    rms(s, 8, &r, &pk);
-    rms(bare, 6, &rb, &pkb);
-    rms(bare, 8, &rb, &pkb);
-    fprintf(stderr, "  resting rms %.3f, bare %.3f, rest %d bars\n", r, rb, s->restBars);
-    CHECK(s->restBars > 0 && r < rb * 1.1, "the music should rest: %d bars, rms %.3f against %.3f", s->restBars, r, rb);
+// test_music_never_rests: songs follow one another with sound in every bar, and each is reached in turn.
+static void test_music_never_rests(void) {
+    SoundSynth *s = sound_New(3);
+    bool seen[sound_NSongs] = {0};
+    int silent = 0;
+    for (int bar = 0; bar < 60; bar++) {
+        if (s->playBars > 3) {
+            s->playBars = 3; // hurry the songs round
+        }
+        double r, pk;
+        rms(s, 3, &r, &pk);
+        int live = 0;
+        for (int i = 0; i < sound_Notes; i++) {
+            live += s->notes[i].live;
+        }
+        silent += live == 0;
+        seen[s->song] = true;
+        CHECK(pk <= 0.6, "song %s peaked %.3f", sound_SongNames[s->song], pk);
+    }
+    CHECK(silent == 0, "%d bars had no music", silent);
+    for (int i = 0; i < sound_NSongs; i++) {
+        CHECK(seen[i], "song %s never played", sound_SongNames[i]);
+    }
     sound_Synth_free(s);
+}
+
+// test_songs_chosen: a song the player picks starts within a bar, stays, and is heard over the bed.
+static void test_songs_chosen(void) {
+    SoundSynth *bare = sound_New(3);
+    bare->MusicOff = true;
+    double rb, pkb;
+    rms(bare, 20, &rb, &pkb);
+    for (int k = 0; k < sound_NSongs; k++) {
+        SoundSynth *s = sound_New(3);
+        s->Song = k;
+        s->playBars = 2;
+        double r, pk;
+        rms(s, 20, &r, &pk);
+        fprintf(stderr, "  %-7s rms %.3f peak %.3f (bare %.3f)\n", sound_SongNames[k], r, pk, rb);
+        CHECK(s->song == k && r >= rb * 1.3 && pk <= 0.6, "song %s: playing %d, rms %.3f", sound_SongNames[k], s->song,
+              r);
+        sound_Synth_free(s);
+    }
     sound_Synth_free(bare);
 }
 
@@ -378,7 +408,8 @@ typedef struct {
 int main(void) {
     RUN(test_levels);
     RUN(test_music_plays);
-    RUN(test_music_rests);
+    RUN(test_music_never_rests);
+    RUN(test_songs_chosen);
     RUN(test_music_back_on);
     RUN(test_seeds_differ);
     RUN(test_music_follows_the_world);

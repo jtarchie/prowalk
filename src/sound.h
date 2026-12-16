@@ -78,12 +78,16 @@ typedef struct {
     double base, ph; // the cricket's own pace, and how far into this chirp's period it is
 } soundCricket;
 
-#define sound_Notes 32
+#define sound_Notes 48
+
+// The songs the music loops through, in order; sound_SongNames says each in a word for the menu.
+enum { sound_Lofi, sound_Jazz, sound_Ballad, sound_Bossa, sound_NSongs };
+extern const char *const sound_SongNames[sound_NSongs];
 
 // soundNote is one note of the music: phase, pitch, age, and a loudness that decays by k each sample.
 typedef struct {
     uint8_t kind;
-    bool live, released;
+    bool live, released, cut; // cut: a held note let go at once, as a sax player breathes or a bass walks on
     double ph, f, t, amp, pan, dec, k;
 } soundNote;
 
@@ -115,6 +119,7 @@ typedef struct {
     // ponytail: unsynchronised like Go's, a missed toggle frame is harmless; make it _Atomic if TSan complains
     bool Muted;
     bool MusicOff;          // ambience alone: tests weigh a footstep against the bare bed
+    _Atomic int Song;       // which song plays, or -1 to loop through them all; read once a bar
     _Atomic uint32_t Reads; // blocks rendered: the page watches it to notice the browser's audio has died
     // ponytail: written by the game thread, read by the audio thread unlocked; a torn float for one sample is inaudible
     double Gain[sound_GCount];
@@ -131,8 +136,9 @@ typedef struct {
     soundNote notes[sound_Notes];
     int eighth, chord, lead;
     double nextEighth; // when the next eighth sounds: the tempo slows at night, so it can't be eighth * length
-    int playBars;      // bars of this piece left; at 0 the music rests for restBars, ambience alone
-    int restBars;
+    int playBars;      // bars of this song left before the next; the music never rests
+    int song;          // the song playing now
+    uint64_t drng;     // the drums' and breath's own noise, so they never shift the world's dice
     double mlpL, mlpR; // the music's tape filter
     double fogL, fogR; // the mist's filter on far sounds
     // the woods' echo: three damped combs, their lengths prime so they never ring together

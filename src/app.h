@@ -30,6 +30,7 @@ typedef enum {
     PK_COMMA,  // < turns the view one way
     PK_PERIOD, // > turns it the other
     PK_L,      // look up at the sky, and back down
+    PK_J,      // the next song
     PK_COUNT
 } AppKey;
 

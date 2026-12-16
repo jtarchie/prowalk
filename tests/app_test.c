@@ -144,6 +144,15 @@ static void test_key_notes(void) {
     CHECK(strcmp(game_Game_Note(g), "sound  on") == 0 && !s->Muted && !s->MusicOff, "M a third time said %s",
           game_Game_Note(g));
     in.pressed[PK_M] = false;
+    for (int k = 0; k <= sound_NSongs; k++) { // J walks every song alone, then all of them again
+        in.pressed[PK_J] = true;
+        app_update(a, &in);
+        in.pressed[PK_J] = false;
+        app_update(a, &in);
+        const char *want = k < sound_NSongs ? sound_SongNames[k] : "all songs";
+        CHECK(strstr(game_Game_Note(g), want) && s->Song == (k < sound_NSongs ? k : -1), "J said %s",
+              game_Game_Note(g));
+    }
     in.pressed[PK_N] = true;
     app_update(a, &in);
     CHECK(strncmp(game_Game_Note(g), "weather  ", 9) == 0, "N said %s", game_Game_Note(g));

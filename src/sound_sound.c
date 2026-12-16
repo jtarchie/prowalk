@@ -43,6 +43,8 @@ SoundSynth *sound_New(uint64_t seed) {
     s->rng = (z ^ (z >> 31)) | 1;
     s->lead = 4;                                  // the melody starts mid-scale with room to wander either way
     s->playBars = 60 + (int)(synth_rand(s) * 30); // a walk opens with music
+    s->Song = -1;
+    s->drng = s->rng ^ 0xD1B54A32D192ED03ULL;
     for (int i = 0; i < 3; i++) {
         s->crickets[i].f = 3200 + synth_rand(s) * 600;
         s->crickets[i].base = 0.7 + synth_rand(s) * 0.6;
@@ -156,24 +158,85 @@ static double step_dur(SoundGround g) {
 
 static void voice_push(SoundSynth *s, soundVoice v) { vec_push(&s->voices, v); }
 
-enum { nPad, nKeys, nLead, nBass };
+enum { nPad, nKeys, nLead, nBass, nSax, nKick, nBrush, nRide, nRim };
 
 // 80 bpm, chosen so a full-pace footstep (18 px at 48 px/s) lands once per eighth
 static const double eighthS = 0.375;
 
-// bass note then four pad notes, all inside A minor so no change of chord jars
-static const int chords[6][5] = {
-    {45, 60, 64, 67, 71}, // Am9
-    {41, 57, 60, 64, 67}, // Fmaj9
-    {38, 53, 57, 60, 64}, // Dm9
-    {48, 55, 59, 60, 64}, // Cmaj7
-    {40, 55, 59, 62, 64}, // Em7
-    {43, 57, 59, 62, 67}, // Gadd9
+// soundSong drums are eighth-note bit patterns; every song keeps the footstep's 80 bpm, so only feel changes
+typedef struct {
+    int chords[6][5];
+    int nChords;
+    bool turnaround; // chords go round in order, as a jazz tune does, instead of by dice
+    int scale[9];
+    uint8_t lead; // nLead (electric piano) or nSax
+    int leadUp;   // semitones the melody sits above the scale as written
+    uint8_t kick, brush, ride, rim;
+    uint8_t bass;    // 0 roots as lofi plays them, 1 a walking bass on the beats, 2 bossa root and fifth
+    double swing;    // seconds the off-beats land late
+    double leadOdds; // the chance of a melody note on any eighth
+} soundSong;
+
+const char *const sound_SongNames[sound_NSongs] = {"lofi", "jazz", "ballad", "bossa"};
+
+static const soundSong songs[sound_NSongs] = {
+    [sound_Lofi] = {.chords = {{45, 60, 64, 67, 71},  // Am9, all inside A minor so no change of chord jars
+                               {41, 57, 60, 64, 67},  // Fmaj9
+                               {38, 53, 57, 60, 64},  // Dm9
+                               {48, 55, 59, 60, 64},  // Cmaj7
+                               {40, 55, 59, 62, 64},  // Em7
+                               {43, 57, 59, 62, 67}}, // Gadd9
+                    .nChords = 6,
+                    .scale = {57, 60, 62, 64, 67, 69, 72, 74, 76},
+                    .lead = nLead,
+                    .leadUp = 12,
+                    .swing = 0.05,
+                    .leadOdds = 0.28},
+    [sound_Jazz] = {.chords = {{43, 58, 62, 65, 69},  // Gm9: a ii V I vi in F, smooth-jazz voicings
+                               {36, 52, 58, 62, 69},  // C13
+                               {41, 57, 60, 64, 67},  // Fmaj9
+                               {38, 53, 57, 60, 64}}, // Dm9
+                    .nChords = 4,
+                    .turnaround = true,
+                    .scale = {60, 62, 65, 67, 69, 72, 74, 77, 79},
+                    .lead = nSax,
+                    .kick = 0x21,
+                    .brush = 0x44,
+                    .ride = 0xDD, // ding, ding-a ding, ding-a
+                    .bass = 1,
+                    .swing = 0.08,
+                    .leadOdds = 0.3},
+    [sound_Ballad] = {.chords = {{39, 55, 58, 62, 65},  // Ebmaj9: a slow sax ballad
+                                 {36, 51, 55, 58, 62},  // Cm9
+                                 {44, 55, 60, 63, 67},  // Abmaj7
+                                 {46, 56, 60, 63, 65}}, // Bb7sus
+                      .nChords = 4,
+                      .turnaround = true,
+                      .scale = {55, 58, 60, 63, 65, 67, 70, 72, 75},
+                      .lead = nSax,
+                      .kick = 0x01,
+                      .brush = 0x44,
+                      .ride = 0x11,
+                      .swing = 0.06,
+                      .leadOdds = 0.22},
+    [sound_Bossa] = {.chords = {{38, 54, 57, 61, 64},  // Dmaj9, straight eighths
+                                {47, 57, 62, 66, 69},  // Bm7
+                                {40, 55, 59, 62, 66},  // Em9
+                                {45, 55, 61, 66, 71}}, // A13
+                     .nChords = 4,
+                     .turnaround = true,
+                     .scale = {62, 64, 66, 69, 71, 74, 76, 78, 81},
+                     .lead = nLead,
+                     .kick = 0x99,
+                     .rim = 0x49,  // the clave's three over the bar
+                     .ride = 0xFF, // a shaker
+                     .bass = 2,
+                     .leadOdds = 0.26},
 };
-static const int penta[] = {57, 60, 62, 64, 67, 69, 72, 74, 76};
 
 static void note_play(SoundSynth *s, uint8_t kind, int midi, double amp, double pan) {
-    static const double fade[] = {1.6, 2.2, 3.2, 1.3}; // how fast each instrument dies away, per second
+    // how fast each instrument dies away, per second; a sax holds its breath until it is cut
+    static const double fade[] = {1.6, 2.2, 3.2, 1.3, 0.4, 9, 6, 13, 45};
     for (int i = 0; i < sound_Notes; i++) {
         if (!s->notes[i].live) {
             s->notes[i] = (soundNote){.kind = kind,
@@ -194,47 +257,97 @@ static void release_all(SoundSynth *s) {
     }
 }
 
-// music_eighth picks what sounds on this eighth; every choice is a dice roll, so the tune never comes round again.
-// It plays in pieces of a few minutes with rests of a few between, and the night, the rain and the land voice it.
-static void music_eighth(SoundSynth *s, int n) {
-    int inBar = n % 8;
-    if (inBar == 0) {
-        if (s->restBars > 0) {
-            s->restBars--;
-            if (s->restBars == 0) {
-                s->playBars = 50 + (int)(synth_rand(s) * 40); // about three minutes of music
-            }
-        } else if (s->playBars > 0) {
-            s->playBars--;
-            if (s->playBars == 0) {
-                s->restBars = 40 + (int)(synth_rand(s) * 40); // then two to four of the world alone
-                release_all(s);
-            }
+// cut lets go of every note of one kind at once: one sax breathes at a time, and a walking bass moves on.
+static void cut(SoundSynth *s, uint8_t kind) {
+    for (int i = 0; i < sound_Notes; i++) {
+        if (s->notes[i].kind == kind) {
+            s->notes[i].cut = true;
         }
     }
-    if (s->restBars > 0) {
-        return;
+}
+
+// music_eighth rolls dice for every choice, so no tune comes round again; songs follow with no rest between
+static void music_eighth(SoundSynth *s, int n) {
+    int inBar = n % 8;
+    bool fresh = false;
+    if (inBar == 0) {
+        int want = s->Song;
+        bool chosen = want >= 0 && want < sound_NSongs && want != s->song; // the player picked another: go now
+        if (--s->playBars <= 0 || chosen) {
+            s->song = chosen ? want : want >= 0 && want < sound_NSongs ? want : (s->song + 1) % sound_NSongs;
+            s->playBars = 50 + (int)(synth_rand(s) * 40); // about three minutes of each
+            s->chord = 0;
+            release_all(s);
+            cut(s, nSax);
+            fresh = true; // a new song starts on its first chord
+        }
     }
+    const soundSong *sg = &songs[s->song];
     const SoundParams *c = &s->cur;
     double busy = (1 - 0.5 * c->Night) * (1 - 0.4 * c->Rain) * (1 - 0.4 * c->Cold); // dark, wet and cold thin it
-    if (inBar == 0 && n % 16 != 0) {
-        note_play(s, nBass, chords[s->chord][0], 0.12, 0.5); // the chord holds two bars; its root comes round again
+    if (inBar == 0 && n % 16 != 0 && !fresh && sg->bass == 0) {
+        note_play(s, nBass, sg->chords[s->chord][0], 0.12, 0.5); // the chord holds two bars; its root comes round
     }
-    if (inBar == 0 && n % 16 == 0) {
+    if (inBar == 0 && (n % 16 == 0 || fresh)) {
         release_all(s);
         int next = s->chord;
-        while (next == s->chord) {
-            next = synth_rand(s) < 0.35 ? (int)(synth_rand(s) * 2) : (int)(synth_rand(s) * 6); // lean home to Am and F
+        if (sg->turnaround) {
+            next = fresh ? 0 : (s->chord + 1) % sg->nChords;
+        } else {
+            while (next == s->chord) {
+                next = synth_rand(s) < 0.35 ? (int)(synth_rand(s) * 2) : (int)(synth_rand(s) * 6); // lean home
+            }
         }
         s->chord = next;
         for (int i = 1; i < 5; i++) {
-            note_play(s, nPad, chords[next][i], 0.05, 0.3 + 0.1 * i);
+            note_play(s, nPad, sg->chords[next][i], 0.05, 0.3 + 0.1 * i);
         }
-        note_play(s, nBass, chords[next][0], 0.16, 0.5);
+        if (sg->bass == 0) {
+            note_play(s, nBass, sg->chords[next][0], 0.16, 0.5);
+        }
     }
-    const int *ch = chords[s->chord];
-    if (inBar == 5 && synth_rand(s) < 0.4) {
-        note_play(s, nBass, ch[0], 0.10, 0.5);
+    const int *ch = sg->chords[s->chord];
+    switch (sg->bass) {
+    case 0:
+        if (inBar == 5 && synth_rand(s) < 0.4) {
+            note_play(s, nBass, ch[0], 0.10, 0.5);
+        }
+        break;
+    case 1: // a walk: the root, chord tones, then a step into the next chord's root
+        if (inBar % 2 == 0) {
+            int at = ch[0];
+            if (inBar == 6 && n % 16 >= 8) {
+                at = sg->chords[(s->chord + 1) % sg->nChords][0] + (synth_rand(s) < 0.5 ? 1 : -1);
+            } else if (inBar != 0) {
+                at = ch[1 + (int)(synth_rand(s) * 4)] - 12;
+                while (at > ch[0] + 12) {
+                    at -= 12;
+                }
+            }
+            cut(s, nBass);
+            note_play(s, nBass, at, 0.13, 0.5);
+        }
+        break;
+    default: // bossa: root and fifth, the fifth pushed early
+        if (inBar == 0 || inBar == 3 || inBar == 4 || inBar == 7) {
+            cut(s, nBass);
+            note_play(s, nBass, ch[0] + (inBar == 3 || inBar == 7 ? 7 : 0), 0.13, 0.5);
+        }
+        break;
+    }
+    double drums = (1 - 0.5 * c->Night) * (1 - 0.3 * c->Rain); // softer brushes in the dark and the wet
+    uint8_t bit = (uint8_t)(1u << inBar);
+    if (sg->kick & bit) {
+        note_play(s, nKick, 0, 0.11 * drums, 0.5);
+    }
+    if (sg->brush & bit) {
+        note_play(s, nBrush, 0, 0.05 * drums, 0.42);
+    }
+    if (sg->ride & bit) {
+        note_play(s, nRide, 0, (inBar % 2 ? 0.012 : 0.018) * drums, 0.62);
+    }
+    if (sg->rim & bit) {
+        note_play(s, nRim, 0, 0.025 * drums, 0.45);
     }
     if (inBar % 2 == 0 && synth_rand(s) < 0.55 * busy) {
         note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)], 0.07, 0.35);
@@ -242,44 +355,93 @@ static void music_eighth(SoundSynth *s, int n) {
             note_play(s, nKeys, ch[1 + (int)(synth_rand(s) * 4)] + 12, 0.04, 0.6);
         }
     }
-    if (synth_rand(s) < 0.28 * busy * (1 - c->Night)) { // a wandering melody, mostly rests; none at night
+    if (sg->lead == nSax) {
+        if (synth_rand(s) < 0.25) {
+            cut(s, nSax); // a breath: the sax rests a moment
+        }
+        if (synth_rand(s) < sg->leadOdds * busy * (1 - 0.6 * c->Night)) { // fewer phrases at night, but some
+            int at = s->lead + (int)(synth_rand(s) * 5) - 2;
+            s->lead = at < 0 ? 0 : at > 8 ? 8 : at;
+            cut(s, nSax);
+            note_play(s, nSax, sg->scale[s->lead], 0.035, 0.6);
+        }
+    } else if (synth_rand(s) <
+               sg->leadOdds * busy * (1 - c->Night)) { // a wandering melody, mostly rests; none at night
         int at = s->lead + (int)(synth_rand(s) * 5) - 2;
         s->lead = at < 0 ? 0 : at > 8 ? 8 : at;
         // high and thin over snow, low among trees
-        int octave = c->Cold > 0.5 ? 24 : c->Wood > 0.5 ? 0 : 12;
-        note_play(s, nLead, penta[s->lead] + octave, 0.045, 0.65);
+        int octave = c->Cold > 0.5 ? sg->leadUp + 12 : c->Wood > 0.5 ? sg->leadUp - 12 : sg->leadUp;
+        note_play(s, nLead, sg->scale[s->lead] + octave, 0.045, 0.65);
     }
 }
 
-// music is quiet lofi under the ambience: pad chords, soft keys, a sparse melody and a bass, on worn tape.
+// music is quiet jazz and lofi under the ambience: pads, soft keys, a melody, a bass and light drums, on worn tape.
 static void music(SoundSynth *s, double *lo, double *ro) {
     if (s->t > s->nextEighth + 1) {
         s->nextEighth = s->t; // back from "no music": start on the next beat, not every missed one in one clang
     }
-    if (s->t >= s->nextEighth + (s->eighth % 2 ? 0.05 : 0)) { // off-beats land late: swing
+    if (s->t >= s->nextEighth + (s->eighth % 2 ? songs[s->song].swing : 0)) { // off-beats land late: swing
         music_eighth(s, s->eighth++);
         s->nextEighth += eighthS * (1 + 0.15 * s->cur.Night); // 80 bpm by day, about 70 at night
     }
     double wob = 1 + 0.0025 * osc(0.37 * s->t) + 0.0008 * osc(2.9 * s->t); // tape wow and flutter
+    static const double cutK = 0.9991;                                     // a cut note is gone in about 0.1 s
     double ml = 0, mr = 0;
     for (int i = 0; i < sound_Notes; i++) {
         soundNote *v = &s->notes[i];
         if (!v->live) {
             continue;
         }
-        v->ph += v->f * wob * dt;
         double x, env;
-        if (v->kind == nPad) {
+        switch (v->kind) {
+        case nPad:
+            v->ph += v->f * wob * dt;
             env = fmin2(1, v->t / 0.8) * v->dec;
             x = osc(v->ph) + 0.25 * osc(2 * v->ph) + 0.5 * osc(v->ph * 1.004);
-        } else if (v->kind == nBass) {
+            break;
+        case nBass:
+            v->ph += v->f * wob * dt;
             env = fmin2(1, v->t * 60) * v->dec;
             x = osc(v->ph) + 0.2 * osc(2 * v->ph);
-        } else {
+            break;
+        case nSax: { // a reed: overtones that open as it swells, vibrato that comes in late, and breath
+            double vib = 1 + 0.006 * osc(5.2 * v->t) * fmin2(1, v->t / 0.5);
+            v->ph += v->f * vib * wob * dt;
+            env = fmin2(1, v->t / 0.07) * v->dec;
+            x = 0.4 * rich(v->ph, 0.45 + 0.35 * env) + 0.08 * (own(&s->drng) * 2 - 1) * env;
+            break;
+        }
+        case nKick: // a soft felt kick: a sine falling from 120 Hz
+            v->ph += (48 + 70 * exp(-30 * v->t)) * dt;
+            env = fmin2(1, v->t * 400) * v->dec;
+            x = osc(v->ph);
+            break;
+        case nBrush: // a brush swept across the snare: dull noise that rises then fades
+            v->ph += (own(&s->drng) * 2 - 1 - v->ph) * 0.12;
+            env = fmin2(1, v->t / 0.025) * v->dec;
+            x = 2.5 * v->ph;
+            break;
+        case nRide: { // a ride or shaker: the noise's fizz, with its low half taken away
+            double nz = own(&s->drng) * 2 - 1;
+            v->ph += (nz - v->ph) * 0.35;
+            env = v->dec;
+            x = nz - v->ph;
+            break;
+        }
+        case nRim: // a rim click: a woody knock
+            v->ph += 1700 * dt;
+            env = v->dec;
+            x = osc(v->ph) + 0.3 * (own(&s->drng) * 2 - 1);
+            break;
+        default:
+            v->ph += v->f * wob * dt;
             env = fmin2(1, v->t * 250) * v->dec;
             x = osc(v->ph + 1.1 / (2 * M_PI) * env * osc(2 * v->ph)); // an electric-piano bell that mellows as it fades
+            break;
         }
-        if (v->kind != nPad || v->released) {
+        if (v->cut) {
+            v->dec *= cutK;
+        } else if (v->kind != nPad || v->released) {
             v->dec *= v->k; // a pad holds until the next chord lets it go
         }
         v->t += dt;
