@@ -133,7 +133,6 @@ static const int keymap[PK_COUNT] = {
     [PK_COMMA] = KEY_COMMA,
     [PK_PERIOD] = KEY_PERIOD,
     [PK_L] = KEY_L,
-    [PK_J] = KEY_J,
 };
 
 #ifdef __EMSCRIPTEN__
@@ -188,12 +187,6 @@ EM_JS(int, motion_kept, (void), {
 })
 EM_JS(void, motion_keep, (int full), {
     try { localStorage.setItem("prowalk.motion", full ? "full" : "calm"); } catch (e) {}
-})
-EM_JS(int, song_kept, (void), {
-    try { var n = parseInt(localStorage.getItem("prowalk.song"), 10); return isNaN(n) ? -1 : n; } catch (e) { return -1; }
-})
-EM_JS(void, song_keep, (int n), {
-    try { localStorage.setItem("prowalk.song", String(n)); } catch (e) {}
 })
 EM_JS(int, safe_inset, (int side), {
     // the notch and home bar, in device pixels: read from a probe the page pads with env(safe-area-inset-*)
@@ -421,14 +414,6 @@ static void frame(void) {
     } else if (motion != (int)app_motion_full(app)) {
         motion = app_motion_full(app);
         motion_keep(motion);
-    }
-    static int song = -2; // the menu's song as the page last stored it; -1 is all of them
-    if (song == -2) {
-        song = song_kept();
-        synth->Song = song >= -1 && song < sound_NSongs ? song : -1;
-    } else if (song != synth->Song) {
-        song = synth->Song;
-        song_keep(song);
     }
     app_set_calm(app, reduced_motion() != 0);
     keep_awake(app_watching(app)); // nobody touches the screen through a sunset, and a phone would sleep

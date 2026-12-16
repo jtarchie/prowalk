@@ -41,8 +41,7 @@ static const char *const hint[] = {
     "WASD walk   shift hurry   space wander",
     "E sit, row, invite   L look up at the sky",
     "click go   hold steer   < > turn   ? help",
-    "T time  N weather  H info  F full",
-    "M sound   J next song",
+    "T time  N weather  M sound  H info  F full",
 };
 
 // a finger has no keys: the touch card says so, and its rows below the first are buttons
@@ -52,7 +51,7 @@ static const char *const touch_hint[] = {
     "sit, then look up   ? more",
 };
 
-enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_MUSIC, T_MOTION, T_INFO, T_FULL, T_ROWS };
+enum { T_WANDER = 1, T_TIME, T_WEATHER, T_SOUND, T_MOTION, T_INFO, T_FULL, T_ROWS };
 enum {
     TOUCH_ROW = 28,
     BUTTON = 30,
@@ -187,17 +186,6 @@ static void sound_cycle(App *a) {
 
 static const char *sound_word(const App *a) { return a->synth->Muted ? "off" : a->synth->MusicOff ? "no music" : "on"; }
 
-// song_cycle steps the music through each song alone, then back to all of them in turn.
-static void song_cycle(App *a) {
-    int n = a->synth->Song + 1;
-    a->synth->Song = n >= sound_NSongs ? -1 : n;
-}
-
-static const char *song_word(const App *a) {
-    int n = a->synth->Song;
-    return n >= 0 && n < sound_NSongs ? sound_SongNames[n] : "all songs";
-}
-
 // touch_rows are the touch card's lines, each saying what it is now, and acts which of T_* a tap on each one does.
 // touch_rows names the touch card's rows and their values (row 0 is the note on how to steer, with no value).
 static int touch_rows(App *a, const char *rows[T_ROWS], const char *vals[T_ROWS], int acts[T_ROWS]) {
@@ -225,10 +213,6 @@ static int touch_rows(App *a, const char *rows[T_ROWS], const char *vals[T_ROWS]
         case T_SOUND:
             rows[n] = "sound";
             snprintf(b, cap, "%s", sound_word(a));
-            break;
-        case T_MUSIC:
-            rows[n] = "music";
-            snprintf(b, cap, "%s", song_word(a));
             break;
         case T_MOTION:
             if (!a->calm_asked) {
@@ -419,9 +403,6 @@ static bool touch_ui(App *a, int x, int y, GameInput *gi) {
     case T_SOUND:
         sound_cycle(a);
         break;
-    case T_MUSIC:
-        song_cycle(a);
-        break;
     case T_MOTION:
         app_set_motion_full(a, !a->motion_full);
         break;
@@ -532,8 +513,6 @@ static void key_note(App *a, const AppInput *in) {
         snprintf(s, sizeof s, "weather  %s", game_weathers[sky->Target].Name);
     } else if (in->pressed[PK_M]) {
         snprintf(s, sizeof s, "sound  %s", sound_word(a));
-    } else if (in->pressed[PK_J]) {
-        snprintf(s, sizeof s, "music  %s", song_word(a));
     } else if (in->pressed[PK_SPACE]) {
         snprintf(s, sizeof s, "%s", a->g->Wandering ? "wandering" : "walking");
     } else {
@@ -563,9 +542,6 @@ static void read_input(App *a, const AppInput *in, GameInput *gi) {
     gi->Look = in->pressed[PK_L];
     if (in->pressed[PK_M]) {
         sound_cycle(a);
-    }
-    if (in->pressed[PK_J]) {
-        song_cycle(a);
     }
     if (in->pressed[PK_H]) {
         a->hud = !a->hud;
@@ -958,7 +934,7 @@ void app_draw(App *a, int sw, int sh) {
         touch_menu(a->ui, touch_card(a, rows, n), rows, vals, n);
     }
     if (a->help && !a->touch_seen) {
-        card(a->ui, hint, 5, left, top, 14, 1);
+        card(a->ui, hint, 4, left, top, 14, 1);
     } else if (a->hud) {
         int n = split_lines(game_Game_Status(a->g), buf, sizeof buf, lines);
         if (a->version[0] && n < 15) {
@@ -976,7 +952,7 @@ void app_draw(App *a, int sw, int sh) {
         if (a->touch_seen) {
             card(a->ui, touch_hint, 3, left, top, 14, alpha);
         } else {
-            card(a->ui, hint, 5, left, top, 14, alpha);
+            card(a->ui, hint, 4, left, top, 14, alpha);
         }
     }
     if (begin > 0) {
