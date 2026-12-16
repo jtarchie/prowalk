@@ -70,6 +70,7 @@ the behaviours in priority order), the dog's in `src/game_dog.c` and the idle wa
 | Turn the view a quarter round the walker | `<` / `>` (comma / period) | the `<` `>` buttons, lower left |
 | Let the walker wander | `Space` | `?` menu |
 | Time speed / weather / sound | `T` / `N` / `M` | `?` menu |
+| Next song (or all songs) | `J` | `?` menu |
 | Info card / help / full screen | `H` / `?` / `F` | `?` menu |
 
 Desktop flags: `build/prowalk -seed 7` picks a world, `-new` starts a fresh walk (replacing the saved one),

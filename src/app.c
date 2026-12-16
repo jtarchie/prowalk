@@ -290,6 +290,10 @@ static Rect turn_button(const App *a, int dir) {
 static Rect touch_card(const App *a, const char *const *rows, int n) {
     Rect b = help_button(a);
     int w = imax(card_w(rows, 1), card_w(rows + 1, n - 1) + PILL_W + 8), h = n * TOUCH_ROW + 6;
+    int room = rect_dy(a->ui->rect) - 2 * UI_MARGIN - a->ui_inset[IN_TOP] - a->ui_inset[IN_BOTTOM];
+    if (h > room) { // a phone on its side with every row showing: rows close up rather than run off the top
+        h = n * imax(22, (room - 6) / n) + 6;
+    }
     if (b.min.y - 4 - h < UI_MARGIN + a->ui_inset[IN_TOP]) { // too short a screen (sideways): beside the button
         return rect(b.min.x - 4 - w, b.max.y - h, b.min.x - 4, b.max.y);
     }
@@ -305,7 +309,7 @@ static int touch_act_at(App *a, int ux, int uy) {
     int acts[T_ROWS];
     int n = touch_rows(a, rows, vals, acts);
     Rect c = touch_card(a, rows, n);
-    int row = (uy - c.min.y - 3) / TOUCH_ROW;
+    int row = (uy - c.min.y - 3) / ((rect_dy(c) - 6) / n);
     if (!pt_in(pt(ux, uy), c) || row < 0 || row >= n) {
         return -1;
     }
@@ -750,12 +754,13 @@ static void touch_menu(Image *dst, Rect c, const char *const *rows, const char *
         }
     }
     const Color ink = {0xfa, 0xec, 0xcc, 0xff}, plum = {0x2e, 0x26, 0x32, 0xff};
+    int pitch = (rect_dy(c) - 6) / n; // touch_card closes the rows up on a short screen
     for (int i = 0; i < n; i++) {
-        int y = c.min.y + 3 + i * TOUCH_ROW, ty = y + (TOUCH_ROW - 14) / 2;
+        int y = c.min.y + 3 + i * pitch, ty = y + (pitch - 14) / 2;
         if (i == 0) {
             text(dst, rows[0], c.min.x + 6, ty, premul(ink, 0.65f));
             for (int x = c.min.x + 4; x < c.max.x - 4; x++) {
-                over(dst, x, y + TOUCH_ROW - 1, premul(ink, 0.3f), 255);
+                over(dst, x, y + pitch - 1, premul(ink, 0.3f), 255);
             }
             continue;
         }
